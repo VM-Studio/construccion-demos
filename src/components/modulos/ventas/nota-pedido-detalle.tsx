@@ -3,13 +3,13 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Ban, CalendarPlus, Printer, Receipt, Truck, Undo2, Wallet } from "lucide-react";
+import { ArrowLeft, Ban, CalendarPlus, Copy, Pencil, Printer, Receipt, Truck, Undo2, Wallet } from "lucide-react";
 import { useStore } from "@/store";
 import { useDb, usePuede, useRentabilidadNP } from "@/store/selectors";
 import type { NotaPedido } from "@/domain/types";
 import { pendienteLinea, movimientosAcopio } from "@/domain/acopios";
 import { FORMA_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
-import { porcentajeEntregado } from "@/domain/ventas";
+import { lineasPorFacturar, porcentajeEntregado } from "@/domain/ventas";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
@@ -35,6 +35,7 @@ import { ComprobanteDocumento } from "@/components/modulos/cuentas/documentos";
 import { ProgramarEntregaDialog, useFilasPendientes } from "./pendientes-tabla";
 import { lineasPendientes } from "@/domain/stock";
 import { presentarLinea } from "@/lib/lineas";
+import { ModificarVentaDialog } from "./modificar-venta-dialog";
 
 /** Saldo del acopio antes y después de una NP (según el detalle corrido). */
 export function saldosDeNP(np: NotaPedido, db: ReturnType<typeof useDb>) {
@@ -56,17 +57,23 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
   const puedeFacturar = usePuede("ventas.facturar");
   const puedeCobrar = usePuede("ctacte.cobrar");
   const puedeAnular = usePuede("ventas.anular");
+  const puedeEditarAcopio = usePuede("acopios.editar");
+  const [modificar, setModificar] = React.useState(false);
   const [anular, setAnular] = React.useState(false);
   const [motivoAnulacion, setMotivoAnulacion] = React.useState("");
   const [imprimir, setImprimir] = React.useState(false);
   const [cobrar, setCobrar] = React.useState(false);
   const [devolver, setDevolver] = React.useState(false);
-  const [verFactura, setVerFactura] = React.useState(false);
+  const [verFactura, setVerFactura] = React.useState<string | null>(null);
   const [programar, setProgramar] = React.useState(false);
   const [tab, setTab] = React.useState("articulos");
   const cliente = db.clientes.find((c) => c.id === np.clienteId);
   const adjuntos = useAdjuntos("NOTA_PEDIDO", np.id);
-  const factura = db.comprobantes.find((c) => np.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO");
+  const facturas = db.comprobantes.filter((c) => np.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO");
+  const factura = facturas[0];
+  // Factura con saldo para el cobro (si la venta se modificó puede haber una complementaria).
+  const facturaACobrar = facturas.find((f) => f.saldoPendiente > 0.009);
+  const porFacturar = np.origen === "ACOPIO" ? [] : lineasPorFacturar(np, db.comprobantes);
   const remitos = db.remitos.filter((r) => np.remitoIds.includes(r.id) || r.notaPedidoId === np.id);
   const devoluciones = db.devoluciones.filter((d) => d.notaPedidoId === np.id);
   const saldos = saldosDeNP(np, db);
@@ -77,7 +84,8 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
   const prod = (id: string) => db.productos.find((p) => p.id === id);
   const ctx = { clienteId: np.clienteId, productoIds: np.items.map((i) => i.productoId), depositoIds: [np.depositoId], acopioId: np.acopioId, notaPedidoId: np.id };
   const puedeGenerarRemito = abierta && hayPendienteSinRemito && puedeEditar;
-  const puedeFacturarNP = abierta && np.origen !== "ACOPIO" && !factura && puedeFacturar;
+  const puedeFacturarNP = abierta && np.origen !== "ACOPIO" && porFacturar.length > 0 && puedeFacturar;
+  const puedeModificar = abierta && (np.origen === "ACOPIO" ? puedeEditarAcopio : puedeEditar);
 
   const run = (r: { ok: true; data?: unknown } | { ok: false; error: string }, msg: string) => {
     if (!r.ok) {
@@ -131,19 +139,27 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                   <span><Button variant="secondary" disabled><Receipt /> Facturar</Button></span>
                 </Tooltip>
               ) : (
-                !factura && puedeFacturar && (
+                puedeFacturarNP && (
                   <Button variant="secondary" onClick={async () => { const r = await medir("facturarNotaPedido", ctx, () => useStore.getState().facturarNotaPedido(np.id)); if (r.ok) { toast.success(`Factura ${r.data.numero} emitida`); if (np.formaPago === "CONTADO") setCobrar(true); } else toast.error(r.error); }}>
-                    <Receipt /> Facturar {np.circuito === 1 ? "F1" : "F2"}
+                    <Receipt /> {factura ? "Facturar lo agregado" : `Facturar ${np.circuito === 1 ? "F1" : "F2"}`}
                   </Button>
                 )
               )}
-              {factura && factura.saldoPendiente > 0.009 && puedeCobrar && (
+              {puedeModificar && (
+                <Button variant="secondary" onClick={() => setModificar(true)}><Pencil /> Modificar</Button>
+              )}
+              {facturaACobrar && puedeCobrar && (
                 <Button variant="secondary" onClick={() => setCobrar(true)}><Wallet /> Registrar cobro</Button>
               )}
               {np.items.some((i) => i.cantidad - (i.devueltos ?? 0) > 0) && puedeEditar && (
                 <Button variant="ghost" onClick={() => setDevolver(true)}><Undo2 /> Devolución</Button>
               )}
               <Button variant="ghost" onClick={() => setImprimir(true)}><Printer /> Imprimir</Button>
+              {(np.origen === "ACOPIO" ? puedeEditarAcopio : puedeEditar) ? (
+                <Tooltip content="Nueva venta para el mismo cliente con los mismos artículos y cantidades, a precios de hoy">
+                  <Button variant="ghost" onClick={() => router.push(`/ventas/notas-pedido/nueva?repetir=${np.id}`)}><Copy /> Repetir venta</Button>
+                </Tooltip>
+              ) : null}
               {puedeAnular && (
                 <Button variant="ghost" onClick={() => setAnular(true)}>
                   <Ban /> Anular
@@ -308,12 +324,13 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                   <div className="flex items-baseline justify-between"><span className="text-[16px] font-semibold tnum">{formatMoney(rent.margenBruto)}</span><span className="text-[13px] text-muted tnum">{formatPercent(rent.margenPct)}</span></div>
                 </div>
               )}
-              {factura && (
-                <button onClick={() => setVerFactura(true)} className="flex w-full items-center justify-between rounded-control border border-border px-3 py-2 text-left text-[13px] hover:bg-subtle">
-                  <span><span className="block font-medium">Factura {factura.numero}</span><span className="block text-[12px] text-muted">Saldo {formatMoney(factura.saldoPendiente)}</span></span>
-                  <StatusBadge tipo="COMPROBANTE" estado={factura.estado} />
+              {facturas.map((f) => (
+                <button key={f.id} onClick={() => setVerFactura(f.id)} className="flex w-full items-center justify-between rounded-control border border-border px-3 py-2 text-left text-[13px] hover:bg-subtle">
+                  <span><span className="block font-medium">Factura {f.numero}</span><span className="block text-[12px] text-muted">Total {formatMoney(f.total)} · saldo {formatMoney(f.saldoPendiente)}</span></span>
+                  <StatusBadge tipo="COMPROBANTE" estado={f.estado} />
                 </button>
-              )}
+              ))}
+              {factura && porFacturar.length > 0 && abierta && <p className="text-[12px] text-warning">Hay artículos agregados sin facturar.</p>}
               {np.cotizacionId && <p className="text-[12px] text-muted">Desde la cotización {db.cotizaciones.find((c) => c.id === np.cotizacionId)?.numero}</p>}
               {np.forzadoSinDisponible && <Badge variant="warning">{np.pendienteEntrega ? "Vendida sin stock · se entrega cuando ingrese" : "Confirmada sin stock disponible"}</Badge>}
               {np.autorizadoSaldoNegativo && <Badge variant="danger">Retiro autorizado sin saldo</Badge>}
@@ -326,12 +343,13 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
       <PrintPreview open={imprimir} onOpenChange={setImprimir} titulo={`Nota de pedido ${np.numero}`}>
         <NotaPedidoDocumento np={np} />
       </PrintPreview>
-      {factura && (
-        <PrintPreview open={verFactura} onOpenChange={setVerFactura} titulo={`Factura ${factura.numero}`}>
-          <ComprobanteDocumento comprobante={factura} />
+      {facturas.filter((f) => f.id === verFactura).map((f) => (
+        <PrintPreview key={f.id} open onOpenChange={(v) => !v && setVerFactura(null)} titulo={`Factura ${f.numero}`}>
+          <ComprobanteDocumento comprobante={f} />
         </PrintPreview>
-      )}
-      <CobranzaDialog open={cobrar} onOpenChange={setCobrar} clienteId={np.clienteId} comprobanteId={factura?.id} />
+      ))}
+      <CobranzaDialog open={cobrar} onOpenChange={setCobrar} clienteId={np.clienteId} comprobanteId={facturaACobrar?.id ?? factura?.id} />
+      <ModificarVentaDialog np={np} open={modificar} onOpenChange={setModificar} />
       <DevolucionDialog np={np} open={devolver} onOpenChange={setDevolver} />
       <ProgramarEntregaDialog filas={filasPend} open={programar} onOpenChange={setProgramar} />
       <ConfirmDialog

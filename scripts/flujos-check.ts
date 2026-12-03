@@ -39,6 +39,11 @@ function paso<T>(nombre: string, r: { ok: true; data: T } | { ok: false; error: 
   console.log(`  ✔ ${nombre}`);
   return r.data;
 }
+/** La acción tiene que rechazarse (con cualquier motivo de negocio). */
+function rechaza(nombre: string, r: { ok: boolean; error?: string }) {
+  if (r.ok) fallas++;
+  console.log(`  ${r.ok ? "✘" : "✔"} ${nombre}${r.ok ? " — no bloqueó" : ` — ${r.error}`}`);
+}
 function check(nombre: string, cond: boolean, detalle = "") {
   if (!cond) fallas++;
   console.log(`  ${cond ? "✔" : "✘"} ${nombre}${detalle ? ` — ${detalle}` : ""}`);
@@ -85,8 +90,10 @@ console.log("\n2) Control de sobreventa: físico 500, pendiente 420 → disponib
     items: [{ productoId: HOLCIM, obraId: "obra_bencen_1", cantidad: d0.disponible + 20, precioUnitario: 14000 }], descuentoPct: 0, pendienteEntrega: true, modalidadEntrega: "ENVIO" as const,
   };
   s().login("usr_lucas");
-  paso("Vendedor: venta mayor al disponible se bloquea", s().crearNotaPedido(venta), "SIN_DISPONIBLE");
+  const sobre = paso("Vendedor: venta mayor al disponible se confirma igual (queda pendiente de entrega)", s().crearNotaPedido(venta));
+  check("Marcada vendida sin disponible", !!s().db.notasPedido.find((n) => n.id === sobre)?.forzadoSinDisponible);
   s().login("usr_felipe");
+  paso("Se anula para seguir con el caso", s().anularNotaPedido(sobre, "Prueba"));
   // Programar la entrega de una NP pendiente (Enjinia, 300 bolsas) → espera → preparación → finalizado
   const np = s().db.notasPedido.find((n) => n.clienteId === "cli_enjinia" && n.items.some((i) => i.productoId === HOLCIM && i.cantidad === 300))!;
   const des = paso("Programar entrega", s().crearDespacho({ notaPedidoId: np.id, modalidad: "RETIRA" }));
@@ -375,8 +382,8 @@ console.log("\n11) Pedido de los dueños (11/2026): contacto en el remito, venta
   const cant = disp + 25;
   const cot = paso("Cotización rápida con más de lo que hay, descuento por línea 10 % y general 5 %", m.guardarCotizacion({ prospectoNombre: "Obra Gómez", prospectoTelefono: "11 4444-0000", sucursalId: "suc_central", circuito: 1, fecha: hoy, validezDias: 7, items: [{ id: "", productoId: prod.id, cantidad: cant, precioUnitario: 1000, costoUnitarioSnapshot: 0, descuentoPct: 10 }], descuentoPct: 5 }));
   const aceptar = { cliente: { razonSocial: "Obra Gómez", condicionIVA: "CF" as const, telefono: "11 4444-0000" }, circuito: 1 as const, formaPago: "CONTADO" as const, entrega: "RETIRA_AHORA" as const, facturar: false };
-  paso("Se lo lleva ahora sin disponible: se bloquea", m.aceptarCotizacion(cot, aceptar), "SIN_DISPONIBLE");
-  const v = paso("Envío pendiente sin stock: se acepta igual (vendedor)", m.aceptarCotizacion(cot, { ...aceptar, entrega: "ENVIO", direccionEntrega: "Av. Siempreviva 742", contactoEntrega: "Carlos (capataz) 11 3333-2222", facturar: false, opciones: { pendienteSinStock: true } }));
+  const v = paso("Envío sin stock: se acepta igual (vendedor), sin pedir nada especial", m.aceptarCotizacion(cot, { ...aceptar, entrega: "ENVIO", direccionEntrega: "Av. Siempreviva 742", contactoEntrega: "Carlos (capataz) 11 3333-2222", facturar: false }));
+  check("Informa lo que quedó sin stock", (v?.sinStock?.length ?? 0) === 1);
   const np = m.db.notasPedido.find((n) => n.id === v?.npId);
   check("NP pendiente de entrega, marcada sin stock", !!np && np.pendienteEntrega && np.estado === "PENDIENTE" && !!np.forzadoSinDisponible);
   check("NP guarda el contacto de entrega", np?.contactoEntrega === "Carlos (capataz) 11 3333-2222");
@@ -400,12 +407,85 @@ console.log("\n11) Pedido de los dueños (11/2026): contacto en el remito, venta
   m.login("usr_lucas");
   const p2 = m.db.productos.find((p) => p.activo && p.id !== prod.id && (posicionesDe(m.db).get(p.id)?.porDeposito[dep]?.disponible ?? 0) > 0)!;
   const venta = { clienteId: "cli_bencen", sucursalId: "suc_central", depositoId: dep, fecha: hoy, circuito: 2 as const, origen: "NUEVA" as const, formaPago: "CUENTA_CORRIENTE" as const, items: [{ productoId: p2.id, obraId: "obra_bencen_1", cantidad: posicionesDe(m.db).get(p2.id)!.porDeposito[dep].disponible + 5, precioUnitario: 100 }], descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA" as const };
-  paso("Entrega inmediata sin disponible: se bloquea", m.crearVenta(venta, undefined, { retiraAhora: true }), "SIN_DISPONIBLE");
-  paso("Pedir 'pendiente sin stock' en una entrega inmediata no alcanza", m.crearVenta(venta, { pendienteSinStock: true }, { retiraAhora: true }), "SIN_DISPONIBLE");
-  paso("Sin elegir 'pendiente sin stock' la venta pendiente se bloquea", m.crearVenta({ ...venta, pendienteEntrega: true }, undefined, {}), "SIN_DISPONIBLE");
-  const v2 = paso("Pendiente de entrega sin stock: se confirma", m.crearVenta({ ...venta, pendienteEntrega: true }, { pendienteSinStock: true }, {}));
+  // "Se lo lleva ahora" con un artículo sin stock y otro con stock: se lleva lo que hay, el resto queda pendiente.
+  const p3 = m.db.productos.find((p) => p.activo && p.id !== prod.id && p.id !== p2.id && (posicionesDe(m.db).get(p.id)?.porDeposito[dep]?.disponible ?? 0) >= 2)!;
+  const v1 = paso("Se lo lleva ahora con un artículo sin disponible: se confirma igual", m.crearVenta({ ...venta, items: [...venta.items, { productoId: p3.id, obraId: "obra_bencen_1", cantidad: 1, precioUnitario: 50 }] }, undefined, { retiraAhora: true }));
+  const np1 = m.db.notasPedido.find((n) => n.id === v1?.npId);
+  check("Queda pendiente de entrega lo que no hay", !!np1 && np1.pendienteEntrega && np1.items.find((i) => i.productoId === p2.id)?.entregados === 0);
+  check("Lo que hay se entregó con remito", !!v1?.remitoId && np1?.items.find((i) => i.productoId === p3.id)?.entregados === 1);
+  check("Estado entregada parcial", np1?.estado === "ENTREGADA_PARCIAL");
+  const v2 = paso("Pendiente de entrega sin stock: se confirma", m.crearVenta({ ...venta, pendienteEntrega: true }, undefined, {}));
   check("Queda pendiente", m.db.notasPedido.find((n) => n.id === v2?.npId)?.pendienteEntrega === true);
   m.login("usr_felipe");
+  const integ = verificarIntegridad(m.db).chequeos;
+  check("Integridad sin errores", integ.every((c) => c.ok), integ.filter((c) => !c.ok).map((c) => `${c.nombre}: ${c.errores.slice(0, 2).join("; ")}`).join(" | "));
+}
+
+console.log("\n12) Pedido de los dueños (12/2026): OC confirmada en un paso, modificar venta, repetir y vender sin stock");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const dep = "dep_central";
+  const disp = (pid: string) => posicionesDe(m.db).get(pid)?.porDeposito[dep]?.disponible ?? 0;
+  // OC: se confirma sin "enviarla" (antes quedaba trabada en borrador).
+  const prodOC = m.db.productos.find((p) => p.activo)!;
+  const datosOC = { proveedorId: "prov_01", circuito: 1 as const, origen: "NUEVA" as const, depositoDestinoId: dep, sucursalId: "suc_central", fechaEmision: hoy, fechaEntregaEstimada: hoy, items: [{ id: "i1", productoId: prodOC.id, cantidadPedida: 10, cantidadRecibida: 0, costoUnitario: 100, descuentoPct: 0 }] };
+  const ocId = paso("OC nueva confirmada en un paso", m.confirmarOC(datosOC));
+  check("OC confirmada (en tránsito)", m.db.ordenesCompra.find((o) => o.id === ocId)?.estado === "CONFIRMADA");
+  const borr = paso("OC en borrador", m.guardarOC(datosOC));
+  paso("Borrador confirmado sin enviar", m.cambiarEstadoOC(borr, "CONFIRMADA"));
+  paso("Confirmada sin recibir vuelve a borrador para editar", m.cambiarEstadoOC(borr, "BORRADOR"));
+  paso("Se edita y se confirma de nuevo", m.confirmarOC({ ...datosOC, items: [{ ...datosOC.items[0], cantidadPedida: 12 }] }, borr));
+  check("Quedó con la cantidad nueva", m.db.ordenesCompra.find((o) => o.id === borr)?.items[0].cantidadPedida === 12);
+  m.login("usr_martin");
+  paso("Depósito no puede confirmar OC", m.confirmarOC(datosOC), "PERMISO");
+  m.login("usr_felipe");
+
+  // Venta facturada y cobrada: se le agrega una línea → factura complementaria por lo agregado.
+  const [pa, pb] = m.db.productos.filter((p) => p.activo && disp(p.id) >= 5);
+  const venta = { clienteId: "cli_bencen", sucursalId: "suc_central", depositoId: dep, fecha: hoy, circuito: 1 as const, origen: "NUEVA" as const, formaPago: "CONTADO" as const, items: [{ productoId: pa.id, obraId: "obra_bencen_1", cantidad: 2, precioUnitario: 1000 }], descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA" as const };
+  const v = paso("Venta F1 entregada, facturada y cobrada", m.crearVenta(venta, undefined, { retiraAhora: true, facturar: true, cobro: { medios: [{ medio: "EFECTIVO", importe: 2420 }] } }));
+  const np0 = m.db.notasPedido.find((n) => n.id === v.npId)!;
+  const linea = np0.items[0];
+  m.login("usr_lucas");
+  const mod = paso("Vendedor agrega una línea", m.modificarVenta(np0.id, { items: [{ id: linea.id, productoId: pa.id, obraId: linea.obraId, cantidad: 2, precioUnitario: 1000 }, { productoId: pb.id, obraId: "obra_bencen_1", cantidad: 3, precioUnitario: 500 }] }));
+  check("Sin permiso de facturar: queda por facturar", mod?.porFacturar === true && !mod.facturaId);
+  m.login("usr_felipe");
+  const np1 = m.db.notasPedido.find((n) => n.id === np0.id)!;
+  check("Totales recalculados", np1.monto === 3500 && Math.abs(np1.total - 4235) < 0.01, `${np1.monto} / ${np1.total}`);
+  check("La línea nueva queda pendiente de entrega", np1.pendienteEntrega && np1.estado === "ENTREGADA_PARCIAL");
+  check("Costo snapshot de la línea vieja intacto", np1.items[0].costoUnitarioSnapshot === linea.costoUnitarioSnapshot);
+  const fc = paso("Administración factura lo agregado", m.facturarNotaPedido(np0.id));
+  const comp = m.db.comprobantes.find((c) => c.id === fc?.id);
+  check("Factura complementaria solo por lo agregado", !!comp && Math.abs(comp.total - 1815) < 0.01 && comp.items?.length === 1 && comp.items[0].productoId === pb.id, `${comp?.total}`);
+  rechaza("No se factura dos veces", m.facturarNotaPedido(np0.id));
+  check("Total facturado = total de la venta", Math.abs(m.db.comprobantes.filter((c) => c.notaPedidoId === np0.id && c.tipo === "FACTURA" && c.estado !== "ANULADO").reduce((a, c) => a + c.total, 0) - np1.total) < 0.02);
+  // Con permiso de facturar se emite en el mismo paso.
+  const mod2 = paso("Subir cantidad de la línea nueva factura la diferencia", m.modificarVenta(np0.id, { items: m.db.notasPedido.find((n) => n.id === np0.id)!.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.productoId === pb.id ? 4 : i.cantidad, precioUnitario: i.precioUnitario })) }));
+  check("Factura por 1 unidad más", !!mod2?.facturaId && Math.abs((m.db.comprobantes.find((c) => c.id === mod2.facturaId)?.total ?? 0) - 605) < 0.01);
+  const np2 = m.db.notasPedido.find((n) => n.id === np0.id)!;
+  const itemsDe = (f: (i: (typeof np2.items)[number]) => Partial<{ cantidad: number; precioUnitario: number }>) => np2.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precioUnitario, ...f(i) }));
+  rechaza("No se puede bajar lo entregado/facturado", m.modificarVenta(np0.id, { items: itemsDe((i) => (i.productoId === pa.id ? { cantidad: 1 } : {})) }));
+  rechaza("No se cambia el precio de lo facturado", m.modificarVenta(np0.id, { items: itemsDe((i) => (i.productoId === pb.id ? { precioUnitario: 1 } : {})) }));
+  rechaza("No se quita una línea entregada", m.modificarVenta(np0.id, { items: itemsDe(() => ({})).filter((i) => i.productoId !== pa.id) }));
+  // Lo agregado sin stock queda pendiente; con stock se puede llevar en el momento.
+  const sinStock = m.db.productos.find((p) => p.activo && disp(p.id) <= 0 && p.id !== pa.id && p.id !== pb.id) ?? m.db.productos.find((p) => p.activo && p.id !== pa.id && p.id !== pb.id)!;
+  const cant = Math.max(1, disp(sinStock.id) + 5);
+  const mod3 = paso("Agregar algo sin stock y entregar ahora", m.modificarVenta(np0.id, { items: [...itemsDe(() => ({})), { productoId: sinStock.id, obraId: "obra_bencen_1", cantidad: cant, precioUnitario: 10 }] }, { entregarAhora: true }));
+  check("Avisa sin stock y no lo entrega", (mod3?.sinStock?.length ?? 0) === 1 && m.db.notasPedido.find((n) => n.id === np0.id)!.items.find((i) => i.productoId === sinStock.id)?.entregados === 0);
+  // Anular la venta modificada anula todas sus facturas.
+  paso("Anular la venta modificada", m.anularVenta(np0.id, "Prueba"));
+  check("Todas sus facturas anuladas", m.db.comprobantes.filter((c) => c.notaPedidoId === np0.id && c.tipo === "FACTURA").every((c) => c.estado === "ANULADO"));
+  rechaza("Una venta anulada no se modifica", m.modificarVenta(np0.id, { items: itemsDe(() => ({})) }));
+
+  // Venta sin facturar: se puede cambiar precio, bajar y quitar lo no entregado.
+  const v2 = paso("Venta pendiente sin facturar", m.crearVenta({ ...venta, pendienteEntrega: true, formaPago: "CUENTA_CORRIENTE", items: [{ productoId: pa.id, obraId: "obra_bencen_1", cantidad: 2, precioUnitario: 1000 }, { productoId: pb.id, obraId: "obra_bencen_1", cantidad: 2, precioUnitario: 1000 }] }, undefined, {}));
+  const n2 = m.db.notasPedido.find((n) => n.id === v2.npId)!;
+  paso("Quitar una línea y cambiar precio", m.modificarVenta(n2.id, { items: [{ id: n2.items[0].id, productoId: pa.id, obraId: "obra_bencen_1", cantidad: 1, precioUnitario: 900 }] }));
+  const n3 = m.db.notasPedido.find((n) => n.id === v2.npId)!;
+  check("Queda una línea con el precio nuevo", n3.items.length === 1 && n3.items[0].precioUnitario === 900 && n3.monto === 900);
+  const f2 = paso("Se factura completa", m.facturarNotaPedido(n2.id));
+  check("Factura por el total de la venta", Math.abs((m.db.comprobantes.find((c) => c.id === f2?.id)?.total ?? 0) - n3.total) < 0.01);
   const integ = verificarIntegridad(m.db).chequeos;
   check("Integridad sin errores", integ.every((c) => c.ok), integ.filter((c) => !c.ok).map((c) => `${c.nombre}: ${c.errores.slice(0, 2).join("; ")}`).join(" | "));
 }

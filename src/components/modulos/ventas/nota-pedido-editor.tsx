@@ -3,7 +3,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle2, Clock, Info, Plus, Save, ShieldAlert, Users } from "lucide-react";
+import { AlertTriangle, Calculator, CheckCircle2, Clock, Info, Plus, Save, ShieldAlert, Users } from "lucide-react";
 import { useStore } from "@/store";
 import { posicionEn, useAcopiosResumen, useDb, usePendientes, usePosiciones, usePuede, useUnidadNegocio, useUsuario } from "@/store/selectors";
 import type { Circuito, FormaPagoVenta, ModalidadEntrega, Moneda, NotaPedido, OrigenVenta, Producto } from "@/domain/types";
@@ -33,6 +33,8 @@ import { cn, newId } from "@/lib/utils";
 import { AvisoFaltantes } from "@/components/shared/aviso-faltantes";
 import { medir } from "@/capacitacion";
 import { PendientesTabla } from "./pendientes-tabla";
+import { CalculadoraHierros } from "./cotizaciones";
+import { baseDesdeBarras, esBarraDeHierro } from "@/domain/unidades";
 import { obtenerDb } from "@/lib/datos/almacen";
 import { MediosEditor, mediosParaEnviar, nuevoMedio, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
 import { aDolares, formatUSD, useTipoCambio } from "@/lib/tipo-cambio";
@@ -58,31 +60,41 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const posiciones = usePosiciones();
   const verMargen = usePuede("margenes.ver");
   const cotizacion = params.get("cotizacion") ? db.cotizaciones.find((c) => c.id === params.get("cotizacion")) : undefined;
+  // Repetir una venta anterior: mismo cliente, artículos, cantidades y obras, a precios de hoy.
+  const repetir = !borrador && params.get("repetir") ? db.notasPedido.find((n) => n.id === params.get("repetir")) : undefined;
+  const base = borrador ?? repetir;
 
   const sucUsuario = usuario?.sucursalId ?? "suc_central";
-  const [clienteId, setClienteId] = React.useState(borrador?.clienteId ?? params.get("cliente") ?? cotizacion?.clienteId ?? "");
+  const [clienteId, setClienteId] = React.useState(base?.clienteId ?? params.get("cliente") ?? cotizacion?.clienteId ?? "");
   const cliente = db.clientes.find((c) => c.id === clienteId);
-  const [sucursalId, setSucursalId] = React.useState(borrador?.sucursalId ?? cliente?.sucursalPreferidaId ?? sucUsuario);
-  const [depositoId, setDepositoId] = React.useState(borrador?.depositoId ?? db.sucursales.find((s) => s.id === sucursalId)?.depositoId ?? "dep_central");
-  const [vendedorId, setVendedorId] = React.useState(borrador?.vendedorId ?? cliente?.vendedorId ?? (usuario?.rol === "VENTAS" ? usuario.id : ""));
+  const [sucursalId, setSucursalId] = React.useState(base?.sucursalId ?? cliente?.sucursalPreferidaId ?? sucUsuario);
+  const [depositoId, setDepositoId] = React.useState(base?.depositoId ?? db.sucursales.find((s) => s.id === sucursalId)?.depositoId ?? "dep_central");
+  const [vendedorId, setVendedorId] = React.useState(base?.vendedorId ?? cliente?.vendedorId ?? (usuario?.rol === "VENTAS" ? usuario.id : ""));
   const [fecha, setFecha] = React.useState(diaLocal(borrador?.fecha ?? new Date()));
-  const [origen, setOrigen] = React.useState<OrigenVenta>(borrador?.origen ?? (params.get("origen") === "acopio" || params.get("acopio") ? "ACOPIO" : "NUEVA"));
-  const [acopioId, setAcopioId] = React.useState(borrador?.acopioId ?? params.get("acopio") ?? "");
-  const [formaPago, setFormaPago] = React.useState<FormaPagoVenta>(borrador?.formaPago ?? (cliente?.condicionPago === "CONTADO" || !cliente ? "CONTADO" : "CUENTA_CORRIENTE"));
-  const [circuito, setCircuito] = React.useState<Circuito>(borrador?.circuito ?? cotizacion?.circuito ?? cliente?.circuitoHabitual ?? 1);
+  const [origen, setOrigen] = React.useState<OrigenVenta>(base?.origen ?? (params.get("origen") === "acopio" || params.get("acopio") ? "ACOPIO" : "NUEVA"));
+  const [acopioId, setAcopioId] = React.useState(base?.acopioId ?? params.get("acopio") ?? "");
+  const [formaPago, setFormaPago] = React.useState<FormaPagoVenta>(base?.formaPago ?? (cliente?.condicionPago === "CONTADO" || !cliente ? "CONTADO" : "CUENTA_CORRIENTE"));
+  const [circuito, setCircuito] = React.useState<Circuito>(base?.circuito ?? cotizacion?.circuito ?? cliente?.circuitoHabitual ?? 1);
   const [pendiente, setPendiente] = React.useState(borrador?.pendienteEntrega ?? false);
   const [modalidad, setModalidad] = React.useState<ModalidadEntrega>(borrador?.modalidadEntrega ?? "RETIRA");
   const [fechaEntrega, setFechaEntrega] = React.useState(diaLocal(borrador?.fechaEntregaProgramada ?? new Date(Date.now() + 86_400_000)));
   const [obraEntrega, setObraEntrega] = React.useState("");
   const [direccion, setDireccion] = React.useState(borrador?.direccionEntrega ?? "");
   const [contacto, setContacto] = React.useState(borrador?.contactoEntrega ?? "");
-  const [descuento, setDescuento] = React.useState(borrador?.descuentoPct ?? cotizacion?.descuentoPct ?? 0);
+  const [descuento, setDescuento] = React.useState(base?.descuentoPct ?? cotizacion?.descuentoPct ?? 0);
   const [obs, setObs] = React.useState(borrador?.observaciones ?? "");
-  const [moneda, setMoneda] = React.useState<Moneda>(borrador?.moneda ?? cotizacion?.moneda ?? "ARS");
+  const [moneda, setMoneda] = React.useState<Moneda>(base?.moneda ?? cotizacion?.moneda ?? "ARS");
   const { valor: dolar } = useTipoCambio();
   const [items, setItems] = React.useState<Linea[]>(
     () =>
       borrador?.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta })) ??
+      repetir?.items
+        .filter((i) => db.productos.some((p) => p.id === i.productoId && p.activo))
+        .map((i) => {
+          const listaRep = db.clientes.find((c) => c.id === repetir.clienteId)?.listaPreciosId ?? "lst_gen";
+          const hoy = repetir.origen === "ACOPIO" ? 0 : precioLista(i.productoId, listaRep, db);
+          return { id: newId("l"), productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: hoy > 0 ? hoy : i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta };
+        }) ??
       cotizacion?.items.map((i) => ({ id: newId("l"), productoId: i.productoId, obraId: i.obraId ?? cotizacion.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta })) ??
       [],
   );
@@ -209,8 +221,8 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     if (cobrar && cobrado <= 0) return toast.error("Cargá el importe cobrado o desactivá el cobro.");
     const pend = pendiente || dejarPendiente;
     if (pend !== pendiente) setPendiente(true);
-    // Pendiente de entrega: se puede vender aunque hoy no haya disponible (queda a la espera de mercadería).
-    const opciones: OpcionesConfirmacion = { ...opts, pendienteSinStock: pend || undefined };
+    // Nunca se bloquea por stock: lo que no tiene disponible queda pendiente de entrega (lo decide el servidor).
+    const opciones: OpcionesConfirmacion = { ...opts };
     const extras = { retiraAhora: !pend, facturar: !acopio && facturar, cobro: !acopio && facturar && cobrar ? { medios: mediosParaEnviar(medios) } : undefined };
     const r = await medir(origen === "ACOPIO" ? "confirmarNotaPedidoAcopio" : "confirmarNotaPedidoNueva", contextoMedir(), () => useStore.getState().crearVenta(datos(pend), opciones, extras, borrador?.id));
     if (!r.ok) {
@@ -219,7 +231,28 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
       return;
     }
     setBloqueo(null);
+    if (r.data.sinStock?.length)
+      toast.warning(`Venta ${r.data.numero} confirmada`, { description: `Sin stock ahora: ${r.data.sinStock.join(", ")}. Queda pendiente de entrega hasta que ingrese la mercadería.`, duration: 10_000 });
     router.replace(`/ventas/notas-pedido/${r.data.npId}`);
+  };
+
+  // Calculadora de hierros: barras → cantidad del artículo (en toneladas si se vende por TN).
+  const [calc, setCalc] = React.useState(false);
+  const hayHierros = React.useMemo(() => db.productos.some((p) => p.activo && esBarraDeHierro(p, db.rubros)), [db.productos, db.rubros]);
+  const agregarDeCalculadora = (lineas: { productoId: string; barras: number }[]) => {
+    setItems((its) => {
+      const out = its.map((x) => ({ ...x }));
+      for (const l of lineas) {
+        const p = db.productos.find((x) => x.id === l.productoId);
+        if (!p) continue;
+        const b = baseDesdeBarras(l.barras, p);
+        const ex = out.find((i) => i.productoId === l.productoId);
+        if (ex) Object.assign(ex, b);
+        else out.push({ ...crearItem(p), ...b });
+      }
+      return out;
+    });
+    setCalc(false);
   };
 
   const faltante = React.useMemo(() => {
@@ -237,8 +270,8 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   return (
     <div>
       <PageHeader
-        titulo={borrador ? "Nota de pedido (borrador)" : "Nueva nota de pedido"}
-        descripcion={acopio ? "Retiro de acopio a precios congelados: descuenta del saldo disponible." : "Venta nueva: precios de lista del cliente, con control de disponible."}
+        titulo={borrador ? "Nota de pedido (borrador)" : repetir ? `Repetir venta ${repetir.numero}` : "Nueva nota de pedido"}
+        descripcion={acopio ? "Retiro de acopio a precios congelados: descuenta del saldo disponible." : "Venta nueva: precios de lista del cliente. Si algo no tiene stock se vende igual y queda pendiente de entrega."}
         favorito={false}
       />
       {faltan.length > 0 && (
@@ -378,6 +411,14 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
               </span>
             </CardHeader>
             <CardContent>
+              {!acopio && hayHierros && (
+                <div className="mb-3">
+                  <Button size="sm" variant={calc ? "primary" : "secondary"} onClick={() => setCalc(!calc)}>
+                    <Calculator /> Calculadora de hierros
+                  </Button>
+                  {calc && <CalculadoraHierros unidadNegocioId={unActiva} onAgregar={agregarDeCalculadora} destino="la nota de pedido" />}
+                </div>
+              )}
               <ItemsGrid<Linea>
                 items={items}
                 onChange={setItems}
@@ -407,7 +448,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                 ]}
                 avisoLinea={(i, p) => {
                   const disp = posicionEn(posiciones.get(p.id), depositoId).disponible;
-                  if (i.cantidad > disp + 1e-9) return pendiente ? { texto: "Sin disponible suficiente: queda pendiente de entrega hasta que ingrese mercadería", tono: "warning" } : { texto: "Sin disponible suficiente: elegí \"Pendiente de entrega\" para dejarla cargada", tono: "danger" };
+                  if (i.cantidad > disp + 1e-9) return { texto: pendiente ? "Sin disponible suficiente: se vende igual y queda pendiente de entrega hasta que ingrese mercadería" : "Sin disponible suficiente: se vende igual; lo que no hay queda pendiente de entrega (se lleva ahora solo lo que hay)", tono: "warning" };
                   const costoU = acopio ? precioCongelado(acopio, p.id)?.costoSnapshot : p.costoPromedio;
                   if (!acopio && verMargen && costoU && (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100) < costoU) return { texto: "Precio por debajo del costo", tono: "warning" };
                   return undefined;

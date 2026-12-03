@@ -209,7 +209,7 @@ export function PosicionTab({ filtroInicial }: { filtroInicial?: string | null }
         {verCostos ? <KpiCard label="Valor de inventario" valor={formatMoney(valorTotal, { compact: true })} acento subtexto="a costo promedio" /> : <KpiCard label="Artículos activos" valor={String(todas.length)} acento />}
         <KpiCard label="Pendiente de entrega" valor={verCostos ? formatMoney(pendValor, { compact: true }) : String(todas.filter((p) => pos(p).pendiente > 0).length)} subtexto={verCostos ? "vendido sin entregar, a costo" : "artículos con pendiente"} onClick={() => setSoloPend(true)} />
         <KpiCard label="Bajo mínimo" valor={String(bajo)} subtexto={bajo ? <button className="font-medium text-danger underline-offset-2 hover:underline" onClick={() => setSoloBajo(true)}>Ver artículos</button> : "todo en orden"} />
-        <KpiCard label="Disponible negativo" valor={<span className={negativos ? "text-danger" : ""}>{negativos}</span>} subtexto={negativos ? "ventas forzadas sin disponible" : "sin sobreventa"} />
+        <KpiCard label="Disponible negativo" valor={<span className={negativos ? "text-danger" : ""}>{negativos}</span>} subtexto={negativos ? "vendido sin stock: falta reponer" : "sin faltantes"} />
       </div>
 
       {enTransferencia.length > 0 && (

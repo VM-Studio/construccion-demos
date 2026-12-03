@@ -522,6 +522,17 @@ export const IMPACTOS: Record<string, Impacto> = {
     ],
     porQue: "La factura es lo que el cliente debe: con ella se calculan ventas, margen y cuenta corriente.",
   },
+  modificarVenta: {
+    titulo: "Modificar venta",
+    resumen: "Al modificar, la venta suma las líneas nuevas: quedan pendientes de entrega y, si ya estaba facturada, lo agregado se factura aparte.",
+    efectos: [
+      e("pendientesEntrega", "aparecen las líneas agregadas", "crea"),
+      e("stock", "Pendiente de entrega sube y Disponible baja por lo agregado", "baja"),
+      e("comprobantes", "si ya estaba facturada, factura complementaria por lo agregado", "crea"),
+      e("ccClientes", "si es cuenta corriente, el saldo sube por lo agregado", "sube"),
+    ],
+    porQue: "Cuando el cliente suma algo al mismo pedido no hace falta cargar otra venta.",
+  },
   anularNotaPedido: {
     titulo: "Anular nota de pedido",
     resumen: "Al anular, lo reservado vuelve a estar disponible para vender.",

@@ -89,9 +89,9 @@ function exigirCostosUSD(tx: Tx, items: ItemOC[]) {
 }
 
 const TRANSICIONES: Record<EstadoOC, EstadoOC[]> = {
-  BORRADOR: ["ENVIADA", "CANCELADA"],
+  BORRADOR: ["ENVIADA", "CONFIRMADA", "CANCELADA"],
   ENVIADA: ["CONFIRMADA", "BORRADOR", "CANCELADA"],
-  CONFIRMADA: ["CANCELADA"],
+  CONFIRMADA: ["BORRADOR", "CANCELADA"],
   RECIBIDA_PARCIAL: ["RECIBIDA"],
   RECIBIDA: [],
   CANCELADA: [],
@@ -106,79 +106,90 @@ const ETIQUETA: Partial<Record<EstadoOC, string>> = {
 
 /** Compras: órdenes de compra e ingreso de mercadería. */
 export function crearSliceCompras(set: SetFn, get: GetFn) {
+  const guardarOCTx = (tx: Tx, data: OCInput, id?: string): string => {
+    exigir(tx, "compras.editar");
+    if (!data.proveedorId) throw new ErrorNegocio("Elegí un proveedor.");
+    let items = data.items.filter((i) => i.productoId && i.cantidadPedida > 0);
+    if (!items.length) throw new ErrorNegocio("Agregá al menos un producto con cantidad.");
+    // Los retiros de acopio van a costo congelado (en pesos).
+    const moneda: Moneda = data.origen === "ACOPIO" ? "ARS" : (data.moneda ?? "ARS");
+    data = { ...data, moneda };
+    if (moneda === "USD") {
+      exigirCostosUSD(tx, items);
+      items = itemsAPesos(items, tipoCambioVigente(tx).valor);
+    } else items = items.map((i) => ({ ...i, costoUSD: undefined }));
+    if (data.origen === "ACOPIO") {
+      if (!data.acopioProveedorId) throw new ErrorNegocio("Elegí el acopio con el proveedor.");
+      const acp = tx.must("acopiosProveedor", data.acopioProveedorId);
+      if (acp.proveedorId !== data.proveedorId) throw new ErrorNegocio("El acopio es de otro proveedor.");
+      items = items.map((i) => {
+        const c = acp.preciosCongelados.find((x) => x.productoId === i.productoId);
+        if (!c) throw new ErrorNegocio(`${tx.find("productos", i.productoId)?.nombre ?? "El producto"} no está en el acopio con el proveedor.`);
+        return { ...i, costoUnitario: c.costo, descuentoPct: 0 };
+      });
+      const otras = tx.get("ordenesCompra").filter((o) => o.id !== id);
+      const saldo = saldoACP(acp, otras);
+      const monto = items.reduce((a, i) => a + i.cantidadPedida * i.costoUnitario, 0);
+      if (acp.modalidad === "MONTO" && monto > saldo + 0.01) throw new ErrorNegocio(`El retiro (${formatMoney(monto)}) supera el saldo del acopio (${formatMoney(saldo)}).`);
+      if (acp.modalidad === "CANTIDAD")
+        for (const it of items) {
+          const pactado = acp.items?.find((x) => x.productoId === it.productoId)?.cantidadPactada ?? 0;
+          const pedido = otras.filter((o) => o.acopioProveedorId === acp.id && o.estado !== "CANCELADA" && o.estado !== "BORRADOR").flatMap((o) => o.items).filter((x) => x.productoId === it.productoId).reduce((a, x) => a + x.cantidadPedida, 0);
+          if (it.cantidadPedida > pactado - pedido + 1e-9) throw new ErrorNegocio(`Del acopio quedan ${pactado - pedido} por retirar de ${tx.find("productos", it.productoId)?.nombre}.`);
+        }
+    }
+    const tot = totalesOC(items, data.circuito === 1 ? tx.config.ivaPct : 0);
+    if (id) {
+      const oc = tx.must("ordenesCompra", id);
+      if (oc.estado !== "BORRADOR") throw new ErrorNegocio("Sólo se pueden editar órdenes en borrador.");
+      tx.patch("ordenesCompra", id, { ...data, items, ...tot });
+      tx.auditar("Editó orden de compra", "OrdenCompra", id, oc.numero);
+      return id;
+    }
+    const oc: OrdenCompra = {
+      id: newId("oc"),
+      numero: tx.numero("OC", data.circuito, "0001"),
+      ...data,
+      items,
+      ...tot,
+      estado: "BORRADOR",
+      usuarioId: tx.usuarioId,
+      ...tx.meta(),
+    };
+    tx.insert("ordenesCompra", oc);
+    tx.auditar("Creó orden de compra", "OrdenCompra", oc.id, `${oc.numero} · ${tx.find("proveedores", oc.proveedorId)?.razonSocial ?? ""}`);
+    return oc.id;
+  };
+
+  const cambiarEstadoOCTx = (tx: Tx, id: string, estado: EstadoOC) => {
+    exigir(tx, estado === "CANCELADA" || estado === "BORRADOR" ? "compras.editar" : "compras.confirmar");
+    const oc = tx.must("ordenesCompra", id);
+    if (!TRANSICIONES[oc.estado].includes(estado)) throw new ErrorNegocio(`No se puede pasar de ${oc.estado} a ${estado}.`);
+    if (estado === "BORRADOR" && oc.items.some((i) => i.cantidadRecibida > 0)) throw new ErrorNegocio("La orden ya tiene mercadería recibida: no puede volver a borrador.");
+    // OC en USD: al confirmar queda el tipo de cambio de la OC y los pesos se recalculan con él.
+    if (estado === "CONFIRMADA" && oc.moneda === "USD") {
+      const tc = tipoCambioVigente(tx);
+      const items = itemsAPesos(oc.items, tc.valor);
+      tx.patch("ordenesCompra", id, { estado, items, ...totalesOC(items, oc.circuito === 1 ? tx.config.ivaPct : 0), tipoCambioAplicado: tc.valor, tipoCambioFecha: tc.fecha });
+      tx.auditar(ETIQUETA[estado]!, "OrdenCompra", id, `${oc.numero} · USD ${totalesOCUSD(oc.items, oc.circuito === 1 ? tx.config.ivaPct : 0).total} · dólar ${tc.valor}`);
+      return;
+    }
+    tx.patch("ordenesCompra", id, { estado });
+    tx.auditar(ETIQUETA[estado] ?? "Cambió estado de OC", "OrdenCompra", id, oc.numero);
+  };
+
   return {
-    guardarOC: (data: OCInput, id?: string) =>
+    guardarOC: (data: OCInput, id?: string) => ejecutar(get, set, (tx) => guardarOCTx(tx, data, id)),
+
+    /** Guarda y confirma la OC en un paso (sin tener que "enviarla" antes): la mercadería queda en tránsito. */
+    confirmarOC: (data: OCInput, id?: string) =>
       ejecutar(get, set, (tx) => {
-        exigir(tx, "compras.editar");
-        if (!data.proveedorId) throw new ErrorNegocio("Elegí un proveedor.");
-        let items = data.items.filter((i) => i.productoId && i.cantidadPedida > 0);
-        if (!items.length) throw new ErrorNegocio("Agregá al menos un producto con cantidad.");
-        // Los retiros de acopio van a costo congelado (en pesos).
-        const moneda: Moneda = data.origen === "ACOPIO" ? "ARS" : (data.moneda ?? "ARS");
-        data = { ...data, moneda };
-        if (moneda === "USD") {
-          exigirCostosUSD(tx, items);
-          items = itemsAPesos(items, tipoCambioVigente(tx).valor);
-        } else items = items.map((i) => ({ ...i, costoUSD: undefined }));
-        if (data.origen === "ACOPIO") {
-          if (!data.acopioProveedorId) throw new ErrorNegocio("Elegí el acopio con el proveedor.");
-          const acp = tx.must("acopiosProveedor", data.acopioProveedorId);
-          if (acp.proveedorId !== data.proveedorId) throw new ErrorNegocio("El acopio es de otro proveedor.");
-          items = items.map((i) => {
-            const c = acp.preciosCongelados.find((x) => x.productoId === i.productoId);
-            if (!c) throw new ErrorNegocio(`${tx.find("productos", i.productoId)?.nombre ?? "El producto"} no está en el acopio con el proveedor.`);
-            return { ...i, costoUnitario: c.costo, descuentoPct: 0 };
-          });
-          const otras = tx.get("ordenesCompra").filter((o) => o.id !== id);
-          const saldo = saldoACP(acp, otras);
-          const monto = items.reduce((a, i) => a + i.cantidadPedida * i.costoUnitario, 0);
-          if (acp.modalidad === "MONTO" && monto > saldo + 0.01) throw new ErrorNegocio(`El retiro (${formatMoney(monto)}) supera el saldo del acopio (${formatMoney(saldo)}).`);
-          if (acp.modalidad === "CANTIDAD")
-            for (const it of items) {
-              const pactado = acp.items?.find((x) => x.productoId === it.productoId)?.cantidadPactada ?? 0;
-              const pedido = otras.filter((o) => o.acopioProveedorId === acp.id && o.estado !== "CANCELADA" && o.estado !== "BORRADOR").flatMap((o) => o.items).filter((x) => x.productoId === it.productoId).reduce((a, x) => a + x.cantidadPedida, 0);
-              if (it.cantidadPedida > pactado - pedido + 1e-9) throw new ErrorNegocio(`Del acopio quedan ${pactado - pedido} por retirar de ${tx.find("productos", it.productoId)?.nombre}.`);
-            }
-        }
-        const tot = totalesOC(items, data.circuito === 1 ? tx.config.ivaPct : 0);
-        if (id) {
-          const oc = tx.must("ordenesCompra", id);
-          if (oc.estado !== "BORRADOR") throw new ErrorNegocio("Sólo se pueden editar órdenes en borrador.");
-          tx.patch("ordenesCompra", id, { ...data, items, ...tot });
-          tx.auditar("Editó orden de compra", "OrdenCompra", id, oc.numero);
-          return id;
-        }
-        const oc: OrdenCompra = {
-          id: newId("oc"),
-          numero: tx.numero("OC", data.circuito, "0001"),
-          ...data,
-          items,
-          ...tot,
-          estado: "BORRADOR",
-          usuarioId: tx.usuarioId,
-          ...tx.meta(),
-        };
-        tx.insert("ordenesCompra", oc);
-        tx.auditar("Creó orden de compra", "OrdenCompra", oc.id, `${oc.numero} · ${tx.find("proveedores", oc.proveedorId)?.razonSocial ?? ""}`);
-        return oc.id;
+        const ocId = guardarOCTx(tx, data, id);
+        cambiarEstadoOCTx(tx, ocId, "CONFIRMADA");
+        return ocId;
       }),
 
-    cambiarEstadoOC: (id: string, estado: EstadoOC) =>
-      ejecutar(get, set, (tx) => {
-        exigir(tx, estado === "CANCELADA" || estado === "BORRADOR" ? "compras.editar" : "compras.confirmar");
-        const oc = tx.must("ordenesCompra", id);
-        if (!TRANSICIONES[oc.estado].includes(estado)) throw new ErrorNegocio(`No se puede pasar de ${oc.estado} a ${estado}.`);
-        // OC en USD: al confirmar queda el tipo de cambio de la OC y los pesos se recalculan con él.
-        if (estado === "CONFIRMADA" && oc.moneda === "USD") {
-          const tc = tipoCambioVigente(tx);
-          const items = itemsAPesos(oc.items, tc.valor);
-          tx.patch("ordenesCompra", id, { estado, items, ...totalesOC(items, oc.circuito === 1 ? tx.config.ivaPct : 0), tipoCambioAplicado: tc.valor, tipoCambioFecha: tc.fecha });
-          tx.auditar(ETIQUETA[estado]!, "OrdenCompra", id, `${oc.numero} · USD ${totalesOCUSD(oc.items, oc.circuito === 1 ? tx.config.ivaPct : 0).total} · dólar ${tc.valor}`);
-          return;
-        }
-        tx.patch("ordenesCompra", id, { estado });
-        tx.auditar(ETIQUETA[estado] ?? "Cambió estado de OC", "OrdenCompra", id, oc.numero);
-      }),
+    cambiarEstadoOC: (id: string, estado: EstadoOC) => ejecutar(get, set, (tx) => cambiarEstadoOCTx(tx, id, estado)),
 
     /** Da por cerrada una OC parcialmente recibida (el saldo deja de estar en tránsito). */
     cancelarSaldoOC: (id: string) =>

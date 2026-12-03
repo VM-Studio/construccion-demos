@@ -36,7 +36,8 @@ export function deBase(cantidadBase: number, p: ConAlternativa | undefined, unid
 export function baseDesdeBarras(barras: number, p: ConAlternativa & Pick<Producto, "nombre">): { cantidad: number; unidadVenta?: Unidad } {
   if (p.unidad === "UN") return { cantidad: barras };
   const bpt = barrasPorTonelada(p);
-  if (p.unidad === "TN" && bpt) return { cantidad: r3(barras / bpt), unidadVenta: esAlternativa(p, "UN") ? "UN" : undefined };
+  // En toneladas (la línea queda en TN y muestra el equivalente en barras).
+  if (p.unidad === "TN" && bpt) return { cantidad: r3(barras / bpt) };
   return { cantidad: barras };
 }
 
@@ -93,8 +94,30 @@ export function esBarraDeHierro(p: Pick<Producto, "nombre" | "unidad" | "rubroId
 /** Barras por tonelada del artículo: lo configurado o lo sugerido por su diámetro. */
 export function barrasPorTonelada(p: ConAlternativa & Pick<Producto, "nombre">): number | null {
   if (tieneAlternativa(p) && p.unidadAlternativa === "TN" && p.unidad === "UN") return p.factorAlternativa;
-  if (tieneAlternativa(p) && p.unidadAlternativa === "UN" && p.unidad === "TN") return Math.round(1 / p.factorAlternativa);
+  if (tieneAlternativa(p) && p.unidadAlternativa === "UN" && p.unidad === "TN") {
+    // Mal configurado (1 barra = N toneladas con N ≥ 1): se usa la tabla por diámetro.
+    const n = Math.round(1 / p.factorAlternativa);
+    if (n >= 2) return n;
+  }
   return barrasPorToneladaDe(diametroDe(p.nombre));
+}
+
+/**
+ * Hierro que se vende por tonelada (sin la barra como unidad del artículo): barras por tonelada
+ * para cargar y mostrar la cantidad también en barras. `null` si no es una barra de hierro en TN.
+ */
+export function barrasDeHierroEnTN(p: (ConAlternativa & Pick<Producto, "nombre">) | undefined): number | null {
+  if (!p || p.unidad !== "TN" || !/HIERRO/i.test(p.nombre) || /MALLA|ALAMBRE|CLAVO|ESTRIBO/i.test(p.nombre)) return null;
+  if (tieneAlternativa(p) && p.unidadAlternativa !== "UN") return null;
+  return barrasPorTonelada(p);
+}
+
+/**
+ * ¿Una cantidad en toneladas parece un número de barras cargado por error (ej. 150 "tn" de hierro
+ * del 8 cuando eran 150 barras)? Entera, de 10 o más y por encima de lo disponible.
+ */
+export function pareceBarrasEnTN(cantidadTn: number, disponibleTn?: number): boolean {
+  return cantidadTn >= 10 && Math.abs(cantidadTn - Math.round(cantidadTn)) < 1e-9 && (disponibleTn === undefined || cantidadTn > disponibleTn + 1e-9);
 }
 
 /**
@@ -105,6 +128,8 @@ export function barrasPorTonelada(p: ConAlternativa & Pick<Producto, "nombre">):
 export function errorUnidadAlternativa(p: Pick<Producto, "unidad" | "unidadAlternativa" | "factorAlternativa">): string | null {
   if (!p.unidadAlternativa) return null;
   if (p.unidadAlternativa === p.unidad) return "La otra unidad tiene que ser distinta de la unidad del artículo.";
+  if (p.unidad === "TN" && p.unidadAlternativa === "UN")
+    return "Para vender hierro por barra y por tonelada, la unidad del artículo tiene que ser la barra (Unidad) y la tonelada la otra unidad. Si el artículo queda en toneladas, no hace falta otra unidad: la cantidad se puede cargar en barras igual.";
   if (!(p.factorAlternativa && p.factorAlternativa > 0)) return "Indicá la equivalencia de la otra unidad.";
   if (p.factorAlternativa < 1)
     return p.unidad === "TN" && p.unidadAlternativa === "UN"

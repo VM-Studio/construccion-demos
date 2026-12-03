@@ -22,7 +22,7 @@ Espejo del de clientes: Aceros RNF acopia con proveedores por monto o por cantid
 ### Ventas, remitos y stock
 - `NotaPedido` es la fuente de verdad de las ventas (`Pedido` es alias): `origen` NUEVA | ACOPIO, `formaPago` CONTADO | CUENTA_CORRIENTE | ACOPIO, `pendienteEntrega`.
 - Remitos `INICIAL → PICKING → HECHO`. Recién al pasar a HECHO se generan los movimientos de stock y se actualizan los `entregados` de la NP (`marcarHecho` en `src/store/ops.ts`).
-- **Disponible = físico − pendiente de entrega − reservado (remitos en picking)**. Toda validación de venta/transferencia usa disponible; solo DUENO/ADMIN pueden forzar (auditado).
+- **Disponible = físico − pendiente de entrega − reservado (remitos en picking)**. Las ventas NUNCA se bloquean por stock: lo que falta queda pendiente de entrega (`forzadoSinDisponible`, auditado) y el remito sale solo con lo que hay; las transferencias validan disponible y solo DUENO/ADMIN fuerzan. Una venta confirmada se puede **modificar** (`modificarVenta`: no baja lo entregado/facturado; lo agregado a una venta facturada va en una factura complementaria) y **repetir** (`/ventas/notas-pedido/nueva?repetir=<id>`). Las OC se confirman en un paso (`confirmarOC`).
 - Despachos con tiempos: ESPERA → PREPARACION → FINALIZADO (+ EN_VIAJE / ENTREGADO para envíos). `src/domain/despachos.ts`: `minutosEspera`, `minutosPreparacion`, `minutosTotal`.
 - Rentabilidad = Σ (precio − costo snapshot de la línea) × cantidad. El costo snapshot nunca se recalcula.
 

@@ -10,7 +10,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Calculator, Check, Download, Eye, FileText, Plus, Save, Trash2, X, Zap } from "lucide-react";
+import { Calculator, Check, Copy, Download, Eye, FileText, Plus, Save, Trash2, X, Zap } from "lucide-react";
 import { useStore } from "@/store";
 import { posicionEn, useDb, usePosiciones, usePuede, useSucursalActiva, useUnidadNegocio, useUsuario, useVeCircuito2 } from "@/store/selectors";
 import type { Circuito, CondicionIVA, Cotizacion, EstadoInicial, ItemVenta, Moneda, Producto } from "@/domain/types";
@@ -169,7 +169,7 @@ export function CotizacionesView() {
   const sucursal = useSucursalActiva();
   const puede = usePuede("ventas.editar");
   const puedeAceptar = usePuede("ventas.confirmar");
-  const [editar, setEditar] = React.useState<{ cot?: Cotizacion; rapida?: boolean } | null>(params.get("nuevo") === "1" ? {} : null);
+  const [editar, setEditar] = React.useState<{ cot?: Cotizacion; plantilla?: Cotizacion; rapida?: boolean } | null>(params.get("nuevo") === "1" ? {} : null);
   const [vista, setVista] = React.useState<"PENDIENTES" | "BORRADORES">("PENDIENTES");
   const [aceptar, setAceptar] = React.useState<Cotizacion | null>(null);
   const [anular, setAnular] = React.useState<Cotizacion | null>(null);
@@ -227,6 +227,7 @@ export function CotizacionesView() {
         <div className="flex items-center justify-end gap-0.5">
           {icono("Descargar PDF", () => void descargarPdfCotizacion(c, db), <Download />)}
           {icono("Ver", () => setVer(c), <Eye />)}
+          {puede && icono("Duplicar: nueva cotización igual, a precios de hoy", () => setEditar({ plantilla: c }), <Copy />)}
           {c.estado === "BORRADOR"
             ? puede && icono("Eliminar borrador", () => setAnular(c), <Trash2 />, "text-danger")
             : (
@@ -273,7 +274,7 @@ export function CotizacionesView() {
           </>
         }
       />
-      {editar && <CotizacionDialog cot={editar.cot} rapida={editar.rapida} clienteInicial={params.get("cliente") ?? undefined} onClose={() => setEditar(null)} onAceptar={(c) => { setEditar(null); setAceptar(c); }} />}
+      {editar && <CotizacionDialog key={editar.cot?.id ?? editar.plantilla?.id ?? "nueva"} cot={editar.cot} plantilla={editar.plantilla} rapida={editar.rapida} clienteInicial={params.get("cliente") ?? undefined} onClose={() => setEditar(null)} onAceptar={(c) => { setEditar(null); setAceptar(c); }} />}
       {aceptar && <AceptarCotizacionDialog cot={aceptar} onClose={() => setAceptar(null)} />}
       {anular && <AnularCotizacionDialog cot={anular} onClose={() => setAnular(null)} />}
       {ver && (
@@ -326,22 +327,37 @@ interface LineaCot extends LineaBase {
   obraId?: string;
 }
 
-function CotizacionDialog({ cot, rapida: rapidaInicial, clienteInicial, onClose, onAceptar }: { cot?: Cotizacion; rapida?: boolean; clienteInicial?: string; onClose: () => void; onAceptar: (c: Cotizacion) => void }) {
+/**
+ * Crear / editar una cotización. `plantilla`: duplicar una anterior (mismo cliente, artículos y
+ * cantidades, a precios de hoy) como cotización nueva.
+ */
+function CotizacionDialog({ cot, plantilla, rapida: rapidaInicial, clienteInicial, onClose, onAceptar }: { cot?: Cotizacion; plantilla?: Cotizacion; rapida?: boolean; clienteInicial?: string; onClose: () => void; onAceptar: (c: Cotizacion) => void }) {
   const db = useDb();
   const usuario = useUsuario();
   const unActiva = useUnidadNegocio();
-  const rapida = cot ? !cot.clienteId : !!rapidaInicial;
-  const [clienteId, setClienteId] = React.useState(cot?.clienteId ?? (rapida ? "" : (clienteInicial ?? "")));
+  const fuente = cot ?? plantilla;
+  const rapida = fuente ? !fuente.clienteId : !!rapidaInicial;
+  const [clienteId, setClienteId] = React.useState(fuente?.clienteId ?? (rapida ? "" : (clienteInicial ?? "")));
   const cliente = db.clientes.find((c) => c.id === clienteId);
-  const [prospecto, setProspecto] = React.useState({ nombre: cot?.prospectoNombre ?? "", telefono: cot?.prospectoTelefono ?? "", tipo: cot?.tipoCliente ?? "CONSUMIDOR_FINAL" });
-  const [listaRapida, setListaRapida] = React.useState(() => listaSugerida(cot?.tipoCliente ?? "CONSUMIDOR_FINAL", db));
-  const [obraId, setObraId] = React.useState(cot?.obraId ?? "");
-  const [circuito, setCircuito] = React.useState<Circuito>(cot?.circuito ?? cliente?.circuitoHabitual ?? 1);
+  const [prospecto, setProspecto] = React.useState({ nombre: fuente?.prospectoNombre ?? "", telefono: fuente?.prospectoTelefono ?? "", tipo: fuente?.tipoCliente ?? "CONSUMIDOR_FINAL" });
+  const [listaRapida, setListaRapida] = React.useState(() => listaSugerida(fuente?.tipoCliente ?? "CONSUMIDOR_FINAL", db));
+  const [obraId, setObraId] = React.useState(fuente?.obraId ?? "");
+  const [circuito, setCircuito] = React.useState<Circuito>(fuente?.circuito ?? cliente?.circuitoHabitual ?? 1);
   const [validez, setValidez] = React.useState(cot?.validezDias ?? db.config.validezPresupuestoDias);
-  const [descuento, setDescuento] = React.useState(cot?.descuentoPct ?? 0);
+  const [descuento, setDescuento] = React.useState(fuente?.descuentoPct ?? 0);
   const [obs, setObs] = React.useState(cot?.observaciones ?? "");
-  const [items, setItems] = React.useState<LineaCot[]>(cot?.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta })) ?? []);
-  const [moneda, setMoneda] = React.useState<Moneda>(cot?.moneda ?? "ARS");
+  const [items, setItems] = React.useState<LineaCot[]>(() => {
+    if (cot) return cot.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta }));
+    if (!plantilla) return [];
+    const listaIni = plantilla.clienteId ? (db.clientes.find((c) => c.id === plantilla.clienteId)?.listaPreciosId ?? "lst_gen") : listaSugerida(plantilla.tipoCliente ?? "CONSUMIDOR_FINAL", db);
+    return plantilla.items
+      .filter((i) => db.productos.some((p) => p.id === i.productoId && p.activo))
+      .map((i) => {
+        const hoy = precioLista(i.productoId, listaIni, db);
+        return { id: newId("l"), productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: hoy > 0 ? hoy : i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta };
+      });
+  });
+  const [moneda, setMoneda] = React.useState<Moneda>(fuente?.moneda ?? "ARS");
   const [calc, setCalc] = React.useState(false);
   const [guardando, setGuardando] = React.useState<"BORRADOR" | "PENDIENTE" | "ACEPTAR" | null>(null);
   const { valor: dolar } = useTipoCambio();
@@ -409,7 +425,7 @@ function CotizacionDialog({ cot, rapida: rapidaInicial, clienteInicial, onClose,
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent
         size="xl"
-        title={cot ? `Cotización ${cot.numero}${rapida ? " · rápida" : ""}` : rapida ? "Cotización rápida" : "Nueva cotización"}
+        title={cot ? `Cotización ${cot.numero}${rapida ? " · rápida" : ""}` : plantilla ? `Nueva cotización (copia de ${plantilla.numero})` : rapida ? "Cotización rápida" : "Nueva cotización"}
         description={cot ? `${nombreCotizacion(cot, db)} · ${formatDate(cot.fecha)}` : undefined}
         footer={
           editable ? (
@@ -521,7 +537,7 @@ interface FilaCalc {
  * Calculadora de hierros (la planilla "CALCULADORA HIERROS"): barras ↔ toneladas por diámetro.
  * Es un paso de cálculo interno: no se guarda en la cotización ni se imprime.
  */
-export function CalculadoraHierros({ unidadNegocioId, onAgregar }: { unidadNegocioId?: string | null; onAgregar?: (l: { productoId: string; barras: number }[]) => void }) {
+export function CalculadoraHierros({ unidadNegocioId, onAgregar, destino = "la cotización" }: { unidadNegocioId?: string | null; onAgregar?: (l: { productoId: string; barras: number }[]) => void; destino?: string }) {
   const db = useDb();
   const [filas, setFilas] = React.useState<FilaCalc[]>(() => {
     const prods = db.productos.filter((p) => p.activo && esBarraDeHierro(p, db.rubros) && (!unidadNegocioId || p.unidadNegocioId === unidadNegocioId) && !/DULCE/i.test(p.nombre));
@@ -542,7 +558,7 @@ export function CalculadoraHierros({ unidadNegocioId, onAgregar }: { unidadNegoc
     <div className="mt-2 rounded-card border border-border bg-[#FAFAF8] p-3">
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <h4 className="text-[13px] font-semibold">Calculadora de hierros</h4>
-        <span className="text-[11px] text-muted">Solo para calcular: no se guarda ni sale en la cotización</span>
+        <span className="text-[11px] text-muted">Cargá barras o toneladas: pasa a {destino} en la unidad del artículo (y se ve el equivalente en barras)</span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[560px] text-table">
@@ -580,7 +596,7 @@ export function CalculadoraHierros({ unidadNegocioId, onAgregar }: { unidadNegoc
       {onAgregar && (
         <div className="mt-2 flex justify-end">
           <Button size="sm" disabled={!conArticulo.length} onClick={() => onAgregar(conArticulo.map((f) => ({ productoId: f.productoId!, barras: f.barras })))}>
-            <Plus /> Pasar a la cotización
+            <Plus /> Pasar a {destino}
           </Button>
         </div>
       )}
@@ -613,7 +629,7 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
   const [obs, setObs] = React.useState("");
   const [cargando, setCargando] = React.useState(false);
   const [bloqueo, setBloqueo] = React.useState<{ codigo: string; error: string } | null>(null);
-  const [hecho, setHecho] = React.useState<{ npId: string; numero: string; facturaId?: string; reciboId?: string } | null>(null);
+  const [hecho, setHecho] = React.useState<{ npId: string; numero: string; facturaId?: string; reciboId?: string; sinStock?: string[] } | null>(null);
   const [imprimir, setImprimir] = React.useState<"F" | "R" | null>(null);
   React.useEffect(() => {
     // Al cambiar el circuito cambia el IVA: el cobro sugerido sigue al total.
@@ -644,8 +660,8 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
       facturar,
       cobro: cobrar ? { medios: mediosParaEnviar(medios) } : undefined,
       observaciones: obs || undefined,
-      // Si queda pendiente de entrega se vende aunque hoy no haya stock: se entrega cuando ingrese.
-      opciones: { ...opciones, pendienteSinStock: ent !== "RETIRA_AHORA" || undefined },
+      // Nunca se bloquea por stock: lo que no hay queda pendiente de entrega hasta que ingrese.
+      opciones,
     });
     setCargando(false);
     if (!r.ok) {
@@ -674,6 +690,9 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
         >
           <ul className="space-y-2 text-[13px]">
             <li className="flex items-center gap-2"><Check className="size-4 text-success" /> Nota de pedido {hecho.numero}{np?.pendienteEntrega ? " · pendiente de entrega" : ""}</li>
+            {hecho.sinStock?.length ? (
+              <li className="rounded-control border border-warning/40 bg-warning-soft p-2 text-[12px]">Sin stock ahora: {hecho.sinStock.join(", ")}. Queda pendiente de entrega hasta que ingrese la mercadería.</li>
+            ) : null}
             {fac && (
               <li className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2"><Check className="size-4 text-success" /> Factura {fac.numero}{fac.arcaEstado === "AUTORIZADO" ? ` · CAE ${fac.cae}` : fac.arcaEstado === "PENDIENTE" ? " · enviándose a ARCA" : ""}</span>
@@ -737,7 +756,7 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
             {sinStock.length > 0 && (
               <p className={cn("rounded-control border p-2.5 text-[12px] sm:col-span-2", entrega === "RETIRA_AHORA" ? "border-warning/40 bg-warning-soft text-ink" : "border-border text-muted")}>
                 Sin disponible ahora: {sinStock.join(", ")}.{" "}
-                {entrega === "RETIRA_AHORA" ? "Elegí \"Retira después\" o \"Envío\" para dejar la venta pendiente de entrega hasta que ingrese la mercadería." : "La venta queda pendiente de entrega hasta que ingrese la mercadería."}
+                {entrega === "RETIRA_AHORA" ? "La venta se confirma igual: se lleva ahora lo que hay y lo que falta queda pendiente de entrega hasta que ingrese." : "La venta queda pendiente de entrega hasta que ingrese la mercadería."}
               </p>
             )}
             {entrega !== "RETIRA_AHORA" && (

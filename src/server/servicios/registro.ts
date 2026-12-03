@@ -64,6 +64,7 @@ export const REGISTRO: Registro = {
   importarProveedores: { modulo: "proveedores", permiso: "proveedores.editar", accionId: "importarProveedores", rutas: R.proveedores },
   // ── Compras ──
   guardarOC: { modulo: "compras", permiso: "compras.editar", accionId: "crearOrdenCompra", rutas: R.compras },
+  confirmarOC: { modulo: "compras", permiso: "compras.confirmar", accionId: "confirmarOrdenCompra", rutas: R.compras },
   cambiarEstadoOC: { modulo: "compras", permiso: ["compras.editar", "compras.confirmar"], accionId: "confirmarOrdenCompra", rutas: R.compras },
   cancelarSaldoOC: { modulo: "compras", permiso: "compras.editar", accionId: "cancelarOrdenCompra", rutas: R.compras },
   eliminarOC: { modulo: "compras", permiso: "compras.editar", accionId: "eliminarOrdenCompra", rutas: R.compras },
@@ -126,6 +127,16 @@ export const REGISTRO: Registro = {
   generarRemito: { modulo: "remitos", permiso: "ventas.editar", accionId: "generarRemito", rutas: R.remitos, bloqueos: ([id], db) => stockDe(npDeposito(db, id)?.items.map((i) => i.productoId) ?? [], [npDeposito(db, id)?.depositoId]) },
   retiroEnMostrador: { modulo: "remitos", permiso: "ventas.editar", accionId: "retiroEnMostrador", rutas: R.remitos, bloqueos: ([id], db) => stockDe(npDeposito(db, id)?.items.map((i) => i.productoId) ?? [], [npDeposito(db, id)?.depositoId]) },
   facturarNotaPedido: { modulo: "ventas", permiso: "ventas.facturar", accionId: "facturarNotaPedido", rutas: [...R.ventas, ...R.finanzas] },
+  modificarVenta: {
+    modulo: "ventas",
+    permiso: ["ventas.editar", "acopios.editar"],
+    accionId: "modificarVenta",
+    rutas: [...R.ventas, ...R.finanzas, ...R.acopios],
+    bloqueos: ([id, d], db) => {
+      const np = npDeposito(db, id);
+      return { ...stockDe([...(np?.items.map((i) => i.productoId) ?? []), ...d.items.map((i) => i.productoId)], [np?.depositoId]), acopioIds: np?.acopioId ? [np.acopioId] : [] };
+    },
+  },
   registrarDevolucion: {
     modulo: "ventas",
     permiso: "ventas.editar",

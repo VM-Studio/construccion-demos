@@ -6,10 +6,10 @@ import { NumberInput } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useDb, usePosiciones, posicionEn } from "@/store/selectors";
 import { calcularTotales } from "@/domain/ventas";
-import { formatMoney, formatQty, unidadCorta } from "@/lib/format";
+import { formatMoney, formatNumber, formatQty, unidadCorta } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Producto, Unidad } from "@/domain/types";
-import { aBase, deBase, esAlternativa, precioABase, precioEn, tieneAlternativa } from "@/domain/unidades";
+import { aBase, barrasDeHierroEnTN, deBase, esAlternativa, pareceBarrasEnTN, precioABase, precioEn, tieneAlternativa } from "@/domain/unidades";
 import { ProductoPicker } from "./producto-picker";
 
 export interface LineaBase {
@@ -82,6 +82,15 @@ export function ItemsGrid<T extends LineaBase>({
   const update = (id: string, patch: Partial<T>) => onChange(items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
   const remove = (id: string) => onChange(items.filter((i) => i.id !== id));
   const usados = React.useMemo(() => new Set(items.map((i) => i.productoId)), [items]);
+  // Hierro en toneladas: la cantidad también se puede cargar en barras (se guarda en TN).
+  const [enBarras, setEnBarras] = React.useState<Set<string>>(() => new Set());
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  // Lo último tipeado en barras por línea (las toneladas se guardan con 3 decimales).
+  const barrasTipeadas = React.useRef(new Map<string, number>());
+  const barrasDe = (id: string, cantidad: number, bpt: number) => {
+    const t = barrasTipeadas.current.get(id);
+    return t !== undefined && r3(t / bpt) === cantidad ? t : Math.round(cantidad * bpt);
+  };
 
   const subtotalLinea = (i: T) => i.cantidad * (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100);
   const t = totales
@@ -95,7 +104,7 @@ export function ItemsGrid<T extends LineaBase>({
           <thead className="bg-[#FAFAF8]">
             <tr className="text-[12px] text-muted">
               <th className="h-9 px-3 text-left font-medium">Producto</th>
-              <th className="h-9 w-[130px] px-3 text-right font-medium">Cantidad</th>
+              <th className="h-9 w-[170px] px-3 text-right font-medium">Cantidad</th>
               {extras.map((e) => (
                 <th key={e.header} style={{ width: e.width }} className={cn("h-9 px-3 font-medium", e.align === "right" ? "text-right" : "text-left")}>
                   {e.header}
@@ -113,6 +122,7 @@ export function ItemsGrid<T extends LineaBase>({
               if (!p) return null;
               const pos = posicionEn(posiciones.get(p.id), depositoId ?? null);
               const aviso = avisoLinea?.(i, p);
+              const bpt = barrasDeHierroEnTN(p);
               return (
                 <tr key={i.id} className="border-t border-border align-top">
                   <td className="px-3 py-2">
@@ -134,14 +144,37 @@ export function ItemsGrid<T extends LineaBase>({
                       <div className="text-right tnum">{esAlternativa(p, i.unidadVenta) ? formatQty(Math.round(deBase(i.cantidad, p, i.unidadVenta) * 1000) / 1000, i.unidadVenta!) : formatQty(i.cantidad, p.unidad)}</div>
                     ) : (
                       <div className="flex items-center gap-1.5">
-                        <NumberInput
-                          aria-label={`Cantidad de ${p.nombre}`}
-                          value={Math.round(deBase(i.cantidad, p, i.unidadVenta) * 1000) / 1000}
-                          min={0}
-                          onValueChange={(v) => update(i.id, { cantidad: aBase(v, p, i.unidadVenta) } as Partial<T>)}
-                          className="h-8"
-                        />
-                        {tieneAlternativa(p) ? (
+                        {bpt && enBarras.has(i.id) ? (
+                          <NumberInput
+                            aria-label={`Barras de ${p.nombre}`}
+                            value={barrasDe(i.id, i.cantidad, bpt)}
+                            min={0}
+                            onValueChange={(v) => {
+                              barrasTipeadas.current.set(i.id, v);
+                              update(i.id, { cantidad: r3(v / bpt) } as Partial<T>);
+                            }}
+                            className="h-8 min-w-[64px]"
+                          />
+                        ) : (
+                          <NumberInput
+                            aria-label={`Cantidad de ${p.nombre}`}
+                            value={Math.round(deBase(i.cantidad, p, i.unidadVenta) * 1000) / 1000}
+                            min={0}
+                            onValueChange={(v) => update(i.id, { cantidad: aBase(v, p, i.unidadVenta) } as Partial<T>)}
+                            className="h-8 min-w-[64px]"
+                          />
+                        )}
+                        {bpt ? (
+                          <select
+                            aria-label={`Cargar ${p.nombre} en`}
+                            value={enBarras.has(i.id) ? "BARRAS" : "TN"}
+                            onChange={(e) => setEnBarras((s) => { const n = new Set(s); if (e.target.value === "BARRAS") n.add(i.id); else n.delete(i.id); return n; })}
+                            className="h-8 w-16 shrink-0 rounded-control border border-border-strong bg-surface px-1 text-[11px]"
+                          >
+                            <option value="TN">tn</option>
+                            <option value="BARRAS">barras</option>
+                          </select>
+                        ) : tieneAlternativa(p) ? (
                           <select
                             aria-label={`Unidad de ${p.nombre}`}
                             value={i.unidadVenta === p.unidadAlternativa ? p.unidadAlternativa : p.unidad}
@@ -154,6 +187,27 @@ export function ItemsGrid<T extends LineaBase>({
                         ) : (
                           <span className="w-9 shrink-0 text-[11px] text-muted">{unidadCorta(p.unidad)}</span>
                         )}
+                      </div>
+                    )}
+                    {bpt && i.cantidad > 0 && (
+                      <div className="mt-0.5 text-right text-[11px] text-muted tnum">
+                        = {enBarras.has(i.id) ? formatQty(i.cantidad, "TN") : `${formatNumber(barrasDe(i.id, i.cantidad, bpt), 0)} barras`}
+                      </div>
+                    )}
+                    {bpt && !readOnly && !enBarras.has(i.id) && pareceBarrasEnTN(i.cantidad, depositoId !== undefined ? pos.disponible : undefined) && (
+                      <div className="mt-0.5 text-right text-[11px] text-warning">
+                        ¿Son {formatNumber(i.cantidad, 0)} barras?{" "}
+                        <button
+                          type="button"
+                          className="font-medium underline underline-offset-2"
+                          onClick={() => {
+                            barrasTipeadas.current.set(i.id, i.cantidad);
+                            update(i.id, { cantidad: r3(i.cantidad / bpt) } as Partial<T>);
+                            setEnBarras((s) => new Set(s).add(i.id));
+                          }}
+                        >
+                          Pasar a {formatQty(r3(i.cantidad / bpt), "TN")}
+                        </button>
                       </div>
                     )}
                     {tieneAlternativa(p) && i.cantidad > 0 && (
@@ -175,7 +229,7 @@ export function ItemsGrid<T extends LineaBase>({
                           {precioFijo?.(i) && <span className="block text-[10px] text-muted">congelado</span>}
                         </div>
                       ) : (
-                        <NumberInput aria-label={`${precioLabel} de ${p.nombre}`} value={precioEn(i.precio ?? 0, p, i.unidadVenta)} min={0} onValueChange={(v) => update(i.id, { precio: precioABase(v, p, i.unidadVenta) } as Partial<T>)} className="h-8" />
+                        <NumberInput aria-label={`${precioLabel} de ${p.nombre}`} value={precioEn(i.precio ?? 0, p, i.unidadVenta)} min={0} onValueChange={(v) => update(i.id, { precio: precioABase(v, p, i.unidadVenta) } as Partial<T>)} className="h-8 min-w-[96px]" />
                       )}
                     </td>
                   )}

@@ -53,11 +53,11 @@ async function main() {
     ejecutarAccion({ actor: lucas }, "crearNotaPedido", [venta(disp)], { bloqueos: { stock: { productoIds: [pid], depositoIds: ["dep_central"] } } }),
   ]);
   const okC = [c, d].filter((x) => x.ok).length;
-  const rechazo = [c, d].find((x) => !x.ok) as { error: string; codigo?: string } | undefined;
-  check(`Vender las últimas ${disp} bolsas en dos lugares a la vez: pasa una sola`, okC === 1, rechazo?.error);
-  check("El rechazado recibe el mensaje de disponible", rechazo?.codigo === "SIN_DISPONIBLE" && /No hay disponible suficiente/.test(rechazo.error));
+  check(`Vender las últimas ${disp} bolsas en dos lugares a la vez: se confirman las dos (sin stock queda pendiente)`, okC === 2, [c, d].map((x) => (x.ok ? "ok" : x.error)).join(" / "));
   const { db: db3 } = await obtenerEstado();
-  check("Disponible queda en 0 (no se sobrevendió)", posicionesDe(db3).get(pid)!.porDeposito["dep_central"].disponible === 0);
+  const sinStock = db3.notasPedido.filter((n) => [c, d].some((x) => x.ok && x.data === n.id) && n.forzadoSinDisponible).length;
+  check("Se serializan: una sola queda marcada como vendida sin stock", sinStock === 1, `${sinStock}`);
+  check("Disponible queda negativo por lo vendido sin stock", posicionesDe(db3).get(pid)!.porDeposito["dep_central"].disponible === -disp);
   const cambios = await prisma.cambio.count();
   check("Cada escritura publicó un Cambio", cambios >= 3, `${cambios} cambios`);
   process.exitCode = fallas ? 1 : 0;

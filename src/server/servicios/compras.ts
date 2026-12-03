@@ -2,6 +2,7 @@
 import { servicio } from "./base";
 
 export const guardarOC = servicio("guardarOC");
+export const confirmarOC = servicio("confirmarOC");
 export const cambiarEstadoOC = servicio("cambiarEstadoOC");
 export const cancelarSaldoOC = servicio("cancelarSaldoOC");
 export const eliminarOC = servicio("eliminarOC");

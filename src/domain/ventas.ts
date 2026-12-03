@@ -1,5 +1,5 @@
 import { round2 } from "@/lib/utils";
-import type { CondicionIVA, ItemVenta, LetraComprobante, Pedido } from "./types";
+import type { Comprobante, CondicionIVA, ItemNP, ItemVenta, LetraComprobante, NotaPedido, Pedido } from "./types";
 
 export interface Totales {
   /** Suma de líneas con descuento por línea, antes del descuento general. */
@@ -112,4 +112,27 @@ export function contactoEntrega(o: { contacto?: string; obraContacto?: string; c
   const tel = o.telefonoCliente?.trim();
   const obra = o.obraContacto?.trim() || o.clienteContacto?.trim();
   return [obra, tel && !(obra ?? "").includes(tel) ? `Tel. ${tel}` : ""].filter(Boolean).join(" · ");
+}
+
+/**
+ * Cantidad facturada de cada línea de una NP (facturas no anuladas de la NP, por id de línea).
+ * Una factura sin detalle de líneas (datos viejos) cubre la NP completa.
+ */
+export function facturadoPorLinea(np: Pick<NotaPedido, "id" | "items" | "comprobanteIds">, comprobantes: Pick<Comprobante, "id" | "tipo" | "estado" | "notaPedidoId" | "items">[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const facturas = comprobantes.filter((c) => c.tipo === "FACTURA" && c.estado !== "ANULADO" && (np.comprobanteIds.includes(c.id) || c.notaPedidoId === np.id));
+  for (const f of facturas) {
+    if (!f.items?.length) {
+      for (const i of np.items) out.set(i.id, i.cantidad);
+      return out;
+    }
+    for (const fi of f.items) if (np.items.some((i) => i.id === fi.id)) out.set(fi.id, (out.get(fi.id) ?? 0) + fi.cantidad);
+  }
+  return out;
+}
+
+/** Líneas de la NP (o parte de ellas) que todavía no se facturaron: lo agregado al modificar la venta. */
+export function lineasPorFacturar(np: Pick<NotaPedido, "id" | "items" | "comprobanteIds">, comprobantes: Pick<Comprobante, "id" | "tipo" | "estado" | "notaPedidoId" | "items">[]): { item: ItemNP; cantidad: number }[] {
+  const fact = facturadoPorLinea(np, comprobantes);
+  return np.items.map((item) => ({ item, cantidad: Math.round((item.cantidad - (fact.get(item.id) ?? 0)) * 1000) / 1000 })).filter((l) => l.cantidad > 0.0005);
 }

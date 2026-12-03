@@ -19,7 +19,7 @@ import type { Delta } from "@/lib/sincronizacion/delta";
 export type RespuestaAccion<T = unknown> = { ok: true; data: T; efectos: Diferencia[]; tipos: string[]; delta?: Delta } | { ok: false; error: string; codigo?: string };
 
 /** Acciones que pueden emitir facturas o notas de crédito fiscales (las demás no disparan ARCA). */
-const EMITEN_COMPROBANTES = new Set<string>(["crearVenta", "aceptarCotizacion", "facturarNotaPedido", "anularVenta", "anularFactura", "crearAcopio", "registrarDevolucion"]);
+const EMITEN_COMPROBANTES = new Set<string>(["crearVenta", "aceptarCotizacion", "facturarNotaPedido", "anularVenta", "anularFactura", "crearAcopio", "registrarDevolucion", "modificarVenta"]);
 
 const servicios = new Map<string, ReturnType<typeof servicio>>();
 

@@ -7,6 +7,7 @@ export const crearNotaPedido = servicio("crearNotaPedido");
 export const eliminarBorradorNP = servicio("eliminarBorradorNP");
 export const anularNotaPedido = servicio("anularNotaPedido");
 export const facturarNotaPedido = servicio("facturarNotaPedido");
+export const modificarVenta = servicio("modificarVenta");
 export const registrarDevolucion = servicio("registrarDevolucion");
 export const guardarCotizacion = servicio("guardarCotizacion");
 export const cambiarEstadoCotizacion = servicio("cambiarEstadoCotizacion");

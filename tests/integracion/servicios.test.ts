@@ -71,15 +71,16 @@ describe("Numeración concurrente", () => {
 });
 
 describe("Sobreventa concurrente", () => {
-  it("dos ventas de las últimas unidades a la vez: pasa una sola y el disponible queda en 0", async () => {
+  it("dos ventas de las últimas unidades a la vez: pasan las dos, una sola queda como vendida sin stock", async () => {
     await reponer(10);
     const disp = (await posicion(HOLCIM)).disponible;
     expect(disp).toBeGreaterThan(0);
     const res = await Promise.all([crearNotaPedido(vendedor, venta(disp)), crearNotaPedido(vendedor, venta(disp))]);
-    expect(res.filter((r) => r.ok)).toHaveLength(1);
-    const rechazo = res.find((r) => !r.ok) as { error: string; codigo?: string };
-    expect(rechazo.codigo).toBe("SIN_DISPONIBLE");
-    expect((await posicion(HOLCIM)).disponible).toBe(0);
+    expect(res.filter((r) => r.ok)).toHaveLength(2);
+    // Se serializan: la segunda ve lo que comprometió la primera y queda esperando mercadería.
+    const nps = await prisma.notaPedido.findMany({ where: { id: { in: res.map((r) => idDe(r.ok && r.data)) } }, select: { forzadoSinDisponible: true } });
+    expect(nps.filter((n) => n.forzadoSinDisponible)).toHaveLength(1);
+    expect((await posicion(HOLCIM)).disponible).toBe(-disp);
   });
 });
 

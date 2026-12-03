@@ -23,6 +23,10 @@ export async function anularNotaPedido(...args: Parameters<AccionesNegocio["anul
   return correr("anularNotaPedido", args);
 }
 
+export async function modificarVenta(...args: Parameters<AccionesNegocio["modificarVenta"]>) {
+  return correr("modificarVenta", args);
+}
+
 export async function facturarNotaPedido(...args: Parameters<AccionesNegocio["facturarNotaPedido"]>) {
   return correr("facturarNotaPedido", args);
 }

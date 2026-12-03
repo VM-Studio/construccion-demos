@@ -71,6 +71,7 @@ export function OCEditor({ id }: { id: string }) {
   const [imprimir, setImprimir] = React.useState(false);
   const [email, setEmail] = React.useState(false);
   const [recibir, setRecibir] = React.useState(false);
+  const [confirmando, setConfirmando] = React.useState(false);
 
   const sucursalUsuario = usuario?.sucursalId ?? "suc_central";
   const acpParam = params.get("acopio") ? db.acopiosProveedor.find((a) => a.id === params.get("acopio")) : undefined;
@@ -194,6 +195,16 @@ export function OCEditor({ id }: { id: string }) {
     if (!silencioso) toast.success(esNueva ? "Orden de compra creada" : "Cambios guardados");
     if (esNueva) router.replace(`/compras/oc/${r.data}`);
     return r.data;
+  };
+
+  /** Guarda y confirma en un paso: no hace falta "enviarla" antes (queda en tránsito para recibirla). */
+  const guardarYConfirmar = async () => {
+    setConfirmando(true);
+    const r = await medir(idConfirmar, ctx(), () => acciones.confirmarOC(datos(), oc?.id));
+    setConfirmando(false);
+    if (!r.ok) return toast.error(r.error);
+    toast.success("Orden de compra confirmada: la mercadería figura en tránsito");
+    if (esNueva) router.replace(`/compras/oc/${r.data}`);
   };
 
   const cambiar = async (estado: Parameters<typeof acciones.cambiarEstadoOC>[1], msg: string) => {
@@ -466,7 +477,12 @@ export function OCEditor({ id }: { id: string }) {
               <div className="flex flex-col gap-2">
                 {editable && (
                   <>
-                    <Button onClick={() => guardar()} disabled={!proveedorId || !items.length}>
+                    {puedeConfirmar && (
+                      <Button onClick={guardarYConfirmar} loading={confirmando} disabled={!proveedorId || !items.length || confirmando}>
+                        <CheckCircle2 /> Confirmar orden
+                      </Button>
+                    )}
+                    <Button variant={puedeConfirmar ? "secondary" : "primary"} onClick={() => guardar()} disabled={!proveedorId || !items.length}>
                       <Save /> Guardar borrador
                     </Button>
                     {oc && puedeConfirmar && (
@@ -505,6 +521,11 @@ export function OCEditor({ id }: { id: string }) {
                     {puedeRecibir && (
                       <Button onClick={() => setRecibir(true)}>
                         <PackageCheck /> Registrar recepción
+                      </Button>
+                    )}
+                    {oc.estado === "CONFIRMADA" && puedeEditar && oc.items.every((i) => i.cantidadRecibida <= 0) && (
+                      <Button variant="secondary" onClick={() => cambiar("BORRADOR", "La orden volvió a borrador: ya podés editarla")}>
+                        <RotateCcw /> Volver a borrador para editar
                       </Button>
                     )}
                     {puedeEditar && (

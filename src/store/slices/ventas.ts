@@ -1,6 +1,6 @@
 import type { Circuito, Cliente, Comprobante, Cotizacion, DevolucionNP, FormaPagoVenta, ItemNP, ItemVenta, MedioCobro, ModalidadEntrega, Moneda, NotaPedido, OrigenVenta, Remito, Unidad } from "@/domain/types";
 import { pendienteLinea, precioCongelado, validarRetiro, retiradoAcopio, pagadoAcopio } from "@/domain/acopios";
-import { calcularTotales } from "@/domain/ventas";
+import { calcularTotales, facturadoPorLinea, lineasPorFacturar } from "@/domain/ventas";
 import { PREFIJO_NC_ANULACION, saldoCliente } from "@/domain/cuentasCorrientes";
 import { buscarPorCuit, validarCUIT } from "@/domain/cuit";
 import { puede } from "@/domain/permisos";
@@ -20,7 +20,7 @@ import {
   disponible,
   type DatosClienteVenta,
   marcarHecho,
-  mensajeSinDisponible,
+  pendienteSinRemito,
   puntoVentaDe,
   saldoAcopio,
 } from "../ops";
@@ -75,6 +75,13 @@ export interface NotaPedidoInput {
   moneda?: Moneda;
 }
 
+/** Modificación de una venta confirmada: las líneas como quedan (con su id las que ya estaban). */
+export interface ModificacionVenta {
+  items: ItemNPInput[];
+  descuentoPct?: number;
+  observaciones?: string;
+}
+
 export interface OpcionesConfirmacion {
   /** DUENO/ADMIN: confirmar aunque no haya disponible (queda auditado). */
   forzarSinDisponible?: boolean;
@@ -83,8 +90,8 @@ export interface OpcionesConfirmacion {
   /** Excepción de límite de crédito. */
   excepcionCredito?: boolean;
   /**
-   * Venta (o presupuesto aceptado) de mercadería sin disponible: la NP queda pendiente de entrega
-   * hasta que ingrese. Cualquier vendedor puede hacerlo; solo vale si la NP queda pendiente de entrega.
+   * Compatibilidad: ya no hace falta. Cualquier venta se confirma aunque no haya disponible y lo
+   * que falta queda pendiente de entrega hasta que ingrese la mercadería.
    */
   pendienteSinStock?: boolean;
 }
@@ -111,6 +118,8 @@ export interface ResultadoVenta {
   reciboNumero?: string;
   remitoId?: string;
   remitoNumero?: string;
+  /** Artículos sin disponible: la venta se confirmó y quedan pendientes de entrega. */
+  sinStock?: string[];
 }
 
 export type EntregaAceptacion = "RETIRA_AHORA" | "RETIRA_DESPUES" | "ENVIO";
@@ -242,7 +251,11 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     return np;
   };
 
-  const confirmar = (tx: Tx, id: string, opts: OpcionesConfirmacion = {}): NotaPedido => {
+  /**
+   * Confirma la NP. Nunca se bloquea por falta de stock: lo que no tiene disponible queda pendiente
+   * de entrega (y `info.sinStock` lo informa para entregar ahora solo lo que hay).
+   */
+  const confirmar = (tx: Tx, id: string, opts: OpcionesConfirmacion = {}, info?: { sinStock: string[] }): NotaPedido => {
     const np = tx.must("notasPedido", id);
     exigir(tx, np.origen === "ACOPIO" ? "acopios.editar" : "ventas.confirmar");
     if (np.estado !== "BORRADOR") throw new ErrorNegocio("La nota de pedido ya está confirmada.");
@@ -254,15 +267,16 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     for (const [pid, q] of porProducto) if (q > disponible(tx, pid, np.depositoId) + 1e-9) faltantes.push(pid);
     if (faltantes.length) {
       const codigos = faltantes.map((p) => tx.find("productos", p)?.codigo).join(", ");
-      if (opts.pendienteSinStock) {
-        // Se vende igual y queda pendiente de entrega hasta que ingrese la mercadería: el remito
-        // recién se puede hacer cuando haya stock físico (marcarHecho lo controla).
-        if (!np.pendienteEntrega) throw new ErrorNegocio("Para vender sin disponible la venta tiene que quedar pendiente de entrega.", "SIN_DISPONIBLE");
-        tx.auditar("Vendió sin disponible (pendiente de entrega)", "NotaPedido", np.id, codigos);
-      } else {
-        if (!opts.forzarSinDisponible) throw new ErrorNegocio(mensajeSinDisponible(tx, faltantes[0], np.depositoId, porProducto.get(faltantes[0])!), "SIN_DISPONIBLE");
+      if (opts.forzarSinDisponible && !np.pendienteEntrega) {
+        // Dueño / Administración: entregar ahora aunque el disponible esté comprometido con otras ventas.
         if (!puede(u, "stock.forzarVenta")) throw new ErrorNegocio("Solo Dueño o Administración pueden forzar una venta sin disponible.", "PERMISO");
         tx.auditar("Forzó venta sin disponible", "NotaPedido", np.id, codigos);
+      } else {
+        // Se vende igual: lo que no tiene disponible queda pendiente de entrega hasta que ingrese la
+        // mercadería (el remito recién se puede hacer cuando haya stock físico: marcarHecho lo controla).
+        if (!np.pendienteEntrega) tx.patch("notasPedido", np.id, { pendienteEntrega: true, modalidadEntrega: np.modalidadEntrega ?? "RETIRA" });
+        tx.auditar("Vendió sin disponible (pendiente de entrega)", "NotaPedido", np.id, codigos);
+        if (info) info.sinStock = faltantes;
       }
     }
     // Acopio: el retiro no puede superar el saldo.
@@ -313,23 +327,36 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     return tx.must("notasPedido", np.id);
   };
 
-  /** Factura de una NP confirmada (F1 o F2 según el circuito). */
+  /**
+   * Factura de una NP confirmada (F1 o F2 según el circuito). Si la venta se modificó después de
+   * facturarla, factura solo lo agregado (lo que todavía no está en ninguna factura).
+   */
   const facturarNP = (tx: Tx, npId: string, datosFactura?: ExtrasVenta["datosFactura"]): Comprobante => {
     const np = tx.must("notasPedido", npId);
     if (np.origen === "ACOPIO") throw new ErrorNegocio("Los retiros de acopio no se facturan: el acopio ya está facturado.");
     if (np.estado === "BORRADOR" || np.estado === "ANULADA") throw new ErrorNegocio("La nota de pedido no está confirmada.");
-    if (tx.get("comprobantes").some((c) => np.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO")) throw new ErrorNegocio("La nota de pedido ya está facturada.");
-    const neto = r2(np.total - np.iva);
+    const yaFacturada = tx.get("comprobantes").some((c) => np.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO");
+    const pendientes = lineasPorFacturar(np, tx.get("comprobantes"));
+    if (!pendientes.length) throw new ErrorNegocio("La nota de pedido ya está facturada.");
+    const completa = !yaFacturada && pendientes.length === np.items.length && pendientes.every((l) => Math.abs(l.cantidad - l.item.cantidad) < 0.0005);
+    const items: ItemVenta[] = pendientes.map(({ item: i, cantidad }) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad, precioUnitario: i.precioUnitario, costoUnitarioSnapshot: i.costoUnitarioSnapshot, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta }));
+    let total = np.total;
+    let neto = r2(np.total - np.iva);
+    if (!completa) {
+      const t = calcularTotales(items, np.descuentoPct, np.circuito === 1 ? tx.config.ivaPct : 0);
+      total = t.total;
+      neto = t.neto;
+    }
     const fac = crearFacturaVenta(tx, {
       clienteId: np.clienteId,
       sucursalId: np.sucursalId,
       circuito: np.circuito,
-      total: np.total,
+      total,
       neto,
       npId: np.id,
       vencimientoDias: np.formaPago === "CONTADO" ? 0 : undefined,
-      items: np.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precioUnitario, costoUnitarioSnapshot: i.costoUnitarioSnapshot, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta })),
-      observaciones: np.observaciones,
+      items,
+      observaciones: completa ? np.observaciones : [`Complementaria de ${np.numero} (artículos agregados)`, np.observaciones].filter(Boolean).join(" · "),
       datosFactura,
     });
     tx.patch("notasPedido", np.id, (x) => ({ ...x, comprobanteIds: [...x.comprobanteIds, fac.id] }));
@@ -342,13 +369,18 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
   };
 
   /** Lo que se hace después de confirmar la NP en el mismo paso: remito, comprobante y cobro. */
-  const completarVenta = (tx: Tx, npId: string, extras: ExtrasVenta): ResultadoVenta => {
+  const completarVenta = (tx: Tx, npId: string, extras: ExtrasVenta, sinStock: string[] = []): ResultadoVenta => {
     const np = tx.must("notasPedido", npId);
     const out: ResultadoVenta = { npId: np.id, numero: np.numero, clienteId: np.clienteId };
+    if (sinStock.length) out.sinStock = sinStock.map((pid) => tx.find("productos", pid)?.nombre ?? pid);
     if (extras.retiraAhora) {
-      const r = crearRemitoNP(tx, np.id, null, "HECHO");
-      out.remitoId = r.id;
-      out.remitoNumero = r.numero;
+      // Se lleva ahora lo que hay; lo que no tiene stock queda pendiente de entrega.
+      const lineas = np.items.filter((i) => !sinStock.includes(i.productoId)).map((i) => ({ itemId: i.id, cantidad: pendienteSinRemito(tx, np, i.id) })).filter((l) => l.cantidad > 0);
+      if (lineas.length) {
+        const r = crearRemitoNP(tx, np.id, lineas, "HECHO");
+        out.remitoId = r.id;
+        out.remitoNumero = r.numero;
+      }
     }
     const medios = extras.cobro?.medios.filter((m) => m.importe > 0 || (m.importeME ?? 0) > 0) ?? [];
     let fac: Comprobante | undefined;
@@ -593,6 +625,144 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       }),
 
     /**
+     * Modificar una venta ya confirmada: agregar líneas, subir cantidades o (si todavía no se
+     * facturó ni entregó) cambiar precios, bajar cantidades o quitar líneas. Lo ya entregado, devuelto
+     * o en un remito abierto no se puede bajar; lo facturado tampoco (eso va por Devolución → NC).
+     * Si la venta estaba facturada, lo agregado se factura en un comprobante complementario. Lo que
+     * no tiene disponible queda pendiente de entrega.
+     */
+    modificarVenta: (npId: string, data: ModificacionVenta, extras: { facturar?: boolean; entregarAhora?: boolean } = {}) =>
+      ejecutar(get, set, (tx) => {
+        const np = tx.must("notasPedido", npId);
+        exigir(tx, np.origen === "ACOPIO" ? "acopios.editar" : "ventas.editar");
+        if (np.estado === "BORRADOR") throw new ErrorNegocio("Es un borrador: editalo desde la nota de pedido.");
+        if (np.estado === "ANULADA") throw new ErrorNegocio("La venta está anulada: recuperala primero.");
+        const u = tx.find("usuarios", tx.usuarioId);
+        const comprobantes = tx.get("comprobantes");
+        const facturada = comprobantes.some((c) => np.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO");
+        const fact = facturadoPorLinea(np, comprobantes);
+        const acopio = np.acopioId ? tx.must("acopios", np.acopioId) : undefined;
+        const nombre = (pid: string) => tx.find("productos", pid)?.nombre ?? "El artículo";
+        const enRemitoAbierto = (itemId: string) =>
+          tx.get("remitos").filter((r) => r.notaPedidoId === np.id && (r.estado === "INICIAL" || r.estado === "PICKING")).reduce((a, r) => a + r.items.filter((x) => x.itemNPId === itemId).reduce((b, x) => b + x.cantidad, 0), 0);
+        const entrada = data.items.filter((i) => i.productoId && i.cantidad > 0);
+        if (!entrada.length) throw new ErrorNegocio("Dejá al menos un artículo. Para dejar sin efecto la venta usá Anular.");
+        // Líneas quitadas.
+        for (const prev of np.items) {
+          if (entrada.some((i) => i.id === prev.id && i.productoId === prev.productoId)) continue;
+          if (prev.entregados > 0 || (prev.devueltos ?? 0) > 0) throw new ErrorNegocio(`${nombre(prev.productoId)} ya tiene entregas o devoluciones: no se puede quitar (usá Devolución).`);
+          if ((fact.get(prev.id) ?? 0) > 0) throw new ErrorNegocio(`${nombre(prev.productoId)} ya está facturado: para sacarlo registrá una devolución (genera nota de crédito).`);
+          if (enRemitoAbierto(prev.id) > 0) throw new ErrorNegocio(`${nombre(prev.productoId)} está en un remito abierto: anulá o completá ese remito primero.`);
+        }
+        const nuevos = new Set<string>();
+        const items: ItemNP[] = entrada.map((i) => {
+          const prev = np.items.find((p) => p.id === i.id && p.productoId === i.productoId);
+          let precio = i.precioUnitario;
+          let costo = prev?.costoUnitarioSnapshot ?? tx.find("productos", i.productoId)?.costoPromedio ?? 0;
+          const desc = acopio ? 0 : (i.descuentoPct ?? 0);
+          if (acopio) {
+            const pc = precioCongelado(acopio, i.productoId);
+            if (!pc) throw new ErrorNegocio(`${nombre(i.productoId)} no está en la lista congelada del acopio.`);
+            precio = pc.precio;
+            if (!prev) costo = pc.costoSnapshot;
+          }
+          if (prev) {
+            const minimo = prev.entregados + (prev.devueltos ?? 0) + enRemitoAbierto(prev.id);
+            if (i.cantidad < minimo - 1e-9) throw new ErrorNegocio(`${nombre(i.productoId)}: ya hay ${minimo} entregado, devuelto o en remito; no se puede bajar de esa cantidad.`);
+            const f = fact.get(prev.id) ?? 0;
+            if (f > 0) {
+              if (i.cantidad < f - 1e-9) throw new ErrorNegocio(`${nombre(i.productoId)}: hay ${f} facturado; para bajar la cantidad registrá una devolución (genera nota de crédito).`);
+              if (Math.abs(precio - prev.precioUnitario) > 0.004 || Math.abs(desc - (prev.descuentoPct ?? 0)) > 1e-9) throw new ErrorNegocio(`${nombre(i.productoId)} ya está facturado: no se puede cambiar el precio ni el descuento.`);
+            }
+            if (i.cantidad > prev.cantidad + 1e-9) nuevos.add(prev.id);
+          }
+          const id = prev?.id ?? newId("inp");
+          if (!prev) nuevos.add(id);
+          return {
+            id,
+            productoId: i.productoId,
+            obraId: i.obraId,
+            cantidad: i.cantidad,
+            entregados: prev?.entregados ?? 0,
+            devueltos: prev?.devueltos,
+            precioUnitario: precio,
+            costoUnitarioSnapshot: costo,
+            descuentoPct: desc || undefined,
+            subtotal: round2(i.cantidad * precio * (1 - desc / 100)),
+            unidadVenta: i.unidadVenta,
+          };
+        });
+        const descGeneral = acopio ? 0 : (data.descuentoPct ?? np.descuentoPct);
+        if (facturada && Math.abs(descGeneral - np.descuentoPct) > 1e-9) throw new ErrorNegocio("La venta ya está facturada: no se puede cambiar el descuento general.");
+        const monto = round2(items.reduce((a, i) => a + i.subtotal, 0));
+        const t = calcularTotales(items.map((i) => ({ cantidad: i.cantidad, precioUnitario: i.precioUnitario, descuentoPct: i.descuentoPct })), descGeneral, acopio || np.circuito === 2 ? 0 : tx.config.ivaPct);
+        const total = acopio ? monto : t.total;
+        // Stock: lo que se agrega sin disponible queda pendiente de entrega (no se bloquea).
+        const delta = new Map<string, number>();
+        for (const i of items) delta.set(i.productoId, (delta.get(i.productoId) ?? 0) + i.cantidad);
+        for (const i of np.items) delta.set(i.productoId, (delta.get(i.productoId) ?? 0) - i.cantidad);
+        const sinStock = [...delta].filter(([pid, q]) => q > 1e-9 && q > disponible(tx, pid, np.depositoId) + 1e-9).map(([pid]) => pid);
+        // Acopio: el retiro no puede superar el saldo.
+        if (acopio && monto > np.monto + 0.009) {
+          const saldoLuego = round2(saldoAcopio(tx, acopio.id) + np.monto - monto);
+          if (saldoLuego < -0.009) {
+            if (!puede(u, "acopios.autorizar")) throw new ErrorNegocio(`Con lo agregado el retiro supera el saldo del acopio (quedaría ${formatMoney(saldoLuego)}). Solo Dueño o Administración pueden autorizarlo.`, "SALDO_ACOPIO");
+            tx.auditar("Autorizó retiro sin saldo", "Acopio", acopio.id, `${np.numero} · saldo luego ${formatMoney(saldoLuego)}`);
+          }
+        }
+        // Crédito: la cuenta corriente no puede pasar el límite sin autorización.
+        if (np.formaPago === "CUENTA_CORRIENTE" && total > np.total + 0.009) {
+          const c = tx.must("clientes", np.clienteId);
+          if (c.limiteCredito > 0) {
+            const saldo = saldoCliente(c.id, comprobantes);
+            // Facturada: el total anterior ya está en el saldo y suma solo lo agregado.
+            const aSumar = facturada ? total - np.total : total;
+            if (saldo + aSumar > c.limiteCredito) {
+              if (!puede(u, "credito.autorizar")) throw new ErrorNegocio(`Supera el límite de crédito de ${c.razonSocial} (${formatMoney(c.limiteCredito)}; saldo actual ${formatMoney(saldo)}).`, "CREDITO");
+              tx.auditar("Autorizó excepción de crédito", "NotaPedido", np.id, c.razonSocial);
+            }
+          }
+        }
+        const hayPendienteNuevo = items.some((i) => nuevos.has(i.id));
+        tx.patch("notasPedido", np.id, {
+          items,
+          monto,
+          descuentoPct: descGeneral,
+          iva: acopio ? 0 : t.iva,
+          total,
+          observaciones: data.observaciones !== undefined ? data.observaciones.trim() || undefined : np.observaciones,
+          // Lo agregado se entrega después (salvo que se lo lleve ahora y haya stock).
+          pendienteEntrega: np.pendienteEntrega || (hayPendienteNuevo && (!extras.entregarAhora || sinStock.length > 0)),
+          forzadoSinDisponible: np.forzadoSinDisponible || sinStock.length > 0 || undefined,
+        });
+        actualizarEstadoNP(tx, np.id);
+        const antes = formatMoney(np.total);
+        tx.auditar("Modificó venta", "NotaPedido", np.id, `${np.numero} · total ${antes} → ${formatMoney(total)}${sinStock.length ? ` · sin disponible: ${sinStock.map((p) => tx.find("productos", p)?.codigo).join(", ")}` : ""}`);
+        const out: { numero: string; facturaId?: string; facturaNumero?: string; remitoId?: string; remitoNumero?: string; sinStock?: string[]; porFacturar?: boolean } = { numero: np.numero };
+        if (sinStock.length) out.sinStock = sinStock.map(nombre);
+        // Entregar ahora lo agregado que tiene stock.
+        if (extras.entregarAhora) {
+          const act = tx.must("notasPedido", np.id);
+          const lineas = act.items.filter((i) => nuevos.has(i.id) && !sinStock.includes(i.productoId)).map((i) => ({ itemId: i.id, cantidad: pendienteSinRemito(tx, act, i.id) })).filter((l) => l.cantidad > 0);
+          if (lineas.length) {
+            const r = crearRemitoNP(tx, np.id, lineas, "HECHO");
+            out.remitoId = r.id;
+            out.remitoNumero = r.numero;
+          }
+        }
+        // Venta ya facturada: lo agregado va en un comprobante complementario.
+        if (facturada && !acopio && lineasPorFacturar(tx.must("notasPedido", np.id), tx.get("comprobantes")).length) {
+          if (extras.facturar !== false && puede(u, "ventas.facturar")) {
+            const fac = facturarNP(tx, np.id);
+            out.facturaId = fac.id;
+            out.facturaNumero = fac.numero;
+          } else out.porFacturar = true;
+        }
+        if (acopio) actualizarEstadoAcopio(tx, acopio.id);
+        return out;
+      }),
+
+    /**
      * Venta en un solo paso (como el sistema anterior): nota de pedido confirmada y, en la misma
      * operación, remito si se lo lleva, comprobante y cobro imputado a ese comprobante.
      */
@@ -600,8 +770,9 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       ejecutar(get, set, (tx) => {
         const datos = data.clienteId === CLIENTE_MELI ? { ...data, clienteId: clienteMercadoLibre(tx).id } : data;
         if (data.clienteId === CLIENTE_MELI && !extras.datosFactura?.compradorNombre?.trim()) throw new ErrorNegocio("Cargá el nombre del comprador.");
-        const np = confirmar(tx, guardar(tx, datos, id).id, opts);
-        return completarVenta(tx, np.id, extras);
+        const info = { sinStock: [] as string[] };
+        const np = confirmar(tx, guardar(tx, datos, id).id, opts, info);
+        return completarVenta(tx, np.id, extras, info.sinStock);
       }),
 
     /**
@@ -897,6 +1068,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         const sucursalId = a.sucursalId ?? cot.sucursalId;
         const depositoId = a.depositoId ?? tx.find("sucursales", sucursalId)?.depositoId ?? tx.get("depositos")[0]?.id ?? "";
         const pendiente = a.entrega !== "RETIRA_AHORA";
+        const info = { sinStock: [] as string[] };
         const np = confirmar(
           tx,
           guardar(tx, {
@@ -921,10 +1093,11 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
             moneda: cot.moneda,
           }).id,
           a.opciones,
+          info,
         );
         tx.patch("cotizaciones", cot.id, { estado: "ACEPTADA", notaPedidoId: np.id, clienteId: cli.id, fechaRespuesta: tx.ahora, circuito: a.circuito });
         tx.auditar("Aceptó cotización", "Cotizacion", cot.id, `${cot.numero} → ${np.numero} · ${cli.razonSocial}`);
-        return completarVenta(tx, np.id, { retiraAhora: a.entrega === "RETIRA_AHORA", facturar: a.facturar, cobro: a.cobro });
+        return completarVenta(tx, np.id, { retiraAhora: a.entrega === "RETIRA_AHORA", facturar: a.facturar, cobro: a.cobro }, info.sinStock);
       }),
 
     /** ✗ Anular / rechazada: pasa a "Ventas anuladas" (se puede recuperar). */

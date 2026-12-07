@@ -1,9 +1,10 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Ban, Boxes, CalendarClock, Download, Factory, Lightbulb, PackageOpen, Plus, ShoppingCart, Wallet } from "lucide-react";
+import { Ban, Boxes, CalendarClock, Download, Factory, Lightbulb, PackageOpen, Plus, ShoppingCart, Wallet } from "lucide-react";
 import { useStore } from "@/store";
 import { useAcopiosProveedorResumen, useDb, usePosiciones, usePuede, type AcopioProveedorResumen } from "@/store/selectors";
 import type { AcopioProveedor, Circuito, FormaPagoAcopio, Moneda, Producto } from "@/domain/types";
@@ -288,7 +289,7 @@ export function AcopioProveedorDetalle({ id }: { id: string }) {
   const prod = (pid: string) => db.productos.find((p) => p.id === pid);
   return (
     <div>
-      <Link href="/proveedores/acopios" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft className="size-4" /> Acopios con proveedores</Link>
+      <VolverLink href="/proveedores/acopios">Acopios con proveedores</VolverLink>
       <PageHeader
         titulo={<span>{a.numero} · <Link href={`/proveedores/${a.proveedorId}`} className="hover:underline">{prov?.razonSocial}</Link></span>}
         descripcion={

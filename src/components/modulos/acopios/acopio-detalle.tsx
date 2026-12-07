@@ -1,9 +1,10 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRightLeft, Ban, CalendarClock, PackageOpen, Printer, SlidersHorizontal, Wallet } from "lucide-react";
+import { ArrowRightLeft, Ban, CalendarClock, PackageOpen, Printer, SlidersHorizontal, Wallet } from "lucide-react";
 import { useStore } from "@/store";
 import { medir } from "@/capacitacion";
 import { useAcopiosResumen, useDb, usePendientes, usePuede } from "@/store/selectors";
@@ -104,9 +105,7 @@ export function AcopioDetalle({ id }: { id: string }) {
   const activo = res.estado !== "CANCELADO";
   return (
     <div>
-      <Link href="/acopios" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Acopios de clientes
-      </Link>
+      <VolverLink href="/acopios">Acopios de clientes</VolverLink>
       <CabeceraAcopio
         acopio={acopio}
         acciones={

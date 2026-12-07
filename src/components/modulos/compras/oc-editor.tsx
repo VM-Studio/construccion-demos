@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { addDays } from "date-fns";
 import { toast } from "sonner";
-import { ArrowLeft, Ban, CheckCircle2, Info, Mail, PackageCheck, Pencil, Printer, RotateCcw, Save, Sparkles, Trash2 } from "lucide-react";
+import { Ban, CheckCircle2, Info, Mail, PackageCheck, Pencil, Printer, RotateCcw, Save, Sparkles, Trash2 } from "lucide-react";
 import { useStore } from "@/store";
 import { useAcopiosProveedorResumen, useDb, usePosiciones, usePuede } from "@/store/selectors";
 import type { Circuito, Moneda, OrigenVenta, Producto } from "@/domain/types";
@@ -231,9 +232,7 @@ export function OCEditor({ id }: { id: string }) {
 
   return (
     <div>
-      <Link href="/compras/ordenes" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Compras
-      </Link>
+      <VolverLink href="/compras/ordenes">Compras</VolverLink>
       <PageHeader
         titulo={
           <span className="flex flex-wrap items-center gap-2">

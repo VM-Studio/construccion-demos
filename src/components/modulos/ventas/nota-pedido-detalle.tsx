@@ -1,9 +1,10 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Ban, CalendarPlus, Copy, Pencil, Printer, Receipt, Truck, Undo2, Wallet } from "lucide-react";
+import { Ban, CalendarPlus, Copy, Pencil, Printer, Receipt, Truck, Undo2, Wallet } from "lucide-react";
 import { useStore } from "@/store";
 import { useDb, usePuede, useRentabilidadNP } from "@/store/selectors";
 import type { NotaPedido } from "@/domain/types";
@@ -105,9 +106,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
 
   return (
     <div>
-      <Link href="/ventas/notas-pedido" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Notas de pedido
-      </Link>
+      <VolverLink href="/ventas/notas-pedido">Notas de pedido</VolverLink>
       <PageHeader
         titulo={
           <span className="flex flex-wrap items-center gap-2">

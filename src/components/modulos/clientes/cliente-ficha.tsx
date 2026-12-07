@@ -1,9 +1,9 @@
 "use client";
 import * as React from "react";
-import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Boxes, FileText, Pencil, Plus, ShoppingCart, Wallet, PackageOpen, Check, X } from "lucide-react";
+import { Boxes, FileText, Pencil, Plus, ShoppingCart, Wallet, PackageOpen, Check, X } from "lucide-react";
 import { useStore } from "@/store";
 import { useAcopiosResumen, useDb, usePendientes, usePuede, useRentabilidadNP, useSaldosClientes } from "@/store/selectors";
 import { CONDICION_IVA_LABEL, CONDICION_PAGO_LABEL, FORMA_PAGO_LABEL, nombreTipoCliente } from "@/domain/estados";
@@ -48,7 +48,15 @@ export function ClienteFicha({ id }: { id: string }) {
   const puedeVender = usePuede("ventas.editar");
   const puedeCobrar = usePuede("ctacte.cobrar");
   const puedeEditar = usePuede("clientes.editar");
-  const [tab, setTab] = React.useState(params.get("tab") ?? "resumen");
+  // La solapa queda en la dirección: al volver de una venta o un remito se vuelve a la misma solapa.
+  const [tab, setTabEstado] = React.useState(params.get("tab") ?? "resumen");
+  const setTab = (t: string) => {
+    setTabEstado(t);
+    window.history.replaceState(null, "", `/clientes/${id}${t === "resumen" ? "" : `?tab=${t}`}`);
+  };
+  React.useEffect(() => {
+    setTabEstado(params.get("tab") ?? "resumen");
+  }, [params]);
   const [editar, setEditar] = React.useState(false);
   const [cobrar, setCobrar] = React.useState(false);
   const adjCliente = useAdjuntos("CLIENTE", id);
@@ -72,9 +80,7 @@ export function ClienteFicha({ id }: { id: string }) {
 
   return (
     <div>
-      <Link href="/clientes" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Clientes
-      </Link>
+      <VolverLink href="/clientes">Clientes</VolverLink>
       <PageHeader
         titulo={c.nombreFantasia ?? c.razonSocial}
         descripcion={

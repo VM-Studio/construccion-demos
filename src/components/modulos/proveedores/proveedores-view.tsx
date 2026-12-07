@@ -2,9 +2,10 @@
 import { useMovimientos } from "@/lib/datos/hooks";
 import * as React from "react";
 import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Boxes, Download, Factory, FileUp, Mail, PackageCheck, Pencil, Plus, ShoppingCart, Wallet } from "lucide-react";
+import { Boxes, Download, Factory, FileUp, Mail, PackageCheck, Pencil, Plus, ShoppingCart, Wallet } from "lucide-react";
 import { useStore } from "@/store";
 import { medir } from "@/capacitacion";
 import { useAcopiosProveedorResumen, useDb, usePuede, useSaldosProveedores } from "@/store/selectors";
@@ -176,6 +177,10 @@ export function ProveedoresView() {
 export function ProveedorFicha({ id }: { id: string }) {
   const db = useDb();
   const router = useRouter();
+  const paramsFicha = useSearchParams();
+  // La solapa queda en la dirección: al volver de una orden o un pago se vuelve a la misma solapa.
+  const solapa = paramsFicha.get("tab") ?? "resumen";
+  const setSolapa = (t: string) => window.history.replaceState(null, "", `/proveedores/${id}${t === "resumen" ? "" : `?tab=${t}`}`);
   const r = useResumenProveedores().get(id);
   const puedeAcopio = usePuede("acopiosProveedor.editar");
   const puedeOC = usePuede("compras.editar");
@@ -194,9 +199,7 @@ export function ProveedorFicha({ id }: { id: string }) {
   const ocs = db.ordenesCompra.filter((o) => o.proveedorId === id);
   return (
     <div>
-      <Link href="/proveedores" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Proveedores
-      </Link>
+      <VolverLink href="/proveedores">Proveedores</VolverLink>
       <PageHeader
         titulo={p.razonSocial}
         descripcion={
@@ -220,7 +223,7 @@ export function ProveedorFicha({ id }: { id: string }) {
         <KpiCard label="Pendiente de entrega" valor={formatMoney(r.pendienteEntrega, { compact: r.pendienteEntrega >= 1_000_000 })} subtexto="OC confirmadas sin recibir" />
         <KpiCard label="Compras 12 meses" valor={formatMoney(r.compras12, { compact: true })} />
       </div>
-      <Tabs defaultValue="resumen">
+      <Tabs value={solapa} onValueChange={setSolapa}>
         <TabsList className="mb-3 flex-wrap">
           <TabsTrigger value="resumen">Resumen</TabsTrigger>
           <TabsTrigger value="compras">Compras ({ocs.length})</TabsTrigger>

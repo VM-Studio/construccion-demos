@@ -17,6 +17,7 @@ import { ItemsGrid, type LineaBase } from "@/components/shared/items-grid";
 import { SelectorCliente } from "@/components/shared/alta-rapida";
 import { NuevaObraDialog, ObraSelect } from "@/components/shared/obra-select";
 import { prerequisitos } from "@/domain/prerequisitos";
+import { saldoAFavorCliente } from "@/domain/cuentasCorrientes";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -67,6 +68,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const sucUsuario = usuario?.sucursalId ?? "suc_central";
   const [clienteId, setClienteId] = React.useState(base?.clienteId ?? params.get("cliente") ?? cotizacion?.clienteId ?? "");
   const cliente = db.clientes.find((c) => c.id === clienteId);
+  const aFavor = clienteId ? saldoAFavorCliente(clienteId, db.comprobantes) : 0;
   const [sucursalId, setSucursalId] = React.useState(base?.sucursalId ?? cliente?.sucursalPreferidaId ?? sucUsuario);
   const [depositoId, setDepositoId] = React.useState(base?.depositoId ?? db.sucursales.find((s) => s.id === sucursalId)?.depositoId ?? "dep_central");
   const [vendedorId, setVendedorId] = React.useState(base?.vendedorId ?? cliente?.vendedorId ?? (usuario?.rol === "VENTAS" ? usuario.id : ""));
@@ -233,6 +235,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     setBloqueo(null);
     if (r.data.sinStock?.length)
       toast.warning(`Venta ${r.data.numero} confirmada`, { description: `Sin stock ahora: ${r.data.sinStock.join(", ")}. Queda pendiente de entrega hasta que ingrese la mercadería.`, duration: 10_000 });
+    if (r.data.saldoAFavorAplicado) toast.success("Saldo a favor aplicado", { description: `Se descontaron ${formatMoney(r.data.saldoAFavorAplicado)} que el cliente tenía a favor.`, duration: 8000 });
     router.replace(`/ventas/notas-pedido/${r.data.npId}`);
   };
 
@@ -298,6 +301,11 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
               <div className={sel}>
                 <FormField label="Cliente" required className="sm:col-span-2">
                   <SelectorCliente value={clienteId} onChange={elegirCliente} placeholder="Buscar cliente por nombre, código o CUIT…" />
+                  {aFavor > 0 && (
+                    <p className="mt-1.5 rounded-control bg-success-soft px-2.5 py-1.5 text-[12px] text-success">
+                      Tiene <span className="font-semibold tnum">{formatMoney(aFavor)}</span> a favor: se descuentan solos de lo que quede debiendo de esta venta.
+                    </p>
+                  )}
                 </FormField>
                 <FormField label="Sucursal">
                   <Select aria-label="Sucursal" value={sucursalId} disabled={!!acopio} onValueChange={(v) => { setSucursalId(v); setDepositoId(db.sucursales.find((s) => s.id === v)?.depositoId ?? depositoId); }} options={db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))} />

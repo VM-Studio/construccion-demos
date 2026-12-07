@@ -167,6 +167,41 @@ export function aplicarCredito(tx: Tx, creditoId: string, imputaciones: Imputaci
   tx.auditar("Aplicó saldo a favor", "Comprobante", cr.id, `${cr.numero} → ${nros} · ${formatMoney(total)}`);
 }
 
+/**
+ * Descuenta solo los saldos a favor del cliente (notas de crédito, pagos de más) de lo que debe,
+ * de la deuda más vieja a la más nueva. Lo que sobra queda a favor para la próxima compra.
+ * `creditoIds` limita qué créditos se usan; `deudaIds`, a qué comprobantes se aplican.
+ */
+export function imputarSaldosAFavor(tx: Tx, clienteId: string, filtro: { creditoIds?: string[]; deudaIds?: string[] } = {}): number {
+  const delCliente = () => tx.get("comprobantes").filter((c) => c.clienteId === clienteId && c.estado !== "ANULADO");
+  const creditos = delCliente()
+    .filter((c) => (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009 && (!filtro.creditoIds || filtro.creditoIds.includes(c.id)))
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  let total = 0;
+  for (const cr of creditos) {
+    let libre = r2(-tx.must("comprobantes", cr.id).saldoPendiente);
+    const deudas = delCliente()
+      .filter((d) => (d.tipo === "FACTURA" || d.tipo === "NOTA_DEBITO" || d.tipo === "SALDO_INICIAL") && d.saldoPendiente > 0.009 && (!filtro.deudaIds || filtro.deudaIds.includes(d.id)))
+      .sort((a, b) => (a.vencimiento ?? a.fecha).localeCompare(b.vencimiento ?? b.fecha) || a.fecha.localeCompare(b.fecha));
+    const imps: Imputacion[] = [];
+    for (const d of deudas) {
+      if (libre < 0.01) break;
+      const imp = r2(Math.min(libre, d.saldoPendiente));
+      imps.push({ comprobanteId: d.id, importe: imp });
+      libre = r2(libre - imp);
+    }
+    if (!imps.length) continue;
+    aplicarCredito(tx, cr.id, imps);
+    total = r2(total + imps.reduce((a, i) => a + i.importe, 0));
+  }
+  return total;
+}
+
+/** Saldo a favor libre del cliente (lo que todavía no se descontó de ninguna deuda). */
+export function saldoAFavorLibre(tx: Tx, clienteId: string): number {
+  return r2(-tx.get("comprobantes").filter((c) => c.clienteId === clienteId && c.estado !== "ANULADO" && (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009).reduce((a, c) => a + c.saldoPendiente, 0));
+}
+
 export interface MovimientoCajaInput {
   cajaId: string;
   fecha: string;

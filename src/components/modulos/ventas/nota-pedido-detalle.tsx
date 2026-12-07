@@ -395,7 +395,11 @@ export function DevolucionDialog({ np, open, onOpenChange }: { np: NotaPedido; o
   const registrar = async () => {
     const r = await medir("crearDevolucion", { clienteId: np.clienteId, productoIds: np.items.filter((i) => (cant[i.id] ?? 0) > 0).map((i) => i.productoId), depositoIds: [np.depositoId], acopioId: np.acopioId, notaPedidoId: np.id }, () => useStore.getState().registrarDevolucion({ notaPedidoId: np.id, items: Object.entries(cant).map(([itemId, cantidad]) => ({ itemId, cantidad })), motivo }));
     if (!r.ok) return toast.error(r.error);
-    toast.success(`Devolución ${r.data.numero} registrada`, { description: np.acopioId ? "El saldo del acopio volvió a subir." : r.data.remitoId ? "Se generó el remito de devolución y reingresó el stock." : undefined });
+    const d = r.data;
+    const partes = np.acopioId
+      ? ["El saldo del acopio volvió a subir."]
+      : [d.remitoId ? "Se generó el remito de devolución y reingresó el stock." : "", d.aplicadoDeuda ? `Se descontaron ${formatMoney(d.aplicadoDeuda)} de lo que debía.` : "", d.aFavor ? `Le quedan ${formatMoney(d.aFavor)} a favor para la próxima compra.` : ""];
+    toast.success(`Devolución ${d.numero} registrada`, { description: partes.filter(Boolean).join(" ") || undefined, duration: 8000 });
     onOpenChange(false);
   };
   return (

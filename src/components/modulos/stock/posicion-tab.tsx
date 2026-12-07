@@ -231,7 +231,7 @@ export function PosicionTab({ filtroInicial }: { filtroInicial?: string | null }
         getRowId={(p) => p.producto.id}
         searchText={(p) => `${p.producto.codigo} ${p.producto.nombre} ${p.producto.marca ?? ""}`}
         searchPlaceholder="Buscar artículo"
-        onRowClick={(p) => router.push(`/productos?id=${p.producto.id}`)}
+        rowHref={(p) => `/productos?id=${p.producto.id}`}
         initialSort={{ key: "producto", dir: "asc" }}
         showFooter={verCostos}
         rowClassName={(p) => (pos(p).disponible < 0 ? "bg-danger-soft/40" : undefined)}

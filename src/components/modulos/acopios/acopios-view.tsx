@@ -108,7 +108,7 @@ export function AcopiosView() {
         rows={filas}
         columns={columnas}
         getRowId={(r) => r.acopio.id}
-        onRowClick={(r) => router.push(`/acopios/${r.acopio.id}`)}
+        rowHref={(r) => `/acopios/${r.acopio.id}`}
         searchText={(r) => `${r.acopio.numero} ${cli(r.acopio.clienteId)?.razonSocial} ${cli(r.acopio.clienteId)?.nombreFantasia ?? ""} ${obras(r)}`}
         searchPlaceholder="Buscar por número, cliente u obra…"
         initialSort={{ key: "v", dir: "asc" }}

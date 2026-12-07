@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { History, Info, Landmark, Wallet } from "lucide-react";
 import { useStore } from "@/store";
@@ -57,7 +57,6 @@ export function CuentasView({ tab }: { tab: keyof typeof TITULOS_CC }) {
 
 function ClientesCC({ filtroInicial }: { filtroInicial?: string | null }) {
   const db = useDb();
-  const router = useRouter();
   const saldos = useSaldosClientes();
   const sucursalId = useSucursalActiva();
   const puedeCobrar = usePuede("ctacte.cobrar");
@@ -156,7 +155,7 @@ function ClientesCC({ filtroInicial }: { filtroInicial?: string | null }) {
         getRowId={(c) => c.id}
         searchText={(c) => `${c.razonSocial} ${c.nombreFantasia ?? ""} ${c.cuit}`}
         searchPlaceholder="Cliente o CUIT"
-        onRowClick={(c) => router.push(`/cuentas-corrientes/clientes/${c.id}`)}
+        rowHref={(c) => `/cuentas-corrientes/clientes/${c.id}`}
         initialSort={{ key: "saldo", dir: "desc" }}
         showFooter
         rowClassName={(c) => (excedido(c) ? "bg-danger-soft/40" : undefined)}
@@ -179,7 +178,6 @@ function ClientesCC({ filtroInicial }: { filtroInicial?: string | null }) {
 
 function ProveedoresCC() {
   const db = useDb();
-  const router = useRouter();
   const saldos = useSaldosProveedores();
   const puedePagar = usePuede("ctacte.pagar");
   const [saldoInicial, setSaldoInicial] = React.useState(false);
@@ -216,7 +214,7 @@ function ProveedoresCC() {
         columns={columnas}
         getRowId={(p) => p.id}
         searchText={(p) => `${p.razonSocial} ${p.cuit}`}
-        onRowClick={(p) => router.push(`/cuentas-corrientes/proveedores/${p.id}`)}
+        rowHref={(p) => `/cuentas-corrientes/proveedores/${p.id}`}
         initialSort={{ key: "saldo", dir: "desc" }}
         showFooter
         empty={db.proveedores.length === 0 ? <VacioGuiado pagina="cuentasProveedores" icono={Landmark} extra={botonSaldo} /> : { icono: Landmark, titulo: "No hay proveedores para la búsqueda" }}

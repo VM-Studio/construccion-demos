@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Search, SearchX } from "lucide-react";
 import { cn, normalizar } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -37,6 +38,8 @@ export interface DataTableProps<T> {
   /** Slot de acciones (derecha de la toolbar). */
   actions?: React.ReactNode;
   onRowClick?: (row: T) => void;
+  /** Dirección de la fila: clic la abre; Ctrl/Cmd + clic o la rueda del mouse, en otra pestaña. */
+  rowHref?: (row: T) => string;
   selectable?: boolean;
   selected?: Set<string>;
   onSelectionChange?: (ids: Set<string>) => void;
@@ -77,6 +80,7 @@ export function DataTable<T>({
   filters,
   actions,
   onRowClick,
+  rowHref,
   selectable,
   selected,
   onSelectionChange,
@@ -90,6 +94,7 @@ export function DataTable<T>({
   toolbarClassName,
   bare,
 }: DataTableProps<T>) {
+  const router = useRouter();
   const [query, setQuery] = React.useState("");
   const q = useDebounced(query, 200);
   const [sort, setSort] = React.useState(initialSort ?? null);
@@ -220,10 +225,23 @@ export function DataTable<T>({
               return (
                 <tr
                   key={id}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  onClick={
+                    rowHref
+                      ? (e) => {
+                          const href = rowHref(row);
+                          if (e.metaKey || e.ctrlKey || e.shiftKey) window.open(href, "_blank", "noopener");
+                          else router.push(href);
+                        }
+                      : onRowClick
+                        ? () => onRowClick(row)
+                        : undefined
+                  }
+                  onMouseDown={rowHref ? (e) => e.button === 1 && e.preventDefault() : undefined}
+                  onAuxClick={rowHref ? (e) => { if (e.button === 1) { e.preventDefault(); window.open(rowHref(row), "_blank", "noopener"); } } : undefined}
+                  title={rowHref ? "Ctrl o Cmd + clic: abrir en otra pestaña" : undefined}
                   className={cn(
                     "h-10 border-b border-border last:border-b-0",
-                    onRowClick && "cursor-pointer",
+                    (onRowClick || rowHref) && "cursor-pointer",
                     isSel ? "bg-accent-soft/60" : "hover:bg-[#FAFAF8]",
                     rowClassName?.(row),
                   )}

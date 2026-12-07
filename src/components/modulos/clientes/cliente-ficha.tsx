@@ -294,7 +294,7 @@ function AcopiosCliente({ id }: { id: string }) {
       rows={filas}
       columns={columnas}
       getRowId={(f) => f.acopio.id}
-      onRowClick={(f) => router.push(`/acopios/${f.acopio.id}`)}
+      rowHref={(f) => `/acopios/${f.acopio.id}`}
       showFooter
       initialSort={{ key: "f", dir: "desc" }}
       empty={{
@@ -325,12 +325,11 @@ function VentasCliente({ id }: { id: string }) {
     { key: "c", header: "Comprobante", cell: (n) => <span className="whitespace-nowrap font-mono text-[11px] text-muted">{db.comprobantes.find((c) => n.comprobanteIds.includes(c.id) && c.tipo === "FACTURA")?.numero ?? (n.origen === "ACOPIO" ? "Acopio" : "—")}</span> },
     { key: "r", header: "Remitos", cell: (n) => <span className="text-[12px] text-muted tnum">{n.remitoIds.length}</span> },
   ];
-  return <DataTable rows={filas} columns={columnas} getRowId={(n) => n.id} onRowClick={(n) => router.push(`/ventas/notas-pedido/${n.id}`)} searchText={(n) => n.numero} initialSort={{ key: "f", dir: "desc" }} empty={{ icono: ShoppingCart, titulo: "Todavía no le vendiste nada", descripcion: "Las notas de pedido del cliente, nuevas o retiros de acopio, aparecen acá.", accion: puedeVender ? <Button size="sm" onClick={() => router.push(`/ventas/notas-pedido/nueva?cliente=${id}`)}><Plus /> Nueva venta</Button> : undefined }} />;
+  return <DataTable rows={filas} columns={columnas} getRowId={(n) => n.id} rowHref={(n) => `/ventas/notas-pedido/${n.id}`} searchText={(n) => n.numero} initialSort={{ key: "f", dir: "desc" }} empty={{ icono: ShoppingCart, titulo: "Todavía no le vendiste nada", descripcion: "Las notas de pedido del cliente, nuevas o retiros de acopio, aparecen acá.", accion: puedeVender ? <Button size="sm" onClick={() => router.push(`/ventas/notas-pedido/nueva?cliente=${id}`)}><Plus /> Nueva venta</Button> : undefined }} />;
 }
 
 function RemitosCliente({ id }: { id: string }) {
   const db = useDb();
-  const router = useRouter();
   const filas = db.remitos.filter((r) => r.clienteId === id);
   type F = (typeof filas)[number];
   const adj = (rid: string) => db.adjuntos.filter((a) => a.entidadTipo === "REMITO" && a.entidadId === rid).length;
@@ -343,5 +342,5 @@ function RemitosCliente({ id }: { id: string }) {
     { key: "fa", header: "Facturado", cell: (r) => (r.facturado ? <Badge variant="success">Sí</Badge> : <Badge>No</Badge>) },
     { key: "a", header: "Adjuntos", cell: (r) => <ClipContador cantidad={adj(r.id)} firmado={!!r.firmadoAdjuntoId} /> },
   ];
-  return <DataTable rows={filas} columns={columnas} getRowId={(r) => r.id} onRowClick={(r) => router.push(`/remitos/${r.id}`)} searchText={(r) => r.numero} initialSort={{ key: "f", dir: "desc" }} empty={{ titulo: "Todavía no hay remitos", descripcion: "Los remitos se generan desde las notas de pedido del cliente cuando se entrega la mercadería." }} />;
+  return <DataTable rows={filas} columns={columnas} getRowId={(r) => r.id} rowHref={(r) => `/remitos/${r.id}`} searchText={(r) => r.numero} initialSort={{ key: "f", dir: "desc" }} empty={{ titulo: "Todavía no hay remitos", descripcion: "Los remitos se generan desde las notas de pedido del cliente cuando se entrega la mercadería." }} />;
 }

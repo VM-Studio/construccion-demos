@@ -79,7 +79,6 @@ export function ReportePendientes() {
 
 export function ReporteAcopiosProveedores() {
   const db = useDb();
-  const router = useRouter();
   const veC2 = useVeCircuito2();
   const filas = useAcopiosProveedorResumen()
     .filter((a) => a.estado !== "CANCELADO" && (veC2 || a.acopio.circuito !== 2))
@@ -112,7 +111,7 @@ export function ReporteAcopiosProveedores() {
       }
       exportar={() => ({ head: ["Acopio", "Circuito", "Proveedor", "Importe", "Saldo disponible", "Pendiente de retirar", "Deuda", "Ahorro", "Vencimiento"], rows: filas.map((a) => [a.acopio.numero, `AC${a.acopio.circuito}`, a.prov, Math.round(a.acopio.importe), Math.round(a.saldo), Math.round(a.pendientePesos), Math.round(a.deuda), Math.round(a.ahorro), formatDate(a.acopio.fechaVencimiento)]), foot: ["Total", "", "", "", Math.round(t.s), Math.round(t.p), Math.round(t.d), Math.round(t.h), ""] })}
     >
-      <DataTable rows={filas} columns={columnas} getRowId={(a) => a.acopio.id} onRowClick={(a) => router.push(`/proveedores/acopios/${a.acopio.id}`)} showFooter initialSort={{ key: "pr", dir: "desc" }} empty={{ titulo: "Sin acopios con proveedores", descripcion: "Sale de los acopios con proveedores vigentes: lo pagado o pactado y lo que falta retirar a costo congelado." }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(a) => a.acopio.id} rowHref={(a) => `/proveedores/acopios/${a.acopio.id}`} showFooter initialSort={{ key: "pr", dir: "desc" }} empty={{ titulo: "Sin acopios con proveedores", descripcion: "Sale de los acopios con proveedores vigentes: lo pagado o pactado y lo que falta retirar a costo congelado." }} />
     </ReporteLayout>
   );
 }
@@ -167,7 +166,6 @@ export function ReporteTiemposDespacho() {
 
 export function ReporteRemitosPendientes() {
   const db = useDb();
-  const router = useRouter();
   const suc = useSucursalActiva();
   const veC2 = useVeCircuito2();
   const [periodo, setPeriodo] = usePeriodoReporte("30D");
@@ -200,7 +198,7 @@ export function ReporteRemitosPendientes() {
       }
       exportar={() => ({ head: ["Remito", "Circuito", "Entrega", "Cliente", "Tipo", "Valor declarado"], rows: filas.map((r) => [r.numero, `AC${r.circuito}`, formatDate(r.fechaEntrega ?? r.fecha), cli(r.clienteId)?.razonSocial, r.tipo, Math.round(r.valorDeclarado)]) })}
     >
-      <DataTable rows={filas} columns={columnas} getRowId={(r) => r.id} onRowClick={(r) => router.push(`/remitos/${r.id}`)} initialSort={{ key: "f", dir: "desc" }} empty={{ titulo: "Nada pendiente", descripcion: "Sale de los remitos hechos que todavía no tienen el remito firmado adjunto o no se facturaron." }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(r) => r.id} rowHref={(r) => `/remitos/${r.id}`} initialSort={{ key: "f", dir: "desc" }} empty={{ titulo: "Nada pendiente", descripcion: "Sale de los remitos hechos que todavía no tienen el remito firmado adjunto o no se facturaron." }} />
     </ReporteLayout>
   );
 }

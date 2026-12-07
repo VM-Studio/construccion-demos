@@ -146,7 +146,7 @@ export function ProveedoresView() {
         rows={filas}
         columns={columnas}
         getRowId={(r) => r.p.id}
-        onRowClick={(r) => router.push(`/proveedores/${r.p.id}`)}
+        rowHref={(r) => `/proveedores/${r.p.id}`}
         searchText={(r) => `${r.p.codigo} ${r.p.razonSocial} ${r.p.cuit} ${r.p.contacto}`}
         initialSort={{ key: "rs", dir: "asc" }}
         showFooter
@@ -341,7 +341,7 @@ function ComprasProveedor({ id }: { id: string }) {
         rows={ocs}
         columns={columnas}
         getRowId={(o) => o.id}
-        onRowClick={(o) => router.push(`/compras/oc/${o.id}`)}
+        rowHref={(o) => `/compras/oc/${o.id}`}
         initialSort={{ key: "f", dir: "desc" }}
         empty={{
           icono: ShoppingCart,
@@ -436,7 +436,6 @@ function ReclamoDialog({ oc, onClose }: { oc: OrdenCompra; onClose: () => void }
 
 function RemitosProveedor({ id }: { id: string }) {
   const db = useDb();
-  const router = useRouter();
   const recs = db.recepciones.filter((r) => db.ordenesCompra.find((o) => o.id === r.ordenCompraId)?.proveedorId === id);
   const columnas: Column<RecepcionMercaderia>[] = [
     { key: "n", header: "Recepción", cell: (r) => <span className="font-mono text-[12px]">{r.numero}</span> },
@@ -445,6 +444,6 @@ function RemitosProveedor({ id }: { id: string }) {
     { key: "fc", header: "Factura", cell: (r) => <span className="font-mono text-[11px] text-muted">{db.comprobantes.find((c) => c.id === r.comprobanteId)?.numero ?? "Acopio"}</span> },
     { key: "a", header: "Adjuntos", cell: (r) => <ClipContador cantidad={db.adjuntos.filter((a) => a.entidadTipo === "RECEPCION" && a.entidadId === r.id).length} /> },
   ];
-  return <DataTable rows={recs} columns={columnas} getRowId={(r) => r.id} onRowClick={(r) => router.push(`/compras/recepciones?id=${r.id}`)} initialSort={{ key: "f", dir: "desc" }} empty={{ icono: PackageCheck, titulo: "Sin remitos del proveedor", descripcion: "Cada ingreso de mercadería guarda el número de remito del proveedor y su foto o PDF adjunto." }} />;
+  return <DataTable rows={recs} columns={columnas} getRowId={(r) => r.id} rowHref={(r) => `/compras/recepciones?id=${r.id}`} initialSort={{ key: "f", dir: "desc" }} empty={{ icono: PackageCheck, titulo: "Sin remitos del proveedor", descripcion: "Cada ingreso de mercadería guarda el número de remito del proveedor y su foto o PDF adjunto." }} />;
 }
 

@@ -52,7 +52,6 @@ const aIso = (v: string, h = 11) => {
 /** Tabla de acopios con proveedores (listado y tab de la ficha del proveedor). */
 export function AcopiosProveedorTabla({ filtro, vacio }: { filtro?: (a: AcopioProveedorResumen) => boolean; /** Estado vacío cuando no hay ningún acopio (sin filtro de búsqueda). */ vacio?: React.ReactElement }) {
   const db = useDb();
-  const router = useRouter();
   const filas = useAcopiosProveedorResumen().filter((a) => !filtro || filtro(a));
   const prov = (id: string) => db.proveedores.find((p) => p.id === id)?.razonSocial;
   const t = filas.reduce((x, a) => ({ i: x.i + a.acopio.importe, r: x.r + a.retirado, s: x.s + a.saldo, p: x.p + a.pendientePesos, d: x.d + a.deuda }), { i: 0, r: 0, s: 0, p: 0, d: 0 });
@@ -75,7 +74,7 @@ export function AcopiosProveedorTabla({ filtro, vacio }: { filtro?: (a: AcopioPr
     { key: "fp", header: "Forma de pago", cell: (a) => (a.acopio.formaPago === "ANTICIPO" ? <Badge>Anticipo</Badge> : <Badge variant={a.deuda > 0 ? "warning" : "success"} className="whitespace-nowrap">Cta. cte. · pagado {formatPercent(a.pagadoPct, { decimals: 0 })}</Badge>) },
     { key: "e", header: "Estado", cell: (a) => <StatusBadge tipo="ACOPIO" estado={a.estado} /> },
   ];
-  return <DataTable rows={filas} columns={columnas} getRowId={(a) => a.acopio.id} onRowClick={(a) => router.push(`/proveedores/acopios/${a.acopio.id}`)} searchText={(a) => `${a.acopio.numero} ${prov(a.acopio.proveedorId)}`} initialSort={{ key: "v", dir: "asc" }} showFooter empty={filas.length ? { icono: Boxes, titulo: "No hay acopios para la búsqueda" } : (vacio ?? <VacioGuiado pagina="acopiosProveedor" icono={Boxes} />)} />;
+  return <DataTable rows={filas} columns={columnas} getRowId={(a) => a.acopio.id} rowHref={(a) => `/proveedores/acopios/${a.acopio.id}`} searchText={(a) => `${a.acopio.numero} ${prov(a.acopio.proveedorId)}`} initialSort={{ key: "v", dir: "asc" }} showFooter empty={filas.length ? { icono: Boxes, titulo: "No hay acopios para la búsqueda" } : (vacio ?? <VacioGuiado pagina="acopiosProveedor" icono={Boxes} />)} />;
 }
 
 export function AcopiosProveedorView() {

@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
-import { Bell, ChevronRight, Heart, LogOut, Menu, Search, UserRound } from "lucide-react";
+import { Bell, ChevronRight, CopyPlus, Heart, LogOut, Menu, Search, UserRound } from "lucide-react";
 import { useStore } from "@/store";
 import { useDb, useEmpresa, usePuede, useUsuario } from "@/store/selectors";
 import { useAlertas } from "@/store/alertas";
@@ -289,6 +289,11 @@ export function Header() {
               options={[{ value: "", label: "Todas las unidades" }, ...unidades.map((u) => ({ value: u.id, label: u.nombre }))]}
             />
           </div>
+        </Tooltip>
+        <Tooltip content="Abrir esta misma pantalla en otra pestaña (para trabajar en dos a la vez)">
+          <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label="Abrir en otra pestaña" onClick={() => window.open(window.location.href, "_blank", "noopener")}>
+            <CopyPlus />
+          </Button>
         </Tooltip>
         <Favoritos />
         <CampanaAlertas />

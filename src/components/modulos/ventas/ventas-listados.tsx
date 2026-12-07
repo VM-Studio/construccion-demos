@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Ban, HardHat, Plus, Receipt, Send, Undo2, Wallet } from "lucide-react";
 import { reintentarArca } from "@/server/actions/arca";
@@ -234,7 +234,6 @@ export function RecibosView() {
 
 export function DevolucionesView() {
   const db = useDb();
-  const router = useRouter();
   const veC2 = useVeCircuito2();
   const cliente = useCliente();
   const puede = usePuede("ventas.editar");
@@ -256,7 +255,7 @@ export function DevolucionesView() {
   return (
     <>
       <PageHeader titulo="Devoluciones" descripcion="Devoluciones de notas de pedido (DP): remito de devolución, nota de crédito y saldo de acopio." acciones={puede && <Button onClick={() => setElegir(true)}><Undo2 /> Nueva devolución</Button>} />
-      <DataTable rows={filas} columns={columnas} getRowId={(d) => d.id} onRowClick={(d) => router.push(`/ventas/notas-pedido/${d.notaPedidoId}`)} searchText={(d) => `${d.numero} ${cliente(d.clienteId)?.razonSocial} ${d.motivo}`} initialSort={{ key: "f", dir: "desc" }} empty={db.devoluciones.length === 0 ? <VacioGuiado pagina="devoluciones" icono={Undo2} /> : { icono: Undo2, titulo: "No hay devoluciones para el filtro" }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(d) => d.id} rowHref={(d) => `/ventas/notas-pedido/${d.notaPedidoId}`} searchText={(d) => `${d.numero} ${cliente(d.clienteId)?.razonSocial} ${d.motivo}`} initialSort={{ key: "f", dir: "desc" }} empty={db.devoluciones.length === 0 ? <VacioGuiado pagina="devoluciones" icono={Undo2} /> : { icono: Undo2, titulo: "No hay devoluciones para el filtro" }} />
       <Dialog open={elegir} onOpenChange={setElegir}>
         <DialogContent size="md" title="Nueva devolución" description="Elegí la nota de pedido a devolver." footer={<><Button variant="secondary" onClick={() => setElegir(false)}>Cancelar</Button><Button disabled={!npId} onClick={() => { setNp(db.notasPedido.find((n) => n.id === npId) ?? null); setElegir(false); }}>Continuar</Button></>}>
           {candidatas.length === 0 && <p className="mb-3 text-[13px] text-muted">No hay notas de pedido confirmadas con mercadería para devolver.</p>}
@@ -272,7 +271,6 @@ export function DevolucionesView() {
 
 export function ObrasView() {
   const db = useDb();
-  const router = useRouter();
   const params = useSearchParams();
   const cliente = useCliente();
   const puede = usePuede("ventas.editar");
@@ -291,7 +289,7 @@ export function ObrasView() {
   return (
     <>
       <PageHeader titulo="Obras" descripcion="Obras de cada cliente: a qué obra va cada línea de venta y cada acopio." acciones={puede && <Button onClick={() => setElegir(true)}><Plus /> Nueva obra</Button>} />
-      <DataTable rows={filas} columns={columnas} getRowId={(o) => o.id} onRowClick={(o) => router.push(`/clientes/${o.clienteId}`)} searchText={(o) => `${o.nombre} ${cliente(o.clienteId)?.razonSocial} ${o.localidad ?? ""}`} initialSort={{ key: "c", dir: "asc" }} empty={db.obras.length === 0 ? <VacioGuiado pagina="obras" icono={HardHat} extra={puede && <Button size="sm" onClick={() => setElegir(true)}><Plus /> Nueva obra</Button>} /> : { icono: HardHat, titulo: "No hay obras para el filtro" }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(o) => o.id} rowHref={(o) => `/clientes/${o.clienteId}`} searchText={(o) => `${o.nombre} ${cliente(o.clienteId)?.razonSocial} ${o.localidad ?? ""}`} initialSort={{ key: "c", dir: "asc" }} empty={db.obras.length === 0 ? <VacioGuiado pagina="obras" icono={HardHat} extra={puede && <Button size="sm" onClick={() => setElegir(true)}><Plus /> Nueva obra</Button>} /> : { icono: HardHat, titulo: "No hay obras para el filtro" }} />
       <Dialog open={elegir} onOpenChange={setElegir}>
         <DialogContent size="sm" title="Nueva obra" description="Elegí el cliente (o crealo acá mismo)." footer={<><Button variant="secondary" onClick={() => setElegir(false)}>Cancelar</Button><Button disabled={!cliId} onClick={() => { setNueva(cliId); setElegir(false); }}>Continuar</Button></>}>
           <SelectorCliente value={cliId} onChange={setCliId} />

@@ -125,7 +125,7 @@ export function NotasPedidoView() {
         rows={filas}
         columns={columnas}
         getRowId={(n) => n.id}
-        onRowClick={(n) => router.push(`/ventas/notas-pedido/${n.id}`)}
+        rowHref={(n) => `/ventas/notas-pedido/${n.id}`}
         searchText={(n) => `${n.numero} ${cotizacion(n)?.numero ?? ""} ${cli.get(n.clienteId)?.razonSocial} ${cli.get(n.clienteId)?.nombreFantasia ?? ""} ${obras(n)} ${db.acopios.find((a) => a.id === n.acopioId)?.numero ?? ""}`}
         searchPlaceholder="Buscar por número, cliente, obra o acopio…"
         initialSort={{ key: "f", dir: "desc" }}

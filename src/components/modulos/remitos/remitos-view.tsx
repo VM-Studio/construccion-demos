@@ -141,7 +141,7 @@ export function RemitosView() {
         rows={filas}
         columns={columnas}
         getRowId={(r) => r.id}
-        onRowClick={(r) => router.push(`/remitos/${r.id}`)}
+        rowHref={(r) => `/remitos/${r.id}`}
         searchText={(r) => `${r.numero} ${np.get(r.notaPedidoId ?? "")?.numero ?? ""} ${cli.get(r.clienteId ?? "")?.razonSocial ?? ""} ${cli.get(r.clienteId ?? "")?.codigo ?? ""} ${db.obras.find((o) => o.id === r.obraId)?.nombre ?? ""} ${productos(r)}`}
         searchPlaceholder="Remito, nota de pedido, cliente, obra o producto…"
         initialSort={{ key: "f", dir: "desc" }}

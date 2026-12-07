@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { PackageOpen, Trash2 } from "lucide-react";
+import { Lock, PackageOpen, Trash2 } from "lucide-react";
 import { NumberInput } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useDb, usePosiciones, posicionEn } from "@/store/selectors";
@@ -53,6 +53,7 @@ export function ItemsGrid<T extends LineaBase>({
   filtroProductos,
   precioDe,
   ocultarTotales,
+  fijo,
 }: {
   items: T[];
   onChange: (items: T[]) => void;
@@ -75,6 +76,8 @@ export function ItemsGrid<T extends LineaBase>({
   filtroProductos?: (p: Producto) => boolean;
   precioDe?: (p: Producto) => number | undefined;
   ocultarTotales?: boolean;
+  /** Si devuelve texto, la línea no se puede quitar (el texto explica por qué). */
+  fijo?: (item: T) => string | undefined;
 }) {
   const db = useDb();
   const posiciones = usePosiciones();
@@ -245,9 +248,15 @@ export function ItemsGrid<T extends LineaBase>({
                   {conPrecio && <td className="px-3 py-2 pt-3.5 text-right font-medium tnum">{formatMoney(subtotalLinea(i))}</td>}
                   {!readOnly && (
                     <td className="px-1 py-2">
-                      <Button variant="ghost" size="icon-sm" aria-label={`Quitar ${p.nombre}`} onClick={() => remove(i.id)}>
-                        <Trash2 className="text-muted" />
-                      </Button>
+                      {fijo?.(i) ? (
+                        <span className="flex size-7 items-center justify-center" title={fijo(i)}>
+                          <Lock className="size-3.5 text-disabled" />
+                        </span>
+                      ) : (
+                        <Button variant="ghost" size="icon-sm" aria-label={`Quitar ${p.nombre}`} onClick={() => remove(i.id)}>
+                          <Trash2 className="text-muted" />
+                        </Button>
+                      )}
                     </td>
                   )}
                 </tr>

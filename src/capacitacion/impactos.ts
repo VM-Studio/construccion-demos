@@ -299,6 +299,17 @@ export const IMPACTOS: Record<string, Impacto> = {
     porQue: "El borrador sirve para armar el pedido tranquilo; recién al confirmarla el sistema la tiene en cuenta.",
     requiere: ["proveedor", "articulo"],
   },
+  modificarOrdenCompra: {
+    titulo: "Modificar orden de compra",
+    resumen: "Corrige una orden ya confirmada o recibida en parte: lo pendiente cambia; lo recibido se mantiene.",
+    efectos: [
+      e("stock", "En tránsito cambia por las nuevas cantidades pendientes", "cambia"),
+      e("ccProveedores", "si se corrige el costo de lo recibido, cambia la factura del proveedor", "cambia"),
+      e("fichaProveedorPendiente", "la OC queda con los cambios y en el historial", "cambia"),
+    ],
+    porQue: "Si se cargó algo mal o faltó un artículo, se corrige sobre la misma orden sin volver a armarla.",
+    requiere: ["proveedor", "articulo"],
+  },
   confirmarOrdenCompra: {
     titulo: "Confirmar orden de compra",
     resumen: "Al confirmar, el sistema sabe que viene mercadería.",

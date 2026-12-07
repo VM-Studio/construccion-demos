@@ -47,6 +47,7 @@ const recepcionInput = z.object({
 
 export const guardarOC = z.tuple([ocInput, id.optional()]);
 export const confirmarOC = z.tuple([ocInput, id.optional()]);
+export const modificarOC = z.tuple([id, ocInput]);
 export const cambiarEstadoOC = z.tuple([id, estadoOC]);
 export const cancelarSaldoOC = z.tuple([id]);
 export const eliminarOC = z.tuple([id]);

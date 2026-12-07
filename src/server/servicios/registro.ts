@@ -65,6 +65,13 @@ export const REGISTRO: Registro = {
   // ── Compras ──
   guardarOC: { modulo: "compras", permiso: "compras.editar", accionId: "crearOrdenCompra", rutas: R.compras },
   confirmarOC: { modulo: "compras", permiso: "compras.confirmar", accionId: "confirmarOrdenCompra", rutas: R.compras },
+  modificarOC: {
+    modulo: "compras",
+    permiso: "compras.editar",
+    accionId: "modificarOrdenCompra",
+    rutas: R.compras,
+    bloqueos: ([id, data], db) => stockDe([...(db.ordenesCompra.find((o) => o.id === id)?.items ?? []).map((i) => i.productoId), ...data.items.map((i) => i.productoId)], [data.depositoDestinoId]),
+  },
   cambiarEstadoOC: { modulo: "compras", permiso: ["compras.editar", "compras.confirmar"], accionId: "confirmarOrdenCompra", rutas: R.compras },
   cancelarSaldoOC: { modulo: "compras", permiso: "compras.editar", accionId: "cancelarOrdenCompra", rutas: R.compras },
   eliminarOC: { modulo: "compras", permiso: "compras.editar", accionId: "eliminarOrdenCompra", rutas: R.compras },

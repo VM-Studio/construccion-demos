@@ -11,6 +11,10 @@ export async function confirmarOC(...args: Parameters<AccionesNegocio["confirmar
   return correr("confirmarOC", args);
 }
 
+export async function modificarOC(...args: Parameters<AccionesNegocio["modificarOC"]>) {
+  return correr("modificarOC", args);
+}
+
 export async function cambiarEstadoOC(...args: Parameters<AccionesNegocio["cambiarEstadoOC"]>) {
   return correr("cambiarEstadoOC", args);
 }

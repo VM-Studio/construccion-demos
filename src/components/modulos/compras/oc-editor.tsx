@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { addDays } from "date-fns";
 import { toast } from "sonner";
-import { ArrowLeft, Ban, CheckCircle2, Info, Mail, PackageCheck, Printer, RotateCcw, Save, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, Info, Mail, PackageCheck, Pencil, Printer, RotateCcw, Save, Sparkles, Trash2 } from "lucide-react";
 import { useStore } from "@/store";
 import { useAcopiosProveedorResumen, useDb, usePosiciones, usePuede } from "@/store/selectors";
 import type { Circuito, Moneda, OrigenVenta, Producto } from "@/domain/types";
@@ -31,7 +31,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { formatDate, formatDateTime, formatMoney, formatQty } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, formatNumber, formatQty } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { newId } from "@/lib/utils";
 import { totalesOC, totalesOCUSD } from "@/store/slices/compras";
@@ -72,6 +72,9 @@ export function OCEditor({ id }: { id: string }) {
   const [email, setEmail] = React.useState(false);
   const [recibir, setRecibir] = React.useState(false);
   const [confirmando, setConfirmando] = React.useState(false);
+  /** Modificar una orden ya confirmada, enviada o recibida en parte. */
+  const [modificando, setModificando] = React.useState(false);
+  const [guardandoCambios, setGuardandoCambios] = React.useState(false);
 
   const sucursalUsuario = usuario?.sucursalId ?? "suc_central";
   const acpParam = params.get("acopio") ? db.acopiosProveedor.find((a) => a.id === params.get("acopio")) : undefined;
@@ -108,9 +111,17 @@ export function OCEditor({ id }: { id: string }) {
   }, [origen, acpId, acpsProveedor]);
 
   React.useEffect(() => {
-    if (!oc) return;
+    // Mientras se modifica, lo que llega de otros usuarios no pisa lo que se está editando.
+    if (!oc || modificando) return;
     setItems(oc.items.map((i) => ({ id: i.id, productoId: i.productoId, cantidad: i.cantidadPedida, precio: i.costoUnitario, costoUSD: i.costoUSD, descuentoPct: i.descuentoPct, cantidadRecibida: i.cantidadRecibida })));
-  }, [oc]);
+    setEntrega(aInput(oc.fechaEntregaEstimada));
+    setObs(oc.observaciones ?? "");
+    setDepositoId(oc.depositoDestinoId);
+    setSucursalId(oc.sucursalId);
+    setProveedorId(oc.proveedorId);
+    setCircuito(oc.circuito);
+    setMoneda(oc.moneda ?? "ARS");
+  }, [oc, modificando]);
 
   if (!esNueva && !oc)
     return (
@@ -119,7 +130,11 @@ export function OCEditor({ id }: { id: string }) {
       </div>
     );
 
-  const editable = (esNueva || oc?.estado === "BORRADOR") && puedeEditar;
+  const editable = (esNueva || oc?.estado === "BORRADOR" || modificando) && puedeEditar;
+  const conRecibido = !!oc?.items.some((i) => i.cantidadRecibida > 0);
+  /** Proveedor, depósito, moneda, circuito y acopio: fijos si ya entró mercadería. */
+  const cabecera = editable && !(modificando && conRecibido);
+  const modificable = !!oc && puedeEditar && !modificando && ["ENVIADA", "CONFIRMADA", "RECIBIDA_PARCIAL", "RECIBIDA"].includes(oc.estado);
   const prov = db.proveedores.find((p) => p.id === proveedorId);
   const enUSD = moneda === "USD" && origen === "NUEVA";
   // Tipo de cambio de la vista previa: el de la OC si ya está confirmada, si no el de hoy.
@@ -250,16 +265,16 @@ export function OCEditor({ id }: { id: string }) {
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <FormField label="Proveedor" required className="sm:col-span-2 lg:col-span-1">
-                <SelectorProveedor aria-label="Proveedor" disabled={!editable} value={proveedorId} onChange={elegirProveedor} />
+                <SelectorProveedor aria-label="Proveedor" disabled={!cabecera} value={proveedorId} onChange={elegirProveedor} />
               </FormField>
               <FormField label="Sucursal">
-                <Select disabled={!editable} value={sucursalId} onValueChange={(v) => { setSucursalId(v); setDepositoId(db.sucursales.find((s) => s.id === v)?.depositoId ?? depositoId); }} options={db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))} />
+                <Select disabled={!cabecera} value={sucursalId} onValueChange={(v) => { setSucursalId(v); setDepositoId(db.sucursales.find((s) => s.id === v)?.depositoId ?? depositoId); }} options={db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))} />
               </FormField>
               <FormField label="Depósito destino">
-                <Select disabled={!editable} value={depositoId} onValueChange={setDepositoId} options={db.depositos.map((d) => ({ value: d.id, label: d.nombre }))} />
+                <Select disabled={!cabecera} value={depositoId} onValueChange={setDepositoId} options={db.depositos.map((d) => ({ value: d.id, label: d.nombre }))} />
               </FormField>
               <FormField label="Fecha de emisión" htmlFor="oc-fecha">
-                <Input id="oc-fecha" type="date" disabled={!editable} value={fecha} onChange={(e) => setFecha(e.target.value)} />
+                <Input id="oc-fecha" type="date" disabled={!editable || modificando} value={fecha} onChange={(e) => setFecha(e.target.value)} />
               </FormField>
               <FormField label="Entrega estimada" htmlFor="oc-entrega" hint={prov ? `Plazo del proveedor: ${prov.plazoEntregaDias} días` : undefined} error={atrasada ? "La fecha de entrega ya pasó." : undefined}>
                 <Input id="oc-entrega" type="date" disabled={!editable} value={entrega} onChange={(e) => setEntrega(e.target.value)} />
@@ -268,7 +283,7 @@ export function OCEditor({ id }: { id: string }) {
                 <Input disabled value={prov ? CONDICION_PAGO_LABEL[prov.condicionPago] : "—"} />
               </FormField>
               <FormField label="Origen">
-                {editable ? (
+                {cabecera ? (
                   <Segmented value={origen} onChange={(v) => { setOrigen(v); if (v === "NUEVA") setAcpId(""); }} options={[{ value: "NUEVA", label: "Nueva" }, { value: "ACOPIO", label: "Acopio" }]} />
                 ) : (
                   <div className="flex h-9 items-center text-[13px]">{origen === "ACOPIO" ? "Retiro de acopio con proveedor" : "Compra nueva"}</div>
@@ -276,7 +291,7 @@ export function OCEditor({ id }: { id: string }) {
               </FormField>
               {origen === "NUEVA" && (
                 <FormField label="Moneda">
-                  {editable ? (
+                  {cabecera ? (
                     <Segmented value={moneda} onChange={cambiarMoneda} options={[{ value: "ARS", label: "Pesos" }, { value: "USD", label: "Dólares" }]} />
                   ) : (
                     <div className="flex h-9 items-center text-[13px]">{moneda === "USD" ? "Dólares (USD)" : "Pesos"}</div>
@@ -284,7 +299,7 @@ export function OCEditor({ id }: { id: string }) {
                 </FormField>
               )}
               <FormField label="Circuito">
-                {editable && origen === "NUEVA" ? (
+                {cabecera && origen === "NUEVA" ? (
                   <Segmented value={String(circuito) as "1" | "2"} onChange={(v) => setCircuito(Number(v) as Circuito)} options={[{ value: "1", label: "AC1 · Fiscal" }, { value: "2", label: "AC2 · Interno" }]} />
                 ) : (
                   <div className="flex h-9 items-center"><CircuitoBadge circuito={circuito} /></div>
@@ -294,7 +309,7 @@ export function OCEditor({ id }: { id: string }) {
                 <FormField label="Acopio con el proveedor" error={editable && proveedorId && !acpsProveedor.length ? "El proveedor no tiene acopios vigentes con saldo." : undefined}>
                   <Select
                     aria-label="Acopio con el proveedor"
-                    disabled={!editable}
+                    disabled={!cabecera}
                     value={acpId}
                     onValueChange={setAcpId}
                     placeholder="Elegí el acopio…"
@@ -324,6 +339,8 @@ export function OCEditor({ id }: { id: string }) {
                 items={items}
                 onChange={setItems}
                 readOnly={!editable}
+                fijo={modificando ? (i) => (i.cantidadRecibida > 0 ? `Ya se recibieron ${formatNumber(i.cantidadRecibida, 3)}: no se puede quitar` : undefined) : undefined}
+                avisoLinea={modificando ? (i) => (i.cantidadRecibida > 0 && i.cantidad < i.cantidadRecibida ? { texto: `Ya se recibieron ${formatNumber(i.cantidadRecibida, 3)}: no se puede pedir menos`, tono: "danger" } : undefined) : undefined}
                 crearItem={(p) => ({ id: newId("ioc"), productoId: p.id, cantidad: p.unidadesPorPallet ?? 1, precio: p.costoUltimo, costoUSD: enUSD ? costoUSDInicial(p) : undefined, descuentoPct: 0, cantidadRecibida: 0 })}
                 depositoId={depositoId}
                 proveedorId={proveedorId || undefined}
@@ -475,7 +492,39 @@ export function OCEditor({ id }: { id: string }) {
                 </div>
               )}
               <div className="flex flex-col gap-2">
-                {editable && (
+                {modificando && (
+                  <>
+                    <p className="flex items-start gap-2 rounded-control bg-accent-soft p-2.5 text-[12px] text-ink">
+                      <Info className="mt-0.5 size-3.5 shrink-0" />
+                      {conRecibido
+                        ? "Podés cambiar cantidades, costos, agregar o quitar lo que falta recibir. Lo recibido no se quita; si corregís su costo, se ajusta la factura del proveedor."
+                        : "Podés cambiar cantidades, costos, artículos, proveedor y fechas. La orden sigue confirmada."}
+                    </p>
+                    <Button
+                      loading={guardandoCambios}
+                      disabled={!proveedorId || !items.length || guardandoCambios}
+                      onClick={async () => {
+                        setGuardandoCambios(true);
+                        const r = await medir("modificarOrdenCompra", ctx(), () => acciones.modificarOC(oc!.id, datos()));
+                        setGuardandoCambios(false);
+                        if (!r.ok) return toast.error(r.error);
+                        toast.success("Orden de compra modificada");
+                        setModificando(false);
+                      }}
+                    >
+                      <Save /> Guardar cambios
+                    </Button>
+                    <Button variant="ghost" onClick={() => setModificando(false)}>
+                      <RotateCcw /> Descartar cambios
+                    </Button>
+                  </>
+                )}
+                {modificable && (
+                  <Button variant="secondary" onClick={() => setModificando(true)}>
+                    <Pencil /> Modificar orden
+                  </Button>
+                )}
+                {editable && !modificando && (
                   <>
                     {puedeConfirmar && (
                       <Button onClick={guardarYConfirmar} loading={confirmando} disabled={!proveedorId || !items.length || confirmando}>
@@ -503,7 +552,7 @@ export function OCEditor({ id }: { id: string }) {
                     )}
                   </>
                 )}
-                {oc?.estado === "ENVIADA" && puedeConfirmar && (
+                {oc?.estado === "ENVIADA" && puedeConfirmar && !modificando && (
                   <>
                     <Button onClick={() => cambiar("CONFIRMADA", "Orden confirmada: la mercadería figura en tránsito")}>
                       <CheckCircle2 /> Confirmar
@@ -516,7 +565,7 @@ export function OCEditor({ id }: { id: string }) {
                     </Button>
                   </>
                 )}
-                {(oc?.estado === "CONFIRMADA" || oc?.estado === "RECIBIDA_PARCIAL") && (
+                {(oc?.estado === "CONFIRMADA" || oc?.estado === "RECIBIDA_PARCIAL") && !modificando && (
                   <>
                     {puedeRecibir && (
                       <Button onClick={() => setRecibir(true)}>
@@ -550,9 +599,9 @@ export function OCEditor({ id }: { id: string }) {
                     )}
                   </>
                 )}
-                {oc?.estado === "RECIBIDA" && (
+                {oc?.estado === "RECIBIDA" && !modificando && (
                   <p className="flex items-start gap-2 rounded-control bg-success-soft p-2.5 text-[12px] text-success">
-                    <Info className="mt-0.5 size-3.5 shrink-0" /> Orden recibida completa. Sólo lectura.
+                    <Info className="mt-0.5 size-3.5 shrink-0" /> Orden recibida completa.
                   </p>
                 )}
               </div>

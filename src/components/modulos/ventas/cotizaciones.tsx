@@ -4,7 +4,8 @@
  * - "Crear cotización" (cliente cargado) o "Crear cotización rápida" (solo nombre y teléfono).
  * - Mientras se arma: "Guardar borrador" o "Crear" (queda pendiente).
  * - En la fila: descargar PDF, ✓ aceptar (se convierte en venta en un paso), ✗ anular, ver.
- * - Aceptadas pasan a Notas de pedido / ficha del cliente; anuladas a Ventas anuladas.
+ * - Aceptadas quedan en la pestaña "Aceptadas" con su venta, factura, cobro y medios de pago (y
+ *   en Notas de pedido, filtro "Desde cotización"); anuladas van a Ventas anuladas.
  */
 import * as React from "react";
 import Link from "next/link";
@@ -18,7 +19,7 @@ import { precioLista } from "@/domain/precios";
 import { calcularTotales } from "@/domain/ventas";
 import { puede } from "@/domain/permisos";
 import { barrasPorTonelada, baseDesdeBarras, BARRAS_POR_TONELADA, diametroDe, esBarraDeHierro } from "@/domain/unidades";
-import { CONDICION_IVA_LABEL, nombreTipoCliente, opciones, opcionesTipoCliente } from "@/domain/estados";
+import { CONDICION_IVA_LABEL, FORMA_PAGO_LABEL, MEDIO_PAGO_LABEL, nombreTipoCliente, opciones, opcionesTipoCliente } from "@/domain/estados";
 import { PageHeader } from "@/components/shared/page-header";
 import { DataTable, type Column } from "@/components/shared/data-table";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -170,14 +171,44 @@ export function CotizacionesView() {
   const puede = usePuede("ventas.editar");
   const puedeAceptar = usePuede("ventas.confirmar");
   const [editar, setEditar] = React.useState<{ cot?: Cotizacion; plantilla?: Cotizacion; rapida?: boolean } | null>(params.get("nuevo") === "1" ? {} : null);
-  const [vista, setVista] = React.useState<"PENDIENTES" | "BORRADORES">("PENDIENTES");
+  const router = useRouter();
+  const [vista, setVista] = React.useState<"PENDIENTES" | "BORRADORES" | "ACEPTADAS">(params.get("vista") === "aceptadas" ? "ACEPTADAS" : "PENDIENTES");
   const [aceptar, setAceptar] = React.useState<Cotizacion | null>(null);
   const [anular, setAnular] = React.useState<Cotizacion | null>(null);
   const [ver, setVer] = React.useState<Cotizacion | null>(null);
   const visibles = db.cotizaciones.filter((c) => (veC2 || c.circuito !== 2) && (!sucursal || c.sucursalId === sucursal));
   const pendientes = visibles.filter((c) => c.estado === "PENDIENTE" || c.estado === "ENVIADA");
   const borradores = visibles.filter((c) => c.estado === "BORRADOR");
-  const filas = vista === "PENDIENTES" ? pendientes : borradores;
+  const aceptadas = visibles.filter((c) => c.estado === "ACEPTADA");
+  const filas = vista === "PENDIENTES" ? pendientes : vista === "BORRADORES" ? borradores : aceptadas;
+  /** Venta, facturas, cobro y medios de pago de una cotización aceptada. */
+  const cacheSeg = new Map<string, ReturnType<typeof calcularSeguimiento>>();
+  const seguimiento = (c: Cotizacion) => {
+    let s = cacheSeg.get(c.id);
+    if (!s) cacheSeg.set(c.id, (s = calcularSeguimiento(c)));
+    return s;
+  };
+  function calcularSeguimiento(c: Cotizacion) {
+    const np = c.notaPedidoId ? db.notasPedido.find((n) => n.id === c.notaPedidoId) : undefined;
+    const facturas = np ? db.comprobantes.filter((x) => np.comprobanteIds.includes(x.id) && x.tipo === "FACTURA" && x.estado !== "ANULADO") : [];
+    const facturado = facturas.reduce((a, f) => a + f.total, 0);
+    const saldo = facturas.reduce((a, f) => a + Math.max(0, f.saldoPendiente), 0);
+    const ids = new Set(facturas.map((f) => f.id));
+    const recibos = db.cobranzas.filter((r) => !r.anulado && r.imputaciones.some((i) => ids.has(i.comprobanteId)));
+    const medios = [...new Set(recibos.flatMap((r) => r.medios.map((m) => MEDIO_PAGO_LABEL[m.medio] ?? m.medio)))];
+    const cobro: { label: string; variant: "success" | "warning" | "danger" | "neutral" } = !np
+      ? { label: "Sin venta", variant: "neutral" }
+      : np.estado === "ANULADA"
+        ? { label: "Venta anulada", variant: "danger" }
+        : !facturas.length
+          ? { label: "Sin facturar", variant: "neutral" }
+          : saldo < 0.01
+            ? { label: "Cobrada", variant: "success" }
+            : saldo < facturado - 0.01
+              ? { label: "Cobro parcial", variant: "warning" }
+              : { label: "Sin cobrar", variant: "danger" };
+    return { np, facturas, saldo, recibos, medios, cobro };
+  }
   const icono = (titulo: string, onClick: () => void, el: React.ReactNode, clase?: string) => (
     <Tooltip content={titulo}>
       <Button size="icon-sm" variant="ghost" aria-label={titulo} className={clase} onClick={(e) => { e.stopPropagation(); onClick(); }}>{el}</Button>
@@ -240,6 +271,55 @@ export function CotizacionesView() {
       ),
     },
   ];
+  const columnasAceptadas: Column<Cotizacion>[] = [
+    columnas[0],
+    { key: "fa", header: "Aceptada", sortable: true, sortValue: (c) => c.fechaRespuesta ?? c.fecha, cell: (c) => <span className="whitespace-nowrap text-muted">{formatDate(c.fechaRespuesta ?? c.fecha)}</span> },
+    columnas[2],
+    {
+      key: "np",
+      header: "Venta",
+      cell: (c) => {
+        const { np } = seguimiento(c);
+        return np ? (
+          <span className="whitespace-nowrap">
+            <Link onClick={(e) => e.stopPropagation()} href={`/ventas/notas-pedido/${np.id}`} className="font-mono text-[12px] hover:underline">{np.numero}</Link>
+            <span className="block text-[11px] text-muted">{FORMA_PAGO_LABEL[np.formaPago]}</span>
+          </span>
+        ) : <span className="text-disabled">—</span>;
+      },
+    },
+    columnas[3],
+    { key: "tv", header: "Total venta", align: "right", sortable: true, sortValue: (c) => seguimiento(c).np?.total ?? c.total, cell: (c) => <span className="tnum">{formatMoney(seguimiento(c).np?.total ?? c.total, { decimals: false })}</span> },
+    { key: "fc", header: "Factura", cell: (c) => { const { facturas } = seguimiento(c); return facturas.length ? <span className="whitespace-nowrap font-mono text-[11px] text-muted">{facturas.map((f) => f.numero).join(", ")}</span> : <span className="text-disabled">—</span>; } },
+    { key: "sa", header: "Saldo", align: "right", sortable: true, sortValue: (c) => seguimiento(c).saldo, cell: (c) => { const { facturas, saldo } = seguimiento(c); return facturas.length ? <span className={cn("tnum", saldo > 0.01 && "text-danger")}>{formatMoney(saldo, { decimals: false })}</span> : <span className="text-disabled">—</span>; } },
+    { key: "co", header: "Cobro", sortable: true, sortValue: (c) => seguimiento(c).cobro.label, cell: (c) => { const { cobro } = seguimiento(c); return <Badge variant={cobro.variant} className="whitespace-nowrap">{cobro.label}</Badge>; } },
+    {
+      key: "me",
+      header: "Medios de pago",
+      cell: (c) => {
+        const { medios, recibos } = seguimiento(c);
+        return medios.length ? (
+          <span className="block min-w-[120px] text-[12px]">
+            {medios.join(", ")}
+            <span className="block font-mono text-[11px] text-muted">{recibos.map((r) => r.numero).join(", ")}</span>
+          </span>
+        ) : <span className="text-disabled">—</span>;
+      },
+    },
+    {
+      key: "acc",
+      header: "",
+      align: "right",
+      cell: (c) => (
+        <div className="flex items-center justify-end gap-0.5">
+          {icono("Descargar PDF", () => void descargarPdfCotizacion(c, db), <Download />)}
+          {icono("Ver cotización", () => setVer(c), <Eye />)}
+          {puede && icono("Duplicar: nueva cotización igual, a precios de hoy", () => setEditar({ plantilla: c }), <Copy />)}
+        </div>
+      ),
+    },
+  ];
+  const esAceptadas = vista === "ACEPTADAS";
   return (
     <>
       <PageHeader
@@ -255,13 +335,20 @@ export function CotizacionesView() {
       />
       <DataTable
         rows={filas}
-        columns={columnas}
+        key={vista}
+        columns={esAceptadas ? columnasAceptadas : columnas}
         getRowId={(c) => c.id}
-        onRowClick={(c) => setEditar({ cot: c })}
-        searchText={(c) => `${c.numero} ${nombreCotizacion(c, db)} ${c.prospectoTelefono ?? ""}`}
-        initialSort={{ key: "f", dir: "desc" }}
+        onRowClick={(c) => {
+          const np = esAceptadas ? seguimiento(c).np : undefined;
+          if (esAceptadas) return np ? router.push(`/ventas/notas-pedido/${np.id}`) : setVer(c);
+          setEditar({ cot: c });
+        }}
+        searchText={(c) => `${c.numero} ${nombreCotizacion(c, db)} ${c.prospectoTelefono ?? ""} ${esAceptadas ? `${seguimiento(c).np?.numero ?? ""} ${seguimiento(c).facturas.map((f) => f.numero).join(" ")}` : ""}`}
+        initialSort={esAceptadas ? { key: "fa", dir: "desc" } : { key: "f", dir: "desc" }}
         empty={
-          vista === "PENDIENTES" ? (
+          esAceptadas ? (
+            { icono: Check, titulo: "Todavía no hay cotizaciones aceptadas" }
+          ) : vista === "PENDIENTES" ? (
             <EmptyState icono={FileText} titulo="No hay cotizaciones pendientes" accion={puede ? <Button size="sm" onClick={() => setEditar({})}><Plus /> Crear cotización</Button> : undefined} />
           ) : (
             { icono: FileText, titulo: "No hay borradores" }
@@ -269,7 +356,8 @@ export function CotizacionesView() {
         }
         filters={
           <>
-            <Segmented value={vista} onChange={setVista} options={[{ value: "PENDIENTES", label: `Pendientes (${pendientes.length})` }, { value: "BORRADORES", label: `Borradores (${borradores.length})` }]} />
+            <Segmented value={vista} onChange={setVista} options={[{ value: "PENDIENTES", label: `Pendientes (${pendientes.length})` }, { value: "BORRADORES", label: `Borradores (${borradores.length})` }, { value: "ACEPTADAS", label: `Aceptadas (${aceptadas.length})` }]} />
+            {esAceptadas && <Link href="/ventas/notas-pedido?cotizacion=1" className="ml-1 self-center text-[12px] text-muted underline-offset-2 hover:underline">Ver en Notas de pedido</Link>}
             <Link href="/ventas/anuladas" className="ml-1 self-center text-[12px] text-muted underline-offset-2 hover:underline">Ver anuladas</Link>
           </>
         }

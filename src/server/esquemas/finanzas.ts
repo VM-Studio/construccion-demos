@@ -39,7 +39,7 @@ export const registrarPagoProveedor = z.tuple([pagoInput]);
 export const anularCobranza = z.tuple([id, texto]);
 export const anularPagoProveedor = z.tuple([id, texto]);
 export const cargarSaldoInicial = z.tuple([saldoInicialInput]);
-export const cambiarEstadoCheque = z.tuple([id, estadoCheque, ref.optional()]);
+export const cambiarEstadoCheque = z.tuple([id, estadoCheque, ref.optional(), fecha.optional()]);
 
 export const aplicarSaldoAFavor = z.tuple([id, lista(imputacion)]);
 export const guardarCaja = z.tuple([z.object({ nombre: texto, descripcion: texto.optional(), sucursalId: ref.optional(), activa: z.boolean(), moneda: moneda.optional() }), id.optional()]);
@@ -118,6 +118,17 @@ export const guardarVencimiento = z.tuple([
   }),
   id.optional(),
 ]);
-export const pagarVencimiento = z.tuple([id, z.object({ fecha, importe: monto, bancoId: ref.optional(), cajaId: ref.optional() })]);
+const tipoCambio = z.number().finite().positive().max(1e7);
+const pagoVencimiento = z.object({ fecha, importe: monto, bancoId: ref.optional(), cajaId: ref.optional(), moneda: moneda.optional(), importeME: monto.optional(), tipoCambio: tipoCambio.optional() });
+export const pagarVencimiento = z.tuple([id, pagoVencimiento]);
 export const anularPagoVencimiento = z.tuple([id]);
+
+// ── Lista de pagos y lista de cobros ──
+const destinoLista = z.object({ tipo: z.enum(["BANCO", "EFECTIVO"]), bancoId: ref.optional(), cajaId: ref.optional(), moneda: moneda.optional(), importeME: monto.optional(), tipoCambio: tipoCambio.optional() });
+export const pagarDesdeLista = z.tuple([
+  z.object({ fecha, destino: destinoLista, items: lista(z.object({ tipo: z.enum(["FACTURA_PROVEEDOR", "PROGRAMADO"]), id, importe: monto }), 300), referencia: texto.optional(), observaciones: texto.optional() }),
+]);
+export const cobrarDesdeLista = z.tuple([
+  z.object({ fecha, destino: destinoLista, items: lista(z.object({ tipo: z.enum(["COMPROBANTE", "CHEQUE"]), id, importe: monto, comision: monto.optional() }), 300), referencia: texto.optional(), observaciones: texto.optional() }),
+]);
 export const eliminarVencimiento = z.tuple([id, z.boolean().optional()]);

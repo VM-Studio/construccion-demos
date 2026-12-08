@@ -91,9 +91,9 @@ export function InicioView() {
       {finanzas && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <KpiChico icono={Landmark} label="Disponible (bancos, cajas y cheques)" valor={formatMoney(finanzas.disponible, { compact: true })} sub={`bancos ${formatMoney(finanzas.bancos, { compact: true })}`} href="/tesoreria/posicion" />
-          <KpiChico icono={CalendarClock} label="A cubrir en 7 días" valor={formatMoney(finanzas.aCubrir, { compact: true })} sub={`${finanzas.cantidad} vencimientos`} href="/tesoreria/vencimientos" alerta={finanzas.rojo.length > 0} />
+          <KpiChico icono={CalendarClock} label="A cubrir en 7 días" valor={formatMoney(finanzas.aCubrir, { compact: true })} sub={`${finanzas.cantidad} vencimientos`} href="/tesoreria/pagos" alerta={finanzas.rojo.length > 0} />
           <KpiChico icono={finanzas.rojo.length ? AlertTriangle : Landmark} label={finanzas.rojo.length ? "No alcanza esta semana en" : "Fondos para la semana"} valor={finanzas.rojo.length ? finanzas.rojo.join(", ") : "Alcanza"} href="/tesoreria/vencimientos" alerta={finanzas.rojo.length > 0} />
-          <KpiChico icono={DollarSign} label="Nos deben clientes" valor={formatMoney(finanzas.clientes, { compact: true })} href="/tesoreria/posicion" />
+          <KpiChico icono={DollarSign} label="Nos deben clientes" valor={formatMoney(finanzas.clientes, { compact: true })} href="/tesoreria/cobros" />
         </div>
       )}
 

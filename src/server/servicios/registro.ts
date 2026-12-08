@@ -255,6 +255,8 @@ export const REGISTRO: Registro = {
   pagarVencimiento: { modulo: "finanzas", permiso: "caja.operar", accionId: "pagarVencimiento", rutas: ["/tesoreria", "/caja", "/inicio"] },
   anularPagoVencimiento: { modulo: "finanzas", permiso: "caja.operar", accionId: "anularPagoVencimiento", rutas: ["/tesoreria", "/caja"] },
   eliminarVencimiento: { modulo: "finanzas", permiso: "caja.operar", accionId: "eliminarVencimiento", rutas: ["/tesoreria"] },
+  pagarDesdeLista: { modulo: "finanzas", permiso: ["ctacte.pagar", "caja.operar"], accionId: "pagarDesdeLista", rutas: ["/tesoreria", "/caja", "/inicio", ...R.finanzas] },
+  cobrarDesdeLista: { modulo: "finanzas", permiso: "ctacte.cobrar", accionId: "cobrarDesdeLista", rutas: ["/tesoreria", "/caja", "/inicio", ...R.finanzas] },
   // ── Configuración ──
   actualizarConfig: { modulo: "configuracion", permiso: "config.ver", rutas: R.config },
   actualizarEmpresa: { modulo: "configuracion", permiso: "config.ver", rutas: R.config },

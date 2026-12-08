@@ -26,6 +26,7 @@ import { movimientosMercaderia, resumenSucursal, stockSucursal } from "../src/do
 import { estadoPrestamo } from "../src/domain/prestamos";
 import { calendarioVencimientos, proyeccionBancos } from "../src/domain/vencimientos";
 import { movimientosDeFondos, posicionFinanciera } from "../src/domain/posicion";
+import { listaCobros, listaPagos } from "../src/domain/listas";
 
 const motor = crearMotorMemoria(crearSeed(new Date()));
 const s = () => motor;
@@ -617,7 +618,8 @@ console.log("\n15) Préstamos, calendario de vencimientos, posición financiera,
   const esperado = r2(saldo() - 20_000 - (cuota2.vencimiento <= dia(7) ? cuota2.importe : 0));
   check("La proyección de 7 días descuenta el alquiler", proy.saldoFinal === esperado, `${proy.saldoFinal} vs ${esperado}`);
   const antes = saldo(dia(3));
-  paso("Pagar el alquiler", m.pagarVencimiento(alq, { fecha: dia(2), importe: 20_000 }));
+  paso("Pagar el alquiler (hoy, adelantado)", m.pagarVencimiento(alq, { fecha: dia(0), importe: 20_000 }));
+  rechaza("No se marca pagado con fecha futura", m.pagarVencimiento(alq, { fecha: dia(2), importe: 20_000 }));
   check("Sale del banco y queda pagado", saldo(dia(3)) === r2(antes - 20_000) && m.db.vencimientos.find((v) => v.id === alq)?.estado === "PAGADO");
   rechaza("No se paga dos veces", m.pagarVencimiento(alq, { fecha: dia(2), importe: 20_000 }));
   rechaza("El movimiento del pago no se anula desde el banco", m.anularMovimientoBanco(m.db.vencimientos.find((v) => v.id === alq)!.movimientoBancoId!));
@@ -679,6 +681,119 @@ console.log("\n15) Préstamos, calendario de vencimientos, posición financiera,
   paso("Eliminarla", m.eliminarSucursal(suc2));
   check("Se van la sucursal, su depósito y su stock", !m.db.sucursales.some((s) => s.id === suc2) && !m.db.depositos.some((d) => d.id === dep2) && !m.db.stock.some((s) => s.depositoId === dep2));
   rechaza("Casa Central (con ventas) no se elimina", m.eliminarSucursal("suc_central"));
+  const res = verificarIntegridad(m.db);
+  check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
+}
+
+console.log("\n16) Lista de pagos y lista de cobros: marcar pagado / cobrado con banco o efectivo (pesos y dólares)");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const base = new Date();
+  const dia = (d: number) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + d, 12).toISOString();
+  const bco = paso("Banco Galicia", m.guardarBanco({ nombre: "Galicia lista", saldoInicial: 5_000_000, saldoInicialFecha: dia(-400), activo: true }));
+  const banco = () => m.db.bancos.find((b) => b.id === bco)!;
+  const saldo = () => saldoBanco(banco(), movimientosDeBanco(m.db, bco, dia(0)), dia(0));
+  const caja = m.db.cajas.find((c) => c.activa && c.moneda !== "USD")!.id;
+  const cajaUsd = m.db.cajas.find((c) => c.activa && c.moneda !== "ARS")!.id;
+  paso("Fondear la caja en dólares", m.registrarMovimientoCaja({ cajaId: cajaUsd, fecha: dia(-1), tipo: "INGRESO", moneda: "USD", importe: 5_000, tipoCambio: 1000, concepto: "Aporte" }));
+  const hoy = dia(0);
+
+  // ── Cobros ──
+  const lc = listaCobros(m.db, hoy);
+  const facts = lc.pendientes.filter((x) => x.tipo === "FACTURA" && x.importe > 1_000);
+  check("La lista de cobros trae facturas con saldo", facts.length >= 2);
+  const f1 = facts[0];
+  const cli = f1.clienteId;
+  const deudaAntes = saldoCliente(cli, m.db.comprobantes);
+  const s0 = saldo();
+  rechaza("No se cobra con fecha futura", m.cobrarDesdeLista({ fecha: dia(2), destino: { tipo: "BANCO", bancoId: bco }, items: [{ tipo: "COMPROBANTE", id: f1.refId, importe: f1.importe }] }));
+  rechaza("Ni más que el saldo", m.cobrarDesdeLista({ fecha: hoy, destino: { tipo: "BANCO", bancoId: bco }, items: [{ tipo: "COMPROBANTE", id: f1.refId, importe: f1.importe + 100 }] }));
+  const com = 150;
+  const r1 = paso("Cobrar la factura al banco con comisión", m.cobrarDesdeLista({ fecha: hoy, destino: { tipo: "BANCO", bancoId: bco }, items: [{ tipo: "COMPROBANTE", id: f1.refId, importe: f1.importe, comision: com }], referencia: "Transf 123" }));
+  const rc = m.db.cobranzas.find((x) => x.numero === r1.documentos[0])!;
+  check("Se crea un recibo imputado a la factura", !!rc && rc.imputaciones[0]?.comprobanteId === f1.refId && rc.total === f1.importe);
+  check("La factura queda cancelada completa", m.db.comprobantes.find((c) => c.id === f1.refId)!.saldoPendiente < 0.01);
+  check("Al banco entra lo cobrado menos la comisión", r2(saldo() - s0) === r2(f1.importe - com), `${r2(saldo() - s0)}`);
+  check("La cuenta corriente del cliente baja lo cobrado", r2(deudaAntes - saldoCliente(cli, m.db.comprobantes)) === f1.importe);
+  check("Pasa a «Cobrados» con su banco y la comisión", listaCobros(m.db, hoy).cobrados.some((x) => x.refId === rc.id && x.destinos.some((d) => d.bancoId === bco) && x.destinos.some((d) => d.cuenta.startsWith("Comisión"))));
+  check("Y sale de pendientes", !listaCobros(m.db, hoy).pendientes.some((x) => x.refId === f1.refId));
+  check("Movimientos de fondos lo muestra en el banco", movimientosDeFondos(m.db, hoy).some((x) => x.cuenta === bco && x.signo === 1 && x.importe === r2(f1.importe - com)));
+
+  // Efectivo en dólares: lo que sobra queda a favor del cliente.
+  const f2 = facts.find((x) => x.refId !== f1.refId)!;
+  const usdAntes = saldoCaja(cajaUsd, "USD", m.db.movimientosCaja);
+  const usd = Math.ceil(f2.importe / 1000) + 1;
+  const r2c = paso("Cobrar otra en dólares (sobra)", m.cobrarDesdeLista({ fecha: hoy, destino: { tipo: "EFECTIVO", cajaId: cajaUsd, moneda: "USD", importeME: usd, tipoCambio: 1000 }, items: [{ tipo: "COMPROBANTE", id: f2.refId, importe: f2.importe }] }));
+  check("Entran los dólares a la caja", r2(saldoCaja(cajaUsd, "USD", m.db.movimientosCaja) - usdAntes) === usd);
+  check("La factura se cancela y el sobrante queda a favor", m.db.comprobantes.find((c) => c.id === f2.refId)!.saldoPendiente < 0.01 && (m.db.cobranzas.find((x) => x.numero === r2c.documentos[0])!.saldoAFavor ?? 0) > 0);
+  rechaza("Dólares de dos clientes distintos en una sola vez", (() => {
+    const otros = listaCobros(m.db, hoy).pendientes.filter((x) => x.tipo === "FACTURA");
+    const a = otros[0];
+    const b = otros.find((x) => x.clienteId !== a.clienteId)!;
+    return m.cobrarDesdeLista({ fecha: hoy, destino: { tipo: "EFECTIVO", cajaId: cajaUsd, moneda: "USD", importeME: 10, tipoCambio: 1000 }, items: [{ tipo: "COMPROBANTE", id: a.refId, importe: a.importe }, { tipo: "COMPROBANTE", id: b.refId, importe: b.importe }] });
+  })());
+
+  // Deshacer: anular el recibo devuelve todo.
+  paso("Deshacer el cobro con comisión (anular el recibo)", m.anularCobranza(rc.id, "Marcado por error"));
+  check("La factura vuelve a pendiente y el banco a como estaba", m.db.comprobantes.find((c) => c.id === f1.refId)!.saldoPendiente === f1.importe && saldo() === s0);
+
+  // Cheque en cartera → depositar desde la lista.
+  const rcCh = paso("Recibo con cheque", m.registrarCobranza({ clienteId: cli, circuito: 1, fecha: dia(-2), medios: [{ medio: "CHEQUE", importe: 70_000, banco: "Macro", numeroCheque: "777", fechaCobro: dia(-1) }], imputaciones: [] }));
+  const ch = m.db.cheques.find((c) => c.cobranzaId === rcCh.cobranzaId)!;
+  check("El cheque figura para depositar", listaCobros(m.db, hoy).pendientes.some((x) => x.refId === ch.id && x.tipo === "CHEQUE"));
+  rechaza("Un cheque no se cobra en efectivo desde la lista", m.cobrarDesdeLista({ fecha: hoy, destino: { tipo: "EFECTIVO", cajaId: caja, moneda: "ARS" }, items: [{ tipo: "CHEQUE", id: ch.id, importe: 70_000 }] }));
+  const s1 = saldo();
+  paso("Depositarlo en el banco", m.cobrarDesdeLista({ fecha: hoy, destino: { tipo: "BANCO", bancoId: bco }, items: [{ tipo: "CHEQUE", id: ch.id, importe: 70_000 }] }));
+  check("Entra al banco y queda depositado", r2(saldo() - s1) === 70_000 && m.db.cheques.find((c) => c.id === ch.id)!.estado === "DEPOSITADO");
+  check("Figura en «Cobrados» como depósito", listaCobros(m.db, hoy).cobrados.some((x) => x.tipo === "DEPOSITO_CHEQUE" && x.refId === ch.id));
+  paso("Deshacer el depósito", m.cambiarEstadoCheque(ch.id, "EN_CARTERA"));
+  check("Vuelve a la cartera y sale del banco", saldo() === s1 && m.db.cheques.find((c) => c.id === ch.id)!.estado === "EN_CARTERA");
+
+  // ── Pagos ──
+  const lp = listaPagos(m.db, hoy);
+  const fp = lp.pendientes.filter((x) => x.tipo === "FACTURA_PROVEEDOR" && x.importe > 1_000);
+  check("La lista de pagos trae facturas de proveedores", fp.length >= 1);
+  const venc = paso("Pago programado: alquiler", m.guardarVencimiento({ fecha: dia(3), concepto: "Alquiler galpón", categoria: "Alquiler", importe: 200_000, medio: "BANCO", bancoId: bco }));
+  const vId = Array.isArray(venc) ? venc[0] : (venc as unknown as string);
+  const vPend = listaPagos(m.db, hoy).pendientes.find((x) => x.tipo === "PROGRAMADO" && x.concepto === "Alquiler galpón")!;
+  check("El pago programado está en la lista con su banco", !!vPend && vPend.bancoId === bco);
+  const p1 = fp[0];
+  const deudaProv = m.db.comprobantes.find((c) => c.id === p1.refId)!.saldoPendiente;
+  const s2 = saldo();
+  const parcial = r2(Math.min(p1.importe, 1_000));
+  const rp = paso("Pagar parte de una factura y el alquiler desde el banco", m.pagarDesdeLista({ fecha: hoy, destino: { tipo: "BANCO", bancoId: bco }, items: [{ tipo: "FACTURA_PROVEEDOR", id: p1.refId, importe: parcial }, { tipo: "PROGRAMADO", id: vPend.refId, importe: 200_000 }] }));
+  check("Sale del banco la suma de los dos", r2(s2 - saldo()) === r2(parcial + 200_000), `${r2(s2 - saldo())}`);
+  check("La factura baja el saldo pagado (queda el resto pendiente)", r2(deudaProv - m.db.comprobantes.find((c) => c.id === p1.refId)!.saldoPendiente) === parcial);
+  check("Se crea la orden de pago", m.db.pagosProveedores.some((o) => o.numero === rp.documentos[0] && o.imputaciones[0]?.comprobanteId === p1.refId));
+  check("El alquiler queda pagado", m.db.vencimientos.find((v) => v.id === vPend.refId)!.estado === "PAGADO");
+  void vId;
+  rechaza("No se paga dos veces el mismo vencimiento", m.pagarDesdeLista({ fecha: hoy, destino: { tipo: "BANCO", bancoId: bco }, items: [{ tipo: "PROGRAMADO", id: vPend.refId, importe: 200_000 }] }));
+  rechaza("En efectivo no se paga más de lo que hay en la caja", m.pagarDesdeLista({ fecha: hoy, destino: { tipo: "EFECTIVO", cajaId: caja, moneda: "ARS" }, items: [{ tipo: "FACTURA_PROVEEDOR", id: p1.refId, importe: r2(saldoCaja(caja, "ARS", m.db.movimientosCaja) + 1) }] }));
+  // Pagar en dólares el resto de una factura.
+  const resto = m.db.comprobantes.find((c) => c.id === p1.refId)!.saldoPendiente;
+  const dolares = Math.min(1_000, Math.floor(resto / 1000));
+  if (dolares >= 1 && dolares <= 5000) {
+    const usdA = saldoCaja(cajaUsd, "USD", m.db.movimientosCaja);
+    paso("Pagar en dólares", m.pagarDesdeLista({ fecha: hoy, destino: { tipo: "EFECTIVO", cajaId: cajaUsd, moneda: "USD", importeME: dolares, tipoCambio: 1000 }, items: [{ tipo: "FACTURA_PROVEEDOR", id: p1.refId, importe: resto }] }));
+    check("Salen los dólares y baja la deuda en pesos", r2(usdA - saldoCaja(cajaUsd, "USD", m.db.movimientosCaja)) === dolares && r2(resto - m.db.comprobantes.find((c) => c.id === p1.refId)!.saldoPendiente) === dolares * 1000);
+  }
+  rechaza("Dólares de más que la deuda no", m.pagarDesdeLista({ fecha: hoy, destino: { tipo: "EFECTIVO", cajaId: cajaUsd, moneda: "USD", importeME: 4_999, tipoCambio: 100_000 }, items: [{ tipo: "FACTURA_PROVEEDOR", id: fp[fp.length - 1].refId, importe: fp[fp.length - 1].importe }] }));
+  // Redondeo de dólares: US$ 95,65 a 1.045,5 = $ 100.002,08 para una deuda de $ 100.000 → se cancela exacto.
+  const provId = m.db.proveedores[0].id;
+  const siP = paso("Deuda de $ 100.000 con un proveedor", m.cargarSaldoInicial({ tipo: "proveedor", entidadId: provId, importe: 100_000, fecha: dia(-5), circuito: 1 }));
+  paso("Pagarla con US$ 95,65 a 1.045,5", m.pagarDesdeLista({ fecha: hoy, destino: { tipo: "EFECTIVO", cajaId: cajaUsd, moneda: "USD", importeME: 95.65, tipoCambio: 1045.5 }, items: [{ tipo: "FACTURA_PROVEEDOR", id: siP.comprobanteId, importe: 100_000 }] }));
+  check("Queda cancelada exacta (sin pesos de más ni de menos)", m.db.comprobantes.find((c) => c.id === siP.comprobanteId)!.saldoPendiente === 0);
+  const cliId = m.db.clientes.find((c) => c.activo)!.id;
+  const siC = paso("Deuda de $ 100.000 de un cliente", m.cargarSaldoInicial({ tipo: "cliente", entidadId: cliId, importe: 100_000, fecha: dia(-5), circuito: 1 }));
+  const rcU = paso("Cobrarla con US$ 95,65 a 1.045,5", m.cobrarDesdeLista({ fecha: hoy, destino: { tipo: "EFECTIVO", cajaId: cajaUsd, moneda: "USD", importeME: 95.65, tipoCambio: 1045.5 }, items: [{ tipo: "COMPROBANTE", id: siC.comprobanteId, importe: 100_000 }] }));
+  check("Cancelada exacta y sin saldo a favor de centavos", m.db.comprobantes.find((c) => c.id === siC.comprobanteId)!.saldoPendiente === 0 && !m.db.cobranzas.find((x) => x.numero === rcU.documentos[0])!.saldoAFavor);
+  const op = m.db.pagosProveedores.find((o) => o.numero === rp.documentos[0])!;
+  check("«Pagados» muestra la OP y el alquiler", listaPagos(m.db, hoy).pagados.some((x) => x.refId === op.id) && listaPagos(m.db, hoy).pagados.some((x) => x.refId === vPend.refId));
+  const s3 = saldo();
+  paso("Deshacer la OP", m.anularPagoProveedor(op.id, "Error"));
+  paso("Deshacer el alquiler", m.anularPagoVencimiento(vPend.refId));
+  check("El banco recupera los dos pagos", r2(saldo() - s3) === r2(parcial + 200_000));
   const res = verificarIntegridad(m.db);
   check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
 }

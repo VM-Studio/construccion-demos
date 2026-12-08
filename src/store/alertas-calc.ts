@@ -75,7 +75,7 @@ export const calcularAlertas = memo((db: EstadoInicial, sucursalId: string | nul
     if (rojo.length) out.push({ id: "bancos-sin-fondos", titulo: "No alcanza la plata en el banco esta semana", detalle: rojo.map((p) => `${p.banco.nombre} (desde el ${p.primerDiaEnRojo!.slice(8, 10)}/${p.primerDiaEnRojo!.slice(5, 7)})`).join(", "), cantidad: rojo.length, href: "/tesoreria/vencimientos", severidad: "alta", icono: Landmark });
     const cal = calendarioVencimientos(datos, ahora.toISOString(), { facturasProveedor: false });
     const atrasados = cal.filter((i) => i.tipo === "PROGRAMADO" && i.estado === "VENCIDO").length;
-    if (atrasados) out.push({ id: "vencimientos-atrasados", titulo: "Pagos programados vencidos sin marcar", detalle: "Pagalos o corregí la fecha en el calendario de vencimientos", cantidad: atrasados, href: "/tesoreria/vencimientos?vista=lista", severidad: "alta", icono: CalendarClock });
+    if (atrasados) out.push({ id: "vencimientos-atrasados", titulo: "Pagos programados vencidos sin marcar", detalle: "Marcalos pagados en la lista de pagos o corregí la fecha en el calendario", cantidad: atrasados, href: "/tesoreria/pagos", severidad: "alta", icono: CalendarClock });
     const hoyStr = dia(hoy);
     const deHoy = cal.filter((i) => i.estado === "PENDIENTE" && dia(parseISO(i.fecha)) === hoyStr).length;
     if (deHoy) out.push({ id: "vencimientos-hoy", titulo: "Vencimientos de hoy", detalle: "Cheques, cuotas y pagos programados que se debitan hoy", cantidad: deHoy, href: "/tesoreria/vencimientos", severidad: "media", icono: CalendarClock });

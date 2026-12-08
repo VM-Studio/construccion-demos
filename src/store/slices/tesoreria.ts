@@ -49,9 +49,52 @@ export interface VencimientoInput {
 
 export interface PagoVencimientoInput {
   fecha: string;
+  /** En pesos. Con dólares: se calcula con los dólares y el tipo de cambio. */
   importe: number;
   bancoId?: string;
+  /** Con caja: sale en efectivo de esa caja (aunque se haya programado por banco). */
   cajaId?: string;
+  moneda?: "ARS" | "USD";
+  importeME?: number;
+  tipoCambio?: number;
+}
+
+/**
+ * Marca pagado un vencimiento programado: sale del banco (egreso) o de la caja (efectivo en pesos o
+ * dólares). El movimiento queda unido al vencimiento: anular el pago lo deshace.
+ */
+export function pagarVencimientoTx(tx: Tx, id: string, data: PagoVencimientoInput) {
+  const v = tx.must("vencimientos", id);
+  if (v.estado !== "PENDIENTE") throw new ErrorNegocio(v.estado === "PAGADO" ? `${v.concepto} ya está pagado.` : `${v.concepto} está anulado.`);
+  const usd = data.moneda === "USD";
+  if (usd && !data.cajaId) throw new ErrorNegocio("Los dólares salen de una caja: elegí la caja.");
+  if (usd && !(data.importeME && data.importeME > 0)) throw new ErrorNegocio("Cargá cuántos dólares se pagaron.");
+  if (usd && !(data.tipoCambio && data.tipoCambio > 0)) throw new ErrorNegocio("Cargá el tipo de cambio del día.");
+  const importe = usd ? r2(data.importeME! * data.tipoCambio!) : r2(data.importe);
+  if (!(importe > 0)) throw new ErrorNegocio("Ingresá el importe pagado.");
+  if (data.fecha.slice(0, 10) > tx.ahora.slice(0, 10)) throw new ErrorNegocio("La fecha de pago no puede ser futura.");
+  const concepto = `${v.concepto}${v.numeroCheque ? ` · Ch. ${v.numeroCheque}` : ""}`;
+  let movimientoBancoId: string | undefined;
+  let movimientoCajaId: string | undefined;
+  const efectivo = !!data.cajaId || (v.medio === "EFECTIVO" && !data.bancoId);
+  if (efectivo) {
+    if (!data.cajaId) throw new ErrorNegocio("Elegí de qué caja sale el efectivo.");
+    const c = tx.must("cajas", data.cajaId);
+    const moneda = usd ? "USD" : "ARS";
+    if (!c.activa) throw new ErrorNegocio(`La caja ${c.nombre} está desactivada.`);
+    if (!aceptaMoneda(c, moneda)) throw new ErrorNegocio(`${c.nombre} es una caja en ${c.moneda === "USD" ? "dólares" : "pesos"}.`);
+    const sale = usd ? r2(data.importeME!) : importe;
+    if (sale > saldoCaja(c.id, moneda, tx.get("movimientosCaja")) + 0.009) throw new ErrorNegocio(`No hay ${usd ? "dólares" : "pesos"} suficientes en ${c.nombre}.`);
+    movimientoCajaId = newId("mcj");
+    tx.insert("movimientosCaja", { id: movimientoCajaId, cajaId: c.id, fecha: data.fecha, tipo: "EGRESO", signo: -1, moneda, importe: sale, ...(usd ? { tipoCambio: data.tipoCambio } : {}), concepto, categoria: v.categoria, referenciaTipo: "VENCIMIENTO", referenciaId: v.id, usuarioId: tx.usuarioId, ...tx.meta() });
+  } else {
+    const b = banco(tx, data.bancoId ?? v.bancoId);
+    const mov: MovimientoBanco = { id: newId("mbc"), bancoId: b.id, razonSocialId: v.razonSocialId, fecha: data.fecha, tipo: "EGRESO", signo: -1, importe, concepto, categoria: v.categoria, referenciaTipo: "VENCIMIENTO", referenciaId: v.id, usuarioId: tx.usuarioId, ...tx.meta() };
+    tx.insert("movimientosBanco", mov);
+    movimientoBancoId = mov.id;
+  }
+  tx.patch("vencimientos", id, { estado: "PAGADO", pagadoEn: data.fecha, importePagado: importe, movimientoBancoId, movimientoCajaId, bancoId: movimientoBancoId ? (data.bancoId ?? v.bancoId) : v.bancoId, cajaId: movimientoCajaId ? data.cajaId : v.cajaId });
+  tx.auditar("Pagó vencimiento", "Vencimiento", id, `${v.concepto} · ${formatMoney(importe)}${usd ? ` (US$ ${data.importeME})` : ""}`);
 }
 
 const banco = (tx: Tx, id?: string) => {
@@ -222,29 +265,7 @@ export function crearSliceTesoreria(set: SetFn, get: GetFn) {
     pagarVencimiento: (id: string, data: PagoVencimientoInput) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "caja.operar");
-        const v = tx.must("vencimientos", id);
-        if (v.estado !== "PENDIENTE") throw new ErrorNegocio(v.estado === "PAGADO" ? "Ya está pagado." : "Está anulado.");
-        const importe = r2(data.importe);
-        if (!(importe > 0)) throw new ErrorNegocio("Ingresá el importe pagado.");
-        const concepto = `${v.concepto}${v.numeroCheque ? ` · Ch. ${v.numeroCheque}` : ""}`;
-        let movimientoBancoId: string | undefined;
-        let movimientoCajaId: string | undefined;
-        if (v.medio === "EFECTIVO") {
-          if (!data.cajaId) throw new ErrorNegocio("Elegí de qué caja sale el efectivo.");
-          const c = tx.must("cajas", data.cajaId);
-          if (!c.activa) throw new ErrorNegocio(`La caja ${c.nombre} está desactivada.`);
-          if (!aceptaMoneda(c, "ARS")) throw new ErrorNegocio(`${c.nombre} es una caja en dólares.`);
-          if (importe > saldoCaja(c.id, "ARS", tx.get("movimientosCaja")) + 0.009) throw new ErrorNegocio(`No hay pesos suficientes en ${c.nombre}.`);
-          movimientoCajaId = newId("mcj");
-          tx.insert("movimientosCaja", { id: movimientoCajaId, cajaId: c.id, fecha: data.fecha, tipo: "EGRESO", signo: -1, moneda: "ARS", importe, concepto, categoria: v.categoria, referenciaTipo: "VENCIMIENTO", referenciaId: v.id, usuarioId: tx.usuarioId, ...tx.meta() });
-        } else {
-          const b = banco(tx, data.bancoId ?? v.bancoId);
-          const mov: MovimientoBanco = { id: newId("mbc"), bancoId: b.id, razonSocialId: v.razonSocialId, fecha: data.fecha, tipo: "EGRESO", signo: -1, importe, concepto, categoria: v.categoria, referenciaTipo: "VENCIMIENTO", referenciaId: v.id, usuarioId: tx.usuarioId, ...tx.meta() };
-          tx.insert("movimientosBanco", mov);
-          movimientoBancoId = mov.id;
-        }
-        tx.patch("vencimientos", id, { estado: "PAGADO", pagadoEn: data.fecha, importePagado: importe, movimientoBancoId, movimientoCajaId, bancoId: movimientoBancoId ? (data.bancoId ?? v.bancoId) : v.bancoId, cajaId: movimientoCajaId ? data.cajaId : v.cajaId });
-        tx.auditar("Pagó vencimiento", "Vencimiento", id, `${v.concepto} · ${formatMoney(importe)}`);
+        pagarVencimientoTx(tx, id, data);
       }),
 
     /** Vuelve a pendiente un vencimiento pagado (anula el movimiento de banco o de caja). */

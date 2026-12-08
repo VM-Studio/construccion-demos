@@ -117,6 +117,62 @@ export function registrarCobro(tx: Tx, data: CobranzaInput): Cobranza {
 }
 
 /**
+ * Registra una orden de pago (OP1/OP2): imputa a facturas de compra, saca el efectivo de la caja,
+ * entrega los cheques de terceros y, con banco elegido, sale del banco.
+ */
+export function registrarOrdenPago(tx: Tx, data: PagoInput): PagoProveedor {
+// Cheques propios: alcanza con la referencia (banco / número).
+const razonSocialId = validarRazonSocial(tx, data.razonSocialId);
+const medios = mediosMultiempresa(tx, normalizarMedios(data.medios, false), razonSocialId);
+const total = r2(medios.reduce((a, m) => a + m.importe, 0));
+const imputaciones = data.imputaciones.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
+const imputado = r2(imputaciones.reduce((a, i) => a + i.importe, 0));
+if (Math.abs(imputado - total) > 0.01) throw new ErrorNegocio("En órdenes de pago lo imputado debe ser igual al total pagado.");
+const prov = tx.must("proveedores", data.proveedorId);
+const op: PagoProveedor = {
+  id: newId("op"),
+  numero: tx.numero("OP", data.circuito, "0001"),
+  circuito: data.circuito,
+  proveedorId: prov.id,
+  ...(razonSocialId ? { razonSocialId } : {}),
+  fecha: data.fecha,
+  medios,
+  imputaciones,
+  total,
+  usuarioId: tx.usuarioId,
+  observaciones: data.observaciones,
+  ...tx.meta(),
+};
+for (const m of medios)
+  if (m.chequeId) {
+    const ch = tx.must("cheques", m.chequeId);
+    if (ch.estado !== "EN_CARTERA") throw new ErrorNegocio(`El cheque ${ch.numero} ya no está en cartera.`);
+    tx.patch("cheques", ch.id, { estado: "ENTREGADO", proveedorId: prov.id, pagoProveedorId: op.id });
+  }
+for (const m of op.medios) {
+  if (m.medio !== "EFECTIVO") continue;
+  const moneda: Moneda = m.moneda === "USD" ? "USD" : "ARS";
+  const caja = m.cajaId ? tx.find("cajas", m.cajaId) : cajaPorDefecto(tx.get("cajas"), undefined, moneda);
+  if (caja) m.cajaId = caja.id;
+  const imp = moneda === "USD" ? (m.importeME ?? 0) : m.importe;
+  if (caja && imp > saldoCaja(caja.id, moneda, tx.get("movimientosCaja")) + 0.009) throw new ErrorNegocio(`No hay efectivo suficiente en ${caja.nombre} para este pago.`);
+  movimientoCajaDeMedio(tx, m, { signo: -1, fecha: data.fecha, concepto: `Pago ${op.numero} · ${prov.razonSocial}`, referenciaTipo: "ORDEN_PAGO", referenciaId: op.id });
+}
+tx.insert("pagosProveedores", op);
+for (const i of imputaciones) {
+  const c = tx.must("comprobantes", i.comprobanteId);
+  if (c.proveedorId !== prov.id) throw new ErrorNegocio("Hay comprobantes de otro proveedor en la imputación.");
+  aplicarAComprobante(tx, i.comprobanteId, i.importe);
+  if (c.acopioProveedorId) {
+    const acp = tx.must("acopiosProveedor", c.acopioProveedorId);
+    if (!acp.ordenPagoIds.includes(op.id)) tx.patch("acopiosProveedor", acp.id, { ordenPagoIds: [...acp.ordenPagoIds, op.id] });
+  }
+}
+tx.auditar("Registró orden de pago", "PagoProveedor", op.id, `${op.numero} · ${prov.razonSocial} · ${formatMoney(total)}`);
+return op;
+}
+
+/**
  * Anula un recibo: las facturas imputadas vuelven a tener saldo, el saldo a favor que generó se
  * anula (también lo que se había aplicado de él), sus cheques salen de cartera y el efectivo sale
  * de la caja chica. El recibo queda visible como anulado.
@@ -210,6 +266,67 @@ export function saldoAFavorLibre(tx: Tx, clienteId: string): number {
   return r2(-tx.get("comprobantes").filter((c) => c.clienteId === clienteId && c.estado !== "ANULADO" && (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009).reduce((a, c) => a + c.saldoPendiente, 0));
 }
 
+/**
+ * Cambia el estado de un cheque de terceros. Depositado en un banco propio: entra a ese banco el día
+ * indicado (o el día de cobro); rechazado: nota de débito al cliente; vuelve a cartera: se deshace.
+ */
+export function cambiarEstadoChequeTx(tx: Tx, id: string, estado: EstadoCheque, bancoId?: string, fecha?: string) {
+  const ch = tx.must("cheques", id);
+  if (ch.estado === "ENTREGADO") throw new ErrorNegocio("El cheque ya fue entregado a un proveedor.");
+  if (ch.estado === estado && estado !== "DEPOSITADO") throw new ErrorNegocio("El cheque ya está en ese estado.");
+  const rcCheque = tx.find("cobranzas", ch.cobranzaId);
+  let notaDebitoId = ch.notaDebitoId;
+  let fechaRechazo = ch.fechaRechazo;
+  // Sale de rechazado: la nota de débito se anula si todavía no se cobró nada de ella.
+  if (ch.estado === "RECHAZADO" && estado !== "RECHAZADO" && notaDebitoId) {
+    const nd = tx.find("comprobantes", notaDebitoId);
+    if (nd && nd.estado !== "ANULADO") {
+      if (nd.saldoPendiente < nd.total - 0.009) throw new ErrorNegocio(`La nota de débito ${nd.numero} del rechazo ya se cobró en parte: no se puede cambiar el estado.`);
+      tx.patch("comprobantes", nd.id, { estado: "ANULADO", saldoPendiente: 0, motivoAnulacion: "El cheque dejó de estar rechazado" });
+    }
+    notaDebitoId = undefined;
+    fechaRechazo = undefined;
+  }
+  // Rechazado: la deuda vuelve a la cuenta del cliente con una nota de débito por el importe del cheque.
+  if (estado === "RECHAZADO" && ch.estado !== "RECHAZADO") {
+    const cli = tx.must("clientes", ch.clienteId);
+    const circuito = rcCheque?.circuito ?? 2;
+    const sucursalId = rcCheque?.sucursalId ?? cli.sucursalPreferidaId;
+    const nd: Comprobante = {
+      id: newId("cmp"),
+      tipo: "NOTA_DEBITO",
+      circuito,
+      numero: tx.numero("ND", circuito, sucursalId ? puntoVentaDe(tx, sucursalId) : "0001"),
+      clienteId: cli.id,
+      razonSocialId: rcCheque?.razonSocialId,
+      sucursalId,
+      fecha: tx.ahora,
+      vencimiento: tx.ahora,
+      subtotal: r2(ch.importe),
+      iva: 0,
+      total: r2(ch.importe),
+      saldoPendiente: r2(ch.importe),
+      estado: "PENDIENTE",
+      observaciones: `Cheque rechazado ${ch.tipo === "ECHEQ" ? "eCheq " : ""}${ch.banco} Nº ${ch.numero}${rcCheque ? ` (recibo ${rcCheque.numero})` : ""}`,
+      ...tx.meta(),
+    };
+    tx.insert("comprobantes", nd);
+    notaDebitoId = nd.id;
+    fechaRechazo = tx.ahora;
+  }
+  tx.patch("cheques", id, { estado, notaDebitoId, fechaRechazo });
+  // El depósito anterior (si lo había) deja de contar.
+  for (const m of tx.get("movimientosBanco")) if (m.referenciaTipo === "CHEQUE" && m.referenciaId === id && !m.anulado) tx.patch("movimientosBanco", m.id, { anulado: true, motivoAnulacion: `Cheque ${estado === "RECHAZADO" ? "rechazado" : "cambiado de estado"}` });
+  if (estado === "DEPOSITADO" && bancoId) {
+    // Se acredita el día del depósito, o el día de cobro si el cheque es diferido.
+    if (fecha && fecha.slice(0, 10) > tx.ahora.slice(0, 10)) throw new ErrorNegocio("La fecha del depósito no puede ser futura.");
+    const b = tx.must("bancos", bancoId);
+    if (!b.activo) throw new ErrorNegocio(`${b.nombre} está dado de baja.`);
+    tx.insert("movimientosBanco", { id: newId("mbc"), bancoId: b.id, razonSocialId: rcCheque?.razonSocialId, fecha: ch.fechaCobro > (fecha ?? tx.ahora) ? ch.fechaCobro : (fecha ?? tx.ahora), tipo: "DEPOSITO", signo: 1, importe: r2(ch.importe), concepto: `Depósito ${ch.tipo === "ECHEQ" ? "eCheq" : "cheque"} ${ch.banco} Nº ${ch.numero}`, referenciaTipo: "CHEQUE", referenciaId: ch.id, usuarioId: tx.usuarioId, ...tx.meta() });
+  }
+  tx.auditar("Cambió estado de cheque", "Cheque", id, `${ch.banco} Nº ${ch.numero} → ${estado}${bancoId ? ` · ${tx.find("bancos", bancoId)?.nombre ?? ""}` : ""}`);
+}
+
 export interface MovimientoCajaInput {
   cajaId: string;
   fecha: string;
@@ -279,54 +396,7 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
     registrarPagoProveedor: (data: PagoInput) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "ctacte.pagar");
-        // Cheques propios: alcanza con la referencia (banco / número).
-        const razonSocialId = validarRazonSocial(tx, data.razonSocialId);
-        const medios = mediosMultiempresa(tx, normalizarMedios(data.medios, false), razonSocialId);
-        const total = r2(medios.reduce((a, m) => a + m.importe, 0));
-        const imputaciones = data.imputaciones.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
-        const imputado = r2(imputaciones.reduce((a, i) => a + i.importe, 0));
-        if (Math.abs(imputado - total) > 0.01) throw new ErrorNegocio("En órdenes de pago lo imputado debe ser igual al total pagado.");
-        const prov = tx.must("proveedores", data.proveedorId);
-        const op: PagoProveedor = {
-          id: newId("op"),
-          numero: tx.numero("OP", data.circuito, "0001"),
-          circuito: data.circuito,
-          proveedorId: prov.id,
-          ...(razonSocialId ? { razonSocialId } : {}),
-          fecha: data.fecha,
-          medios,
-          imputaciones,
-          total,
-          usuarioId: tx.usuarioId,
-          observaciones: data.observaciones,
-          ...tx.meta(),
-        };
-        for (const m of medios)
-          if (m.chequeId) {
-            const ch = tx.must("cheques", m.chequeId);
-            if (ch.estado !== "EN_CARTERA") throw new ErrorNegocio(`El cheque ${ch.numero} ya no está en cartera.`);
-            tx.patch("cheques", ch.id, { estado: "ENTREGADO", proveedorId: prov.id, pagoProveedorId: op.id });
-          }
-        for (const m of op.medios) {
-          if (m.medio !== "EFECTIVO") continue;
-          const moneda: Moneda = m.moneda === "USD" ? "USD" : "ARS";
-          const caja = m.cajaId ? tx.find("cajas", m.cajaId) : cajaPorDefecto(tx.get("cajas"), undefined, moneda);
-          if (caja) m.cajaId = caja.id;
-          const imp = moneda === "USD" ? (m.importeME ?? 0) : m.importe;
-          if (caja && imp > saldoCaja(caja.id, moneda, tx.get("movimientosCaja")) + 0.009) throw new ErrorNegocio(`No hay efectivo suficiente en ${caja.nombre} para este pago.`);
-          movimientoCajaDeMedio(tx, m, { signo: -1, fecha: data.fecha, concepto: `Pago ${op.numero} · ${prov.razonSocial}`, referenciaTipo: "ORDEN_PAGO", referenciaId: op.id });
-        }
-        tx.insert("pagosProveedores", op);
-        for (const i of imputaciones) {
-          const c = tx.must("comprobantes", i.comprobanteId);
-          if (c.proveedorId !== prov.id) throw new ErrorNegocio("Hay comprobantes de otro proveedor en la imputación.");
-          aplicarAComprobante(tx, i.comprobanteId, i.importe);
-          if (c.acopioProveedorId) {
-            const acp = tx.must("acopiosProveedor", c.acopioProveedorId);
-            if (!acp.ordenPagoIds.includes(op.id)) tx.patch("acopiosProveedor", acp.id, { ordenPagoIds: [...acp.ordenPagoIds, op.id] });
-          }
-        }
-        tx.auditar("Registró orden de pago", "PagoProveedor", op.id, `${op.numero} · ${prov.razonSocial} · ${formatMoney(total)}`);
+        const op = registrarOrdenPago(tx, data);
         return { pagoId: op.id, numero: op.numero };
       }),
 
@@ -505,61 +575,10 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
       }),
 
     /** Cambia el estado de un cheque de terceros. Depositado en un banco propio: entra a ese banco; si después se rechaza, sale. */
-    cambiarEstadoCheque: (id: string, estado: EstadoCheque, bancoId?: string) =>
+    cambiarEstadoCheque: (id: string, estado: EstadoCheque, bancoId?: string, fecha?: string) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "ctacte.cobrar");
-        const ch = tx.must("cheques", id);
-        if (ch.estado === "ENTREGADO") throw new ErrorNegocio("El cheque ya fue entregado a un proveedor.");
-        if (ch.estado === estado && estado !== "DEPOSITADO") throw new ErrorNegocio("El cheque ya está en ese estado.");
-        const rcCheque = tx.find("cobranzas", ch.cobranzaId);
-        let notaDebitoId = ch.notaDebitoId;
-        let fechaRechazo = ch.fechaRechazo;
-        // Sale de rechazado: la nota de débito se anula si todavía no se cobró nada de ella.
-        if (ch.estado === "RECHAZADO" && estado !== "RECHAZADO" && notaDebitoId) {
-          const nd = tx.find("comprobantes", notaDebitoId);
-          if (nd && nd.estado !== "ANULADO") {
-            if (nd.saldoPendiente < nd.total - 0.009) throw new ErrorNegocio(`La nota de débito ${nd.numero} del rechazo ya se cobró en parte: no se puede cambiar el estado.`);
-            tx.patch("comprobantes", nd.id, { estado: "ANULADO", saldoPendiente: 0, motivoAnulacion: "El cheque dejó de estar rechazado" });
-          }
-          notaDebitoId = undefined;
-          fechaRechazo = undefined;
-        }
-        // Rechazado: la deuda vuelve a la cuenta del cliente con una nota de débito por el importe del cheque.
-        if (estado === "RECHAZADO" && ch.estado !== "RECHAZADO") {
-          const cli = tx.must("clientes", ch.clienteId);
-          const circuito = rcCheque?.circuito ?? 2;
-          const sucursalId = rcCheque?.sucursalId ?? cli.sucursalPreferidaId;
-          const nd: Comprobante = {
-            id: newId("cmp"),
-            tipo: "NOTA_DEBITO",
-            circuito,
-            numero: tx.numero("ND", circuito, sucursalId ? puntoVentaDe(tx, sucursalId) : "0001"),
-            clienteId: cli.id,
-            razonSocialId: rcCheque?.razonSocialId,
-            sucursalId,
-            fecha: tx.ahora,
-            vencimiento: tx.ahora,
-            subtotal: r2(ch.importe),
-            iva: 0,
-            total: r2(ch.importe),
-            saldoPendiente: r2(ch.importe),
-            estado: "PENDIENTE",
-            observaciones: `Cheque rechazado ${ch.tipo === "ECHEQ" ? "eCheq " : ""}${ch.banco} Nº ${ch.numero}${rcCheque ? ` (recibo ${rcCheque.numero})` : ""}`,
-            ...tx.meta(),
-          };
-          tx.insert("comprobantes", nd);
-          notaDebitoId = nd.id;
-          fechaRechazo = tx.ahora;
-        }
-        tx.patch("cheques", id, { estado, notaDebitoId, fechaRechazo });
-        // El depósito anterior (si lo había) deja de contar.
-        for (const m of tx.get("movimientosBanco")) if (m.referenciaTipo === "CHEQUE" && m.referenciaId === id && !m.anulado) tx.patch("movimientosBanco", m.id, { anulado: true, motivoAnulacion: `Cheque ${estado === "RECHAZADO" ? "rechazado" : "cambiado de estado"}` });
-        if (estado === "DEPOSITADO" && bancoId) {
-          const b = tx.must("bancos", bancoId);
-          if (!b.activo) throw new ErrorNegocio(`${b.nombre} está dado de baja.`);
-          tx.insert("movimientosBanco", { id: newId("mbc"), bancoId: b.id, razonSocialId: rcCheque?.razonSocialId, fecha: ch.fechaCobro > tx.ahora ? ch.fechaCobro : tx.ahora, tipo: "DEPOSITO", signo: 1, importe: r2(ch.importe), concepto: `Depósito ${ch.tipo === "ECHEQ" ? "eCheq" : "cheque"} ${ch.banco} Nº ${ch.numero}`, referenciaTipo: "CHEQUE", referenciaId: ch.id, usuarioId: tx.usuarioId, ...tx.meta() });
-        }
-        tx.auditar("Cambió estado de cheque", "Cheque", id, `${ch.banco} Nº ${ch.numero} → ${estado}${bancoId ? ` · ${tx.find("bancos", bancoId)?.nombre ?? ""}` : ""}`);
+        cambiarEstadoChequeTx(tx, id, estado, bancoId, fecha);
       }),
 
     // ── Tesorería: bancos ──

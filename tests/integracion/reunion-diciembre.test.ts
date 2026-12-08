@@ -322,7 +322,8 @@ describe("Préstamos, calendario de vencimientos, cheques rechazados y sucursale
     expect(v.ok, v.ok ? "" : v.error).toBe(true);
     const vid = (v as { data: string }).data;
     const antes = await saldo(d(2));
-    expect((await pagarVencimiento(dueno, vid, { fecha: d(1), importe: 7_000 })).ok).toBe(true);
+    expect((await pagarVencimiento(dueno, vid, { fecha: d(2), importe: 7_000 })).ok).toBe(false);
+    expect((await pagarVencimiento(dueno, vid, { fecha: d(0), importe: 7_000 })).ok).toBe(true);
     expect(await saldo(d(2))).toBe(antes - 7_000);
     db = await estado();
     expect(db.vencimientos.find((x) => x.id === vid)).toMatchObject({ estado: "PAGADO", importePagado: 7_000 });
@@ -361,5 +362,62 @@ describe("Préstamos, calendario de vencimientos, cheques rechazados y sucursale
     db = await estado();
     expect(db.sucursales.some((x) => x.id === sid) || db.depositos.some((x) => x.id === dep) || db.stock.some((x) => x.depositoId === dep)).toBe(false);
     expect((await eliminarSucursal(dueno, "suc_central")).ok).toBe(false);
+  });
+});
+
+describe("Lista de pagos y lista de cobros (08/12/2026)", () => {
+  it("cobrar con comisión entra al banco lo acreditado y cancela la deuda completa; pagar desde la lista crea la OP y el egreso; todo se deshace", async () => {
+    const { guardarBanco } = await import("@/server/servicios/configuracion");
+    const { cargarSaldoInicial, cobrarDesdeLista, pagarDesdeLista, guardarVencimiento, anularCobranza, anularPagoProveedor, anularPagoVencimiento } = await import("@/server/servicios/finanzas");
+    const { movimientosDeBanco, saldoBanco } = await import("@/domain/tesoreria");
+    const { listaCobros, listaPagos } = await import("@/domain/listas");
+    const sufijo = Date.now().toString(36);
+    const d = (n: number) => new Date(Date.now() + n * 86400000).toISOString();
+    const b = await guardarBanco(dueno, { nombre: `Lista ${sufijo}`, saldoInicial: 1_000_000, saldoInicialFecha: d(-30), activo: true });
+    expect(b.ok, b.ok ? "" : b.error).toBe(true);
+    const bco = (b as { data: string }).data;
+    const saldo = async () => {
+      const db = await estado();
+      return saldoBanco(db.bancos.find((x) => x.id === bco)!, movimientosDeBanco(db, bco, d(0)), d(0));
+    };
+    let db = await estado();
+    const cli = db.clientes.find((c) => c.activo)!;
+    const prov = db.proveedores.find((p) => p.activo)!;
+    const si = await cargarSaldoInicial(dueno, { tipo: "cliente", entidadId: cli.id, importe: 50_000, fecha: d(-10), circuito: 1, vencimiento: d(-1) });
+    expect(si.ok, si.ok ? "" : si.error).toBe(true);
+    const deuda = (si as { data: { comprobanteId: string } }).data.comprobanteId;
+    const sp = await cargarSaldoInicial(dueno, { tipo: "proveedor", entidadId: prov.id, importe: 30_000, fecha: d(-10), circuito: 1, vencimiento: d(2) });
+    const deudaProv = (sp as { data: { comprobanteId: string } }).data.comprobanteId;
+    db = await estado();
+    expect(listaCobros(db, d(0)).pendientes.find((x) => x.refId === deuda)).toMatchObject({ plazo: "VENCIDO", importe: 50_000 });
+    expect(listaPagos(db, d(0)).pendientes.find((x) => x.refId === deudaProv)).toMatchObject({ plazo: "SEMANA", importe: 30_000 });
+
+    const s0 = await saldo();
+    const c = await cobrarDesdeLista(dueno, { fecha: d(0), destino: { tipo: "BANCO", bancoId: bco }, items: [{ tipo: "COMPROBANTE", id: deuda, importe: 50_000, comision: 250 }] });
+    expect(c.ok, c.ok ? "" : c.error).toBe(true);
+    expect(await saldo()).toBe(s0 + 49_750);
+    db = await estado();
+    expect(db.comprobantes.find((x) => x.id === deuda)?.saldoPendiente).toBe(0);
+    const rc = db.cobranzas.find((x) => x.numero === (c as { data: { documentos: string[] } }).data.documentos[0])!;
+    expect(rc.medios.map((m) => m.medio).sort()).toEqual(["COMISION", "TRANSFERENCIA"]);
+
+    const v = await guardarVencimiento(dueno, { fecha: d(1), concepto: `Luz ${sufijo}`, categoria: "Servicios", importe: 12_000, medio: "BANCO", bancoId: bco });
+    const vid = (v as { data: string }).data;
+    const p = await pagarDesdeLista(dueno, { fecha: d(0), destino: { tipo: "BANCO", bancoId: bco }, items: [{ tipo: "FACTURA_PROVEEDOR", id: deudaProv, importe: 30_000 }, { tipo: "PROGRAMADO", id: vid, importe: 12_000 }] });
+    expect(p.ok, p.ok ? "" : p.error).toBe(true);
+    expect(await saldo()).toBe(s0 + 49_750 - 42_000);
+    db = await estado();
+    const op = db.pagosProveedores.find((x) => x.numero === (p as { data: { documentos: string[] } }).data.documentos[0])!;
+    expect(op.imputaciones).toEqual([{ comprobanteId: deudaProv, importe: 30_000 }]);
+    expect(db.vencimientos.find((x) => x.id === vid)?.estado).toBe("PAGADO");
+    expect((await pagarDesdeLista(dueno, { fecha: d(0), destino: { tipo: "BANCO", bancoId: bco }, items: [{ tipo: "PROGRAMADO", id: vid, importe: 12_000 }] })).ok).toBe(false);
+
+    expect((await anularCobranza(dueno, rc.id, "prueba")).ok).toBe(true);
+    expect((await anularPagoProveedor(dueno, op.id, "prueba")).ok).toBe(true);
+    expect((await anularPagoVencimiento(dueno, vid)).ok).toBe(true);
+    expect(await saldo()).toBe(s0);
+    db = await estado();
+    expect(db.comprobantes.find((x) => x.id === deuda)?.saldoPendiente).toBe(50_000);
+    expect(db.comprobantes.find((x) => x.id === deudaProv)?.saldoPendiente).toBe(30_000);
   });
 });

@@ -79,6 +79,8 @@ const P = {
   vencimientos: ["Tesorería", "Calendario de vencimientos", "/tesoreria/vencimientos"],
   fondos: ["Tesorería", "Movimientos de fondos", "/tesoreria/fondos"],
   prestamos: ["Tesorería", "Préstamos", "/tesoreria/prestamos"],
+  listaPagos: ["Tesorería", "Lista de pagos", "/tesoreria/pagos"],
+  listaCobros: ["Tesorería", "Lista de cobros", "/tesoreria/cobros"],
   caja: ["Caja", "Caja chica", "/caja"],
 } as const satisfies Record<string, readonly [string, string, string]>;
 
@@ -568,6 +570,33 @@ export const IMPACTOS: Record<string, Impacto> = {
       e("fondos", "aparece en los movimientos de fondos", "crea"),
     ],
     porQue: "Lo pagado baja el saldo real y ya no figura como pendiente.",
+  },
+  pagarDesdeLista: {
+    titulo: "Marcar pagado",
+    resumen: "Registra el pago con la fecha y la cuenta elegidas: las facturas de proveedores con una orden de pago y los pagos programados con su egreso.",
+    efectos: [
+      e("op", "una orden de pago por proveedor, imputada a las facturas elegidas", "crea"),
+      e("ccProveedores", "baja lo que le debemos al proveedor", "cambia"),
+      e("movBancos", "sale del banco elegido el día indicado", "crea"),
+      e("caja", "o sale de la caja, en pesos o en dólares", "crea"),
+      e("listaPagos", "pasa a «Pagados» (se puede deshacer)", "cambia"),
+      e("posicion", "se actualizan saldos, deudas y lo que hay que cubrir", "cambia"),
+    ],
+    porQue: "Así cada pago queda registrado una sola vez y el saldo del banco o la caja coincide con la realidad.",
+  },
+  cobrarDesdeLista: {
+    titulo: "Marcar cobrado",
+    resumen: "Registra lo que entró con la fecha y la cuenta elegidas: las facturas con un recibo por cliente y los cheques como depositados.",
+    efectos: [
+      e("recibos", "un recibo por cliente, imputado a las facturas elegidas", "crea"),
+      e("ccClientes", "baja lo que nos debe el cliente", "cambia"),
+      e("movBancos", "entra al banco elegido (menos la comisión, si la hubo)", "crea"),
+      e("caja", "o entra a la caja, en pesos o en dólares", "crea"),
+      e("cheques", "los cheques pasan a depositados", "cambia"),
+      e("conciliacion", "queda para comparar con el extracto del banco", "cambia"),
+      e("listaCobros", "pasa a «Cobrados» (se puede deshacer)", "cambia"),
+    ],
+    porQue: "La plata que entra queda en la cuenta real y la deuda del cliente se cancela completa aunque el banco se haya quedado una comisión.",
   },
   anularPagoVencimiento: {
     titulo: "Anular pago",
@@ -1108,6 +1137,8 @@ export const PAGINAS: Record<string, { seAlimentaDe: string; alimentaA: string }
   "/tesoreria/movimientos": { seAlimentaDe: "los cobros y pagos con ese banco, los cheques depositados y lo cargado a mano o desde la conciliación", alimentaA: "el saldo del banco y la conciliación" },
   "/tesoreria/conciliacion": { seAlimentaDe: "el extracto del banco (Excel o CSV) y los movimientos de ese banco en el sistema", alimentaA: "los movimientos de banco (impuestos, comisiones, diferencias) y el saldo" },
   "/tesoreria/posicion": { seAlimentaDe: "los saldos de bancos y cajas, la cartera de cheques, las cuentas corrientes de clientes y proveedores, los acopios con proveedores, los préstamos y el calendario de vencimientos", alimentaA: "la mirada diaria de los dueños: cuánta plata hay, cuánto hay que cubrir y quién debe" },
+  "/tesoreria/pagos": { seAlimentaDe: "las facturas de proveedores con saldo, los pagos programados, los cheques y eCheqs propios y las cuotas de préstamos", alimentaA: "las órdenes de pago, la cuenta corriente de proveedores, los bancos, las cajas, el calendario y la posición financiera" },
+  "/tesoreria/cobros": { seAlimentaDe: "las facturas, notas de débito y saldos iniciales de clientes con saldo y los cheques y eCheqs en cartera", alimentaA: "los recibos, la cuenta corriente de clientes, la cartera de cheques, los bancos, las cajas y la posición financiera" },
   "/tesoreria/vencimientos": { seAlimentaDe: "los cheques y eCheqs propios emitidos en órdenes de pago, las cuotas de préstamos, los pagos programados y las facturas de proveedores", alimentaA: "la proyección del saldo de cada banco y las alertas de la semana" },
   "/tesoreria/fondos": { seAlimentaDe: "recibos, órdenes de pago, cajas, bancos, cheques depositados o endosados, préstamos y vencimientos pagados", alimentaA: "el control de entradas y salidas por cuenta, como la planilla de movimientos" },
   "/tesoreria/prestamos": { seAlimentaDe: "los préstamos cargados con su banco, tasa y cuotas", alimentaA: "el saldo del banco, el calendario de vencimientos y la posición financiera" },

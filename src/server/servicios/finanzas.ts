@@ -24,3 +24,5 @@ export const guardarVencimiento = servicio("guardarVencimiento");
 export const pagarVencimiento = servicio("pagarVencimiento");
 export const anularPagoVencimiento = servicio("anularPagoVencimiento");
 export const eliminarVencimiento = servicio("eliminarVencimiento");
+export const pagarDesdeLista = servicio("pagarDesdeLista");
+export const cobrarDesdeLista = servicio("cobrarDesdeLista");

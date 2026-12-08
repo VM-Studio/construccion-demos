@@ -158,7 +158,7 @@ export function PosicionView() {
             </Card>
 
             <Card>
-              <CardHeader><CardTitle>Para cubrir en los próximos 7 días</CardTitle><Link href="/tesoreria/vencimientos" className="text-[13px] underline underline-offset-2">Calendario</Link></CardHeader>
+              <CardHeader><CardTitle>Para cubrir en los próximos 7 días</CardTitle><span className="flex gap-3"><Link href="/tesoreria/pagos" className="text-[13px] underline underline-offset-2">Lista de pagos</Link><Link href="/tesoreria/vencimientos" className="text-[13px] underline underline-offset-2">Calendario</Link></span></CardHeader>
               <CardContent className="pt-0">
                 {proximos.length === 0 ? (
                   <p className="py-6 text-center text-[13px] text-muted">No hay vencimientos en los próximos 7 días.</p>
@@ -191,7 +191,7 @@ export function PosicionView() {
 
       <div className="mb-4 grid gap-4 xl:grid-cols-2">
         <Card>
-          <CardHeader><CardTitle>Cuenta corriente clientes</CardTitle><Link href="/cuentas-corrientes/clientes" className="text-[13px] underline underline-offset-2">Cuentas corrientes</Link></CardHeader>
+          <CardHeader><CardTitle>Cuenta corriente clientes</CardTitle><span className="flex gap-3"><Link href="/tesoreria/cobros" className="text-[13px] underline underline-offset-2">Lista de cobros</Link><Link href="/cuentas-corrientes/clientes" className="text-[13px] underline underline-offset-2">Cuentas corrientes</Link></span></CardHeader>
           <CardContent className="pt-0">
             {pos.clientes.length === 0 ? (
               <p className="py-6 text-center text-[13px] text-muted">Ningún cliente debe plata.</p>
@@ -216,7 +216,7 @@ export function PosicionView() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Proveedores</CardTitle><Link href="/cuentas-corrientes/proveedores" className="text-[13px] underline underline-offset-2">Cuentas corrientes</Link></CardHeader>
+          <CardHeader><CardTitle>Proveedores</CardTitle><span className="flex gap-3"><Link href="/tesoreria/pagos" className="text-[13px] underline underline-offset-2">Lista de pagos</Link><Link href="/cuentas-corrientes/proveedores" className="text-[13px] underline underline-offset-2">Cuentas corrientes</Link></span></CardHeader>
           <CardContent className="pt-0">
             {pos.proveedores.length === 0 ? (
               <p className="py-6 text-center text-[13px] text-muted">No hay saldos con proveedores.</p>

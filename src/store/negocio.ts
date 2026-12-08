@@ -13,6 +13,7 @@ import { crearSliceAcopios } from "./slices/acopios";
 import { crearSliceDespachos } from "./slices/despachos";
 import { crearSliceFinanzas } from "./slices/finanzas";
 import { crearSliceTesoreria } from "./slices/tesoreria";
+import { crearSliceListas } from "./slices/listas";
 import { crearSliceConfig } from "./slices/config";
 import { crearSliceRemitos } from "./slices/remitos";
 import { crearSliceImportacion } from "./slices/importacion";
@@ -29,6 +30,7 @@ export function crearAccionesNegocio(set: SetFn, get: GetFn) {
     ...crearSliceDespachos(set, get),
     ...crearSliceFinanzas(set, get),
     ...crearSliceTesoreria(set, get),
+    ...crearSliceListas(set, get),
     ...crearSliceConfig(set, get),
     ...crearSliceRemitos(set, get),
     ...crearSliceImportacion(set, get),

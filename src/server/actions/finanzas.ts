@@ -94,3 +94,11 @@ export async function anularPagoVencimiento(...args: Parameters<AccionesNegocio[
 export async function eliminarVencimiento(...args: Parameters<AccionesNegocio["eliminarVencimiento"]>) {
   return correr("eliminarVencimiento", args);
 }
+
+export async function pagarDesdeLista(...args: Parameters<AccionesNegocio["pagarDesdeLista"]>) {
+  return correr("pagarDesdeLista", args);
+}
+
+export async function cobrarDesdeLista(...args: Parameters<AccionesNegocio["cobrarDesdeLista"]>) {
+  return correr("cobrarDesdeLista", args);
+}

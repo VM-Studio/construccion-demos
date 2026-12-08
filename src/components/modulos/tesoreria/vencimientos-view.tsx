@@ -92,7 +92,7 @@ export function VencimientosView() {
       <PageHeader
         titulo="Calendario de vencimientos"
         descripcion="Todo lo que hay que cubrir cada día y de qué banco sale: cheques y eCheqs propios, cuotas de préstamos, facturas de proveedores y pagos programados."
-        acciones={puedeOperar ? <Button onClick={() => setNuevo(true)}><Plus /> Programar pago</Button> : undefined}
+        acciones={<><Link href="/tesoreria/pagos"><Button variant="secondary"><Check /> Lista de pagos</Button></Link>{puedeOperar && <Button onClick={() => setNuevo(true)}><Plus /> Programar pago</Button>}</>}
       />
 
       {enRojo.length > 0 && (

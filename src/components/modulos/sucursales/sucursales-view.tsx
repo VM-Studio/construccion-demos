@@ -9,7 +9,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeftRight, ArrowRight, Building2, PackageMinus, PackagePlus, Pencil, Plus, ShoppingCart, Warehouse } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Building2, PackageMinus, PackagePlus, Pencil, Plus, ShoppingCart, Trash2, Warehouse } from "lucide-react";
 import { useStore } from "@/store";
 import { useDb, usePuede, useSucursalActiva } from "@/store/selectors";
 import type { Cobranza, Comprobante, Deposito, NotaPedido } from "@/domain/types";
@@ -30,6 +30,7 @@ import { Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from "@/component
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Impacto, medir } from "@/capacitacion";
+import { EliminarDepositoDialog, SucursalDialog } from "./sucursal-dialog";
 import { formatDate, formatMoney, formatQty } from "@/lib/format";
 import { formatUSD } from "@/lib/tipo-cambio";
 import { PRESETS_LISTADO, periodoDesdePreset, type Periodo } from "@/lib/periodos";
@@ -45,11 +46,22 @@ export function SucursalesView() {
   const sucursal = sucursales.find((s) => s.id === id);
   const [periodo, setPeriodo] = React.useState<Periodo>(() => periodoDesdePreset("30D"));
   const veDinero = usePuede("ventas.ver");
+  const puedeConfig = usePuede("config.ver");
+  const [nueva, setNueva] = React.useState(false);
 
   if (!sucursal)
     return (
       <>
-        <PageHeader titulo="Sucursales" descripcion="Entrá a una sucursal para ver su stock, lo que entró y salió, sus ventas y su facturación." acciones={<DateRangePicker value={periodo} onChange={setPeriodo} presets={PRESETS_LISTADO} />} />
+        <PageHeader
+          titulo="Sucursales"
+          descripcion="Entrá a una sucursal para ver su stock, lo que entró y salió, sus ventas y su facturación."
+          acciones={
+            <>
+              <DateRangePicker value={periodo} onChange={setPeriodo} presets={PRESETS_LISTADO} />
+              {puedeConfig && <Button onClick={() => setNueva(true)}><Plus /> Nueva sucursal</Button>}
+            </>
+          }
+        />
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {sucursales.map((s) => {
             const r = resumenSucursal(db, s, periodo.desde, periodo.hasta);
@@ -73,7 +85,14 @@ export function SucursalesView() {
               </button>
             );
           })}
+          {puedeConfig && (
+            <button onClick={() => setNueva(true)} className="flex min-h-[200px] flex-col items-center justify-center gap-2 rounded-card border border-dashed border-border-strong text-[13px] text-muted hover:bg-subtle">
+              <Plus className="size-5" /> Nueva sucursal
+              <span className="text-[12px]">Con su depósito y su punto de venta</span>
+            </button>
+          )}
         </div>
+        {nueva && <SucursalDialog onClose={() => setNueva(false)} onGuardada={(sid) => router.push(`/sucursales?id=${sid}`)} />}
       </>
     );
   return <DetalleSucursal sucursalId={sucursal.id} periodo={periodo} setPeriodo={setPeriodo} />;
@@ -101,6 +120,8 @@ function DetalleSucursal({ sucursalId, periodo, setPeriodo }: { sucursalId: stri
   const depositos = depositosDe(db, sucursalId);
   const [depFiltro, setDepFiltro] = React.useState("");
   const [depDialogo, setDepDialogo] = React.useState<Deposito | "nuevo" | null>(null);
+  const [editarSuc, setEditarSuc] = React.useState(false);
+  const [borrarDep, setBorrarDep] = React.useState<Deposito | null>(null);
   const deps = depFiltro ? [depFiltro] : depositos.map((d) => d.id);
   const principal = sucursal.depositoId;
   const r = resumenSucursal(db, sucursal, periodo.desde, periodo.hasta);
@@ -174,6 +195,7 @@ function DetalleSucursal({ sucursalId, periodo, setPeriodo }: { sucursalId: stri
         acciones={
           <>
             <Link href="/sucursales"><Button variant="ghost">Todas las sucursales</Button></Link>
+            {puedeConfig && <Button variant="secondary" onClick={() => setEditarSuc(true)}><Pencil /> Editar sucursal</Button>}
             {puedeAjustar && <Link href={`/stock/ajustes?nuevo=1&deposito=${depOrigen}`}><Button variant="secondary"><PackagePlus /> Ingreso / egreso</Button></Link>}
             {puedeTransferir && db.depositos.length > 1 && <Link href={`/stock/transferencias?nuevo=1&origen=${depOrigen}`}><Button variant="secondary"><ArrowLeftRight /> Transferir mercadería</Button></Link>}
             {puedeVender && <Link href="/ventas/notas-pedido/nueva"><Button><ShoppingCart /> Nueva venta</Button></Link>}
@@ -248,6 +270,7 @@ function DetalleSucursal({ sucursalId, periodo, setPeriodo }: { sucursalId: stri
                     <span className="font-semibold">{d.nombre}</span>
                     {d.id === principal && <Badge>Principal</Badge>}
                     {puedeConfig && <Button size="icon-sm" variant="ghost" className="ml-auto" aria-label={`Editar ${d.nombre}`} onClick={() => setDepDialogo(d)}><Pencil className="text-muted" /></Button>}
+                    {puedeConfig && d.id !== principal && <Button size="icon-sm" variant="ghost" aria-label={`Eliminar ${d.nombre}`} onClick={() => setBorrarDep(d)}><Trash2 className="text-muted" /></Button>}
                   </div>
                   <p className="text-[12px] text-muted">{d.direccion || "Sin dirección"}</p>
                   <p className="mt-2 text-[13px]">{st.filter((s) => s.total > 0).length} artículos con stock{veCostos ? ` · ${formatMoney(st.reduce((a, s) => a + s.valor, 0), { compact: true })}` : ""}</p>
@@ -269,6 +292,8 @@ function DetalleSucursal({ sucursalId, periodo, setPeriodo }: { sucursalId: stri
         </TabsContent>
       </Tabs>
       {depDialogo && <DepositoDialog sucursalId={sucursalId} deposito={depDialogo === "nuevo" ? undefined : depDialogo} onClose={() => setDepDialogo(null)} />}
+      {editarSuc && <SucursalDialog sucursal={sucursal} onClose={() => setEditarSuc(false)} />}
+      {borrarDep && <EliminarDepositoDialog deposito={borrarDep} onClose={() => setBorrarDep(null)} />}
     </>
   );
 }

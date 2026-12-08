@@ -58,3 +58,11 @@ export async function eliminarBanco(...args: Parameters<AccionesNegocio["elimina
 export async function guardarDeposito(...args: Parameters<AccionesNegocio["guardarDeposito"]>) {
   return correr("guardarDeposito", args);
 }
+
+export async function eliminarSucursal(...args: Parameters<AccionesNegocio["eliminarSucursal"]>) {
+  return correr("eliminarSucursal", args);
+}
+
+export async function eliminarDeposito(...args: Parameters<AccionesNegocio["eliminarDeposito"]>) {
+  return correr("eliminarDeposito", args);
+}

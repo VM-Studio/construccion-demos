@@ -2,6 +2,7 @@ import type { Banco, CondicionIVA, Configuracion, DatosEmpresa, RazonSocial, Suc
 import { validarCUIT } from "@/domain/cuit";
 import { newId } from "@/lib/utils";
 import { ErrorNegocio, ejecutar, exigir } from "../helpers";
+import type { Tx } from "../tx";
 import { validarCambioUsuario } from "@/domain/usuarios";
 import type { GetFn, SetFn } from "../types";
 
@@ -18,7 +19,31 @@ export interface BancoInput {
   descripcion?: string;
   saldoInicial: number;
   saldoInicialFecha?: string;
+  /** Titular de la cuenta (para ver los saldos por empresa). */
+  razonSocialId?: string;
   activo: boolean;
+}
+
+const NOMBRE_COLECCION: Partial<Record<string, string>> = {
+  notasPedido: "ventas", remitos: "remitos", comprobantes: "facturas", cobranzas: "recibos", pagosProveedores: "órdenes de pago", ordenesCompra: "órdenes de compra",
+  recepciones: "recepciones", transferencias: "transferencias", ajustes: "ajustes de stock", acopios: "acopios", cotizaciones: "cotizaciones", despachos: "despachos",
+  cajas: "cajas", movimientosCaja: "movimientos de caja", usuarios: "usuarios", clientes: "clientes", devoluciones: "devoluciones", hojasRuta: "hojas de ruta",
+  movimientos: "movimientos de stock", acopiosProveedor: "acopios con proveedores", ajustesAcopio: "ajustes de acopio", vencimientos: "vencimientos", prestamos: "préstamos",
+};
+
+/** Colecciones (fuera de las ignoradas y la auditoría) que mencionan alguno de los ids, con la cantidad. */
+function usosDe(tx: Tx, ids: string[], ignorar: string[]): string[] {
+  const out: string[] = [];
+  const marcas = ids.map((i) => `"${i}"`);
+  for (const k of tx.colecciones()) {
+    if (k === "auditoria" || ignorar.includes(k)) continue;
+    const n = (tx.get(k) as unknown[]).filter((x) => {
+      const j = JSON.stringify(x);
+      return marcas.some((m) => j.includes(m));
+    }).length;
+    if (n) out.push(`${n} ${NOMBRE_COLECCION[k] ?? k}`);
+  }
+  return out.length > 4 ? [...out.slice(0, 4), `y ${out.length - 4} más`] : out;
 }
 
 /** Configuración, usuarios, sucursales y datos del demo. */
@@ -62,7 +87,7 @@ export function crearSliceConfig(set: SetFn, get: GetFn) {
         const suc: Sucursal = { id: sid, nombre: data.nombre, direccion: data.direccion, telefono: data.telefono, depositoId: did, puntoVenta: pv, puntoVentaRemito: pvr, ...tx.meta() };
         tx.insert("sucursales", suc);
         tx.insert("depositos", { id: did, nombre: data.depositoNombre || `Depósito ${data.nombre}`, sucursalId: sid, direccion: data.depositoDireccion, posiciones: posiciones.length ? posiciones : ["Playa", "Mostrador"], ...tx.meta() });
-        for (const p of tx.get("productos")) tx.insert("stock", { id: newId("stk"), productoId: p.id, depositoId: did, cantidadFisica: 0, ...tx.meta() });
+        // El stock de cada artículo en el depósito nuevo se crea solo con su primer movimiento.
         tx.auditar("Creó sucursal", "Sucursal", sid, `${data.nombre} · PV ${pv}`);
         return sid;
       }),
@@ -90,6 +115,42 @@ export function crearSliceConfig(set: SetFn, get: GetFn) {
         tx.insert("depositos", { id: did, nombre, sucursalId: suc.id, direccion: data.direccion, posiciones: posiciones.length ? posiciones : ["Playa"], ...tx.meta() });
         tx.auditar("Creó depósito", "Deposito", did, `${nombre} · ${suc.nombre}`);
         return did;
+      }),
+
+    /**
+     * Elimina una sucursal recién creada o cargada por error, con su depósito. Solo si nadie la usó:
+     * sin ventas, remitos, compras, stock, cajas, usuarios ni ningún documento que la nombre.
+     */
+    eliminarSucursal: (id: string) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "config.ver");
+        const s = tx.must("sucursales", id);
+        if (tx.get("sucursales").length <= 1) throw new ErrorNegocio("Es la única sucursal: el sistema necesita al menos una.");
+        const deps = tx.get("depositos").filter((d) => d.sucursalId === id || d.id === s.depositoId);
+        const usos = usosDe(tx, [id, ...deps.map((d) => d.id)], ["sucursales", "depositos", "stock"]);
+        if (usos.length) throw new ErrorNegocio(`${s.nombre} ya se usó (${usos.join(", ")}): no se puede eliminar.`);
+        const stock = tx.get("stock").filter((x) => deps.some((d) => d.id === x.depositoId));
+        if (stock.some((x) => Math.abs(x.cantidadFisica) > 1e-9)) throw new ErrorNegocio(`${s.nombre} tiene mercadería en stock: transferila o ajustala a 0 antes de eliminarla.`);
+        for (const x of stock) tx.remove("stock", x.id);
+        for (const d of deps) tx.remove("depositos", d.id);
+        tx.remove("sucursales", id);
+        tx.auditar("Eliminó sucursal", "Sucursal", id, `${s.nombre} · PV ${s.puntoVenta}${deps.length ? ` · ${deps.map((d) => d.nombre).join(", ")}` : ""}`);
+      }),
+
+    /** Elimina un depósito adicional que nunca se usó (el principal de una sucursal se va con la sucursal). */
+    eliminarDeposito: (id: string) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "config.ver");
+        const d = tx.must("depositos", id);
+        const principal = tx.get("sucursales").find((s) => s.depositoId === id);
+        if (principal) throw new ErrorNegocio(`Es el depósito principal de ${principal.nombre}: se elimina junto con la sucursal.`);
+        const usos = usosDe(tx, [id], ["depositos", "stock"]);
+        if (usos.length) throw new ErrorNegocio(`${d.nombre} ya se usó (${usos.join(", ")}): no se puede eliminar.`);
+        const stock = tx.get("stock").filter((x) => x.depositoId === id);
+        if (stock.some((x) => Math.abs(x.cantidadFisica) > 1e-9)) throw new ErrorNegocio(`${d.nombre} tiene mercadería: transferila o ajustala a 0 antes de eliminarlo.`);
+        for (const x of stock) tx.remove("stock", x.id);
+        tx.remove("depositos", id);
+        tx.auditar("Eliminó depósito", "Deposito", id, d.nombre);
       }),
 
     /** Edición de un usuario existente (el alta, con contraseña temporal, la hace el servicio de autenticación). */
@@ -211,7 +272,7 @@ export function crearSliceConfig(set: SetFn, get: GetFn) {
         const nombre = data.nombre.trim();
         if (!nombre) throw new ErrorNegocio("Poné el nombre del banco o la billetera.");
         if (tx.get("bancos").some((b) => b.id !== id && b.nombre.toLowerCase() === nombre.toLowerCase())) throw new ErrorNegocio("Ya hay un banco con ese nombre.");
-        const campos = { nombre, descripcion: data.descripcion?.trim() || undefined, saldoInicial: Math.round((data.saldoInicial || 0) * 100) / 100, saldoInicialFecha: data.saldoInicialFecha, activo: data.activo };
+        const campos = { nombre, descripcion: data.descripcion?.trim() || undefined, saldoInicial: Math.round((data.saldoInicial || 0) * 100) / 100, saldoInicialFecha: data.saldoInicialFecha, razonSocialId: data.razonSocialId ? tx.must("razonesSociales", data.razonSocialId).id : undefined, activo: data.activo };
         if (id) {
           tx.must("bancos", id);
           tx.patch("bancos", id, campos);
@@ -232,6 +293,8 @@ export function crearSliceConfig(set: SetFn, get: GetFn) {
         const usado =
           tx.get("movimientosBanco").some((m) => m.bancoId === id) ||
           tx.get("conciliaciones").some((c) => c.bancoId === id) ||
+          tx.get("prestamos").some((p) => p.bancoId === id) ||
+          tx.get("vencimientos").some((v) => v.bancoId === id) ||
           [...tx.get("cobranzas"), ...tx.get("pagosProveedores")].some((d) => d.medios.some((m) => m.bancoId === id));
         if (usado) throw new ErrorNegocio(`${b.nombre} ya tiene movimientos: dalo de baja (desactivalo) en lugar de eliminarlo.`);
         tx.remove("bancos", id);

@@ -138,11 +138,12 @@ function RazonSocialDialog({ rs, onClose }: { rs?: RazonSocial; onClose: () => v
 }
 
 function BancoDialog({ banco, onClose }: { banco?: Banco; onClose: () => void }) {
-  const [f, setF] = React.useState({ nombre: banco?.nombre ?? "", descripcion: banco?.descripcion ?? "", saldoInicial: banco?.saldoInicial ?? 0, fecha: banco?.saldoInicialFecha ? diaLocal(banco.saldoInicialFecha) : diaLocal(new Date()), activo: banco?.activo ?? true });
+  const [f, setF] = React.useState({ nombre: banco?.nombre ?? "", descripcion: banco?.descripcion ?? "", saldoInicial: banco?.saldoInicial ?? 0, fecha: banco?.saldoInicialFecha ? diaLocal(banco.saldoInicialFecha) : diaLocal(new Date()), razonSocialId: banco?.razonSocialId ?? "", activo: banco?.activo ?? true });
+  const razones = (useDb().razonesSociales ?? []).filter((r) => r.activa || r.id === banco?.razonSocialId);
   const [guardando, setGuardando] = React.useState(false);
   const guardar = async () => {
     setGuardando(true);
-    const r = await useStore.getState().guardarBanco({ nombre: f.nombre, descripcion: f.descripcion || undefined, saldoInicial: f.saldoInicial, saldoInicialFecha: f.fecha ? deInput(f.fecha) : undefined, activo: f.activo }, banco?.id);
+    const r = await useStore.getState().guardarBanco({ nombre: f.nombre, descripcion: f.descripcion || undefined, saldoInicial: f.saldoInicial, saldoInicialFecha: f.fecha ? deInput(f.fecha) : undefined, razonSocialId: f.razonSocialId || undefined, activo: f.activo }, banco?.id);
     setGuardando(false);
     if (!r.ok) return toast.error(r.error);
     toast.success("Banco guardado");
@@ -165,6 +166,7 @@ function BancoDialog({ banco, onClose }: { banco?: Banco; onClose: () => void })
           <FormField label="CBU, alias o número de cuenta" htmlFor="b-d" className="sm:col-span-2"><Input id="b-d" value={f.descripcion} onChange={(e) => setF({ ...f, descripcion: e.target.value })} /></FormField>
           <FormField label="Saldo inicial" htmlFor="b-s" hint="Lo que había en la cuenta al empezar a usar el sistema"><NumberInput id="b-s" value={f.saldoInicial} onValueChange={(v) => setF({ ...f, saldoInicial: v })} /></FormField>
           <FormField label="Al día" htmlFor="b-f"><Input id="b-f" type="date" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} /></FormField>
+          <FormField label="Titular de la cuenta" className="sm:col-span-2" hint="Solo para ver los saldos agrupados por empresa en la posición financiera"><Select aria-label="Titular de la cuenta" value={f.razonSocialId || "_"} onValueChange={(v) => setF({ ...f, razonSocialId: v === "_" ? "" : v })} options={[{ value: "_", label: "Sin indicar" }, ...razones.map((r) => ({ value: r.id, label: r.nombre }))]} /></FormField>
           <label className="flex items-center gap-2 text-[13px]"><Switch checked={f.activo} onCheckedChange={(v) => setF({ ...f, activo: v })} /> Activo (se puede elegir al cobrar y pagar)</label>
         </div>
       </DialogContent>

@@ -52,6 +52,8 @@ export const MODELOS = {
   bancos: "Banco",
   movimientosBanco: "MovimientoBanco",
   conciliaciones: "ConciliacionBancaria",
+  prestamos: "Prestamo",
+  vencimientos: "Vencimiento",
   movimientosCaja: "MovimientoCaja",
   arqueosCaja: "ArqueoCaja",
   auditoria: "Auditoria",

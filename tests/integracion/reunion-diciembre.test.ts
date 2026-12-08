@@ -289,3 +289,77 @@ describe("7, 8, 9 y 11 · Multiempresa, bancos, caja en dólares y tesorería", 
     expect(db2.movimientosCaja.find((m) => m.cajaId === cajaUsd)?.tipoCambio).toBe(1650);
   });
 });
+
+describe("Préstamos, calendario de vencimientos, cheques rechazados y sucursales (08/12/2026)", () => {
+  it("el préstamo se guarda con su cuadro, sus cuotas bajan el banco y van al calendario; los pagos programados y el rechazo de un cheque quedan conectados", async () => {
+    const { guardarBanco, guardarSucursal, eliminarSucursal } = await import("@/server/servicios/configuracion");
+    const { guardarPrestamo, anularPrestamo, guardarVencimiento, pagarVencimiento, anularPagoVencimiento, registrarCobranza, cambiarEstadoCheque } = await import("@/server/servicios/finanzas");
+    const { movimientosDeBanco, saldoBanco } = await import("@/domain/tesoreria");
+    const { calendarioVencimientos } = await import("@/domain/vencimientos");
+    const { posicionFinanciera } = await import("@/domain/posicion");
+    const sufijo = Date.now().toString(36);
+    const d = (n: number) => new Date(Date.now() + n * 86400000).toISOString();
+    const b = await guardarBanco(dueno, { nombre: `BAPRO ${sufijo}`, saldoInicial: 50_000, saldoInicialFecha: d(-90), activo: true });
+    expect(b.ok, b.ok ? "" : b.error).toBe(true);
+    const bco = (b as { data: string }).data;
+    const saldo = async (hasta = d(0)) => {
+      const db = await estado();
+      return saldoBanco(db.bancos.find((x) => x.id === bco)!, movimientosDeBanco(db, bco, hasta), hasta);
+    };
+
+    const p = await guardarPrestamo(dueno, { bancoId: bco, descripcion: `Préstamo ${sufijo}`, capital: 30_000, tasaNominalAnual: 36.5, sistema: "ALEMAN", cantidadCuotas: 3, fechaOtorgamiento: d(-40), fechaPrimeraCuota: d(-10), acreditar: true });
+    expect(p.ok, p.ok ? "" : p.error).toBe(true);
+    const pid = (p as { data: string }).data;
+    let db = await estado();
+    const pre = db.prestamos.find((x) => x.id === pid)!;
+    expect(pre.cuotas.map((c) => c.capital)).toEqual([10_000, 10_000, 10_000]);
+    expect(pre.tasaNominalAnual).toBe(36.5);
+    expect(db.movimientosBanco.find((m) => m.id === pre.acreditacionId)).toMatchObject({ importe: 30_000, referenciaTipo: "PRESTAMO", referenciaId: pid });
+    expect(await saldo()).toBe(50_000 + 30_000 - pre.cuotas[0].importe);
+    expect(calendarioVencimientos(db, d(0)).filter((i) => i.tipo === "CUOTA_PRESTAMO" && i.href.includes(pid))).toHaveLength(3);
+
+    const v = await guardarVencimiento(dueno, { fecha: d(1), concepto: `Alquiler ${sufijo}`, categoria: "Alquiler", importe: 7_000, medio: "BANCO", bancoId: bco, repetir: { cada: "MENSUAL", veces: 2 } });
+    expect(v.ok, v.ok ? "" : v.error).toBe(true);
+    const vid = (v as { data: string }).data;
+    const antes = await saldo(d(2));
+    expect((await pagarVencimiento(dueno, vid, { fecha: d(1), importe: 7_000 })).ok).toBe(true);
+    expect(await saldo(d(2))).toBe(antes - 7_000);
+    db = await estado();
+    expect(db.vencimientos.find((x) => x.id === vid)).toMatchObject({ estado: "PAGADO", importePagado: 7_000 });
+    expect((await anularPagoVencimiento(dueno, vid)).ok).toBe(true);
+    expect(await saldo(d(2))).toBe(antes);
+
+    // Cheque rechazado → nota de débito al cliente.
+    const cli = db.clientes.find((c) => c.activo)!;
+    const rc = await registrarCobranza(dueno, { clienteId: cli.id, circuito: 2, fecha: d(0), medios: [{ medio: "CHEQUE", importe: 1_234, banco: "Galicia", numeroCheque: `R${sufijo}`, fechaCobro: d(5) }], imputaciones: [] });
+    expect(rc.ok, rc.ok ? "" : rc.error).toBe(true);
+    db = await estado();
+    const ch = db.cheques.find((c) => c.numero === `R${sufijo}`)!;
+    expect((await cambiarEstadoCheque(dueno, ch.id, "RECHAZADO")).ok).toBe(true);
+    db = await estado();
+    const chR = db.cheques.find((c) => c.id === ch.id)!;
+    expect(chR.fechaRechazo).toBeTruthy();
+    expect(db.comprobantes.find((c) => c.id === chR.notaDebitoId)).toMatchObject({ tipo: "NOTA_DEBITO", total: 1_234, saldoPendiente: 1_234, clienteId: cli.id });
+    expect(posicionFinanciera(db, d(0)).rechazados.lista.some((r) => r.cheque.id === ch.id)).toBe(true);
+    expect((await cambiarEstadoCheque(dueno, ch.id, "EN_CARTERA")).ok).toBe(true);
+    db = await estado();
+    expect(db.comprobantes.find((c) => c.id === chR.notaDebitoId)?.estado).toBe("ANULADO");
+
+    expect((await anularPrestamo(dueno, pid, "prueba")).ok).toBe(true);
+    expect(await saldo()).toBe(50_000);
+
+    // Sucursal nueva sin uso: se crea y se elimina desde el módulo.
+    const pv = String(9000 + (Date.now() % 999));
+    const s = await guardarSucursal(dueno, { nombre: `Sucursal ${sufijo}`, direccion: "", telefono: "", puntoVenta: pv, puntoVentaRemito: pv, depositoNombre: "", depositoDireccion: "", posiciones: [] });
+    expect(s.ok, s.ok ? "" : s.error).toBe(true);
+    const sid = (s as { data: string }).data;
+    db = await estado();
+    const dep = db.sucursales.find((x) => x.id === sid)!.depositoId;
+    expect(db.depositos.some((x) => x.id === dep)).toBe(true);
+    const e = await eliminarSucursal(dueno, sid);
+    expect(e.ok, e.ok ? "" : e.error).toBe(true);
+    db = await estado();
+    expect(db.sucursales.some((x) => x.id === sid) || db.depositos.some((x) => x.id === dep) || db.stock.some((x) => x.depositoId === dep)).toBe(false);
+    expect((await eliminarSucursal(dueno, "suc_central")).ok).toBe(false);
+  });
+});

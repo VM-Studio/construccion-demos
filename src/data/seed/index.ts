@@ -63,6 +63,8 @@ export function seedBase(hoyParam: Date = new Date(), ts = hoyParam.toISOString(
     bancos: [],
     movimientosBanco: [],
     conciliaciones: [],
+    prestamos: [],
+    vencimientos: [],
     auditoria: [],
     config: configInicial(),
     numeradores: {},

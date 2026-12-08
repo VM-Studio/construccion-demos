@@ -41,6 +41,8 @@ export const COLECCION_DE_MODELO: Record<string, string[]> = {
   Banco: ["bancos"],
   MovimientoBanco: ["movimientosBanco"],
   ConciliacionBancaria: ["conciliaciones", "movimientosBanco"],
+  Prestamo: ["prestamos", "movimientosBanco"],
+  Vencimiento: ["vencimientos", "movimientosBanco", "movimientosCaja"],
   MovimientoCaja: ["movimientosCaja"],
   ArqueoCaja: ["arqueosCaja"],
   Configuracion: ["config"],

@@ -68,8 +68,10 @@ export const guardarTiposCliente = z.tuple([lista(tipoClienteConfig, 100)]);
 export const registrarEvento = z.tuple([texto, texto, texto, texto.optional()]);
 
 const razonSocialInput = z.object({ nombre: texto, cuit: texto.optional(), condicionIVA: condicionIVA.optional(), direccion: texto.optional(), activa: z.boolean() });
-const bancoInput = z.object({ nombre: texto, descripcion: texto.optional(), saldoInicial: monto, saldoInicialFecha: fecha.optional(), activo: z.boolean() });
+const bancoInput = z.object({ nombre: texto, descripcion: texto.optional(), saldoInicial: monto, saldoInicialFecha: fecha.optional(), razonSocialId: ref.optional(), activo: z.boolean() });
 export const guardarRazonSocial = z.tuple([razonSocialInput, id.optional()]);
 export const eliminarRazonSocial = z.tuple([id]);
 export const guardarBanco = z.tuple([bancoInput, id.optional()]);
 export const eliminarBanco = z.tuple([id]);
+export const eliminarSucursal = z.tuple([id]);
+export const eliminarDeposito = z.tuple([id]);

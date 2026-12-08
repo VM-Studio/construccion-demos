@@ -125,7 +125,7 @@ function NuevaConciliacion({ onListo, onCancelar }: { onListo: (id: string) => v
 
   const titulos = (filas[encabezado] ?? []).map((x, i) => String(x ?? "").trim() || `Columna ${i + 1}`);
   const { lineas, descartadas } = React.useMemo(() => (mapeoCompleto(mapeo) && filas.length ? lineasDesdeFilas(filas, encabezado, mapeo) : { lineas: [], descartadas: 0 }), [filas, encabezado, mapeo]);
-  const movs = React.useMemo(() => movimientosDeBanco({ cobranzas: db.cobranzas, pagosProveedores: db.pagosProveedores, cheques: db.cheques, movimientosBanco: db.movimientosBanco ?? [], clientes: db.clientes, proveedores: db.proveedores }, bancoId), [db, bancoId]);
+  const movs = React.useMemo(() => movimientosDeBanco({ cobranzas: db.cobranzas, pagosProveedores: db.pagosProveedores, cheques: db.cheques, movimientosBanco: db.movimientosBanco ?? [], clientes: db.clientes, proveedores: db.proveedores, prestamos: db.prestamos ?? [] }, bancoId), [db, bancoId]);
   const res = React.useMemo(() => (lineas.length ? conciliar(lineas, movs, { toleranciaDias: tolerancia }) : null), [lineas, movs, tolerancia]);
 
   // Al tener resultado, se proponen las líneas de impuestos y comisiones conocidos.

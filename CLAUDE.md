@@ -26,6 +26,14 @@ Espejo del de clientes: Aceros RNF acopia con proveedores por monto o por cantid
 - Despachos con tiempos: ESPERA → PREPARACION → FINALIZADO (+ EN_VIAJE / ENTREGADO para envíos). `src/domain/despachos.ts`: `minutosEspera`, `minutosPreparacion`, `minutosTotal`.
 - Rentabilidad = Σ (precio − costo snapshot de la línea) × cantidad. El costo snapshot nunca se recalcula.
 
+### Tesorería, préstamos y vencimientos
+- Bancos (`Banco`, con `razonSocialId` = titular solo para agrupar) y sus movimientos se calculan en `src/domain/tesoreria.ts` (`movimientosDeBanco`): recibos y OP con banco, cheques depositados, movimientos manuales/conciliación, préstamos y vencimientos pagados. Cheques propios futuros = "a debitar"; las cuotas futuras de préstamos van solo al calendario y la proyección.
+- **Préstamos** (`src/domain/prestamos.ts`, slice `src/store/slices/tesoreria.ts`): banco, capital, TNA, sistema francés/alemán/manual y cuadro de cuotas (Json). La acreditación es un `MovimientoBanco` PRESTAMO; las cuotas NO se registran: el banco las debita el día del vencimiento. Precancelar / anular.
+- **Calendario de vencimientos** (`src/domain/vencimientos.ts`): cheques/eCheqs propios de OP, cuotas, `Vencimiento` programados (alquiler, sueldos, VEP… con serie mensual/semanal; pagar = egreso de banco o caja) y facturas de proveedores con saldo. `proyeccionBancos` avisa el primer día en rojo de cada banco.
+- **Posición financiera** y **movimientos de fondos** (`src/domain/posicion.ts`): el tablero y la planilla de movimientos de los dueños, en vivo. Páginas en `/tesoreria/{posicion,vencimientos,fondos,prestamos}` (también en el módulo General).
+- Cheque rechazado → nota de débito (ND) automática al cliente (`Cheque.notaDebitoId`); volver a cartera la anula si no se cobró.
+- Sucursales y depósitos se crean y eliminan desde el módulo Sucursales; eliminar solo si nada los referencia (`usosDe` en el slice de configuración).
+
 ### Adjuntos
 Los archivos viven en **Vercel Blob privado** (`aceros-rnf/{entidadTipo}/{entidadId}/{clave}-{nombre}`); la metadata `Adjunto` en la base. Helper `src/lib/adjuntos.ts` (`guardarAdjunto`, `obtenerUrl`, `descargarAdjunto`, `eliminarAdjunto`). El remito firmado (categoría REMITO_FIRMADO) setea `firmadoAdjuntoId`.
 

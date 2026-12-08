@@ -8,12 +8,12 @@
  *   extracciones, transferencias entre bancos y lo registrado desde la conciliación).
  * Cada movimiento sabe de qué documento viene, para ir a la venta o compra que lo originó.
  */
-import type { Banco, Caja, Cheque, Cobranza, EstadoInicial, MovimientoBanco, MovimientoCaja, PagoProveedor } from "./types";
+import type { Banco, Caja, Cheque, Cobranza, EstadoInicial, MovimientoBanco, MovimientoCaja, PagoProveedor, Prestamo } from "./types";
 import { saldoCaja } from "./caja";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-export type OrigenMovBanco = "RECIBO" | "ORDEN_PAGO" | "CHEQUE" | "MANUAL" | "CONCILIACION";
+export type OrigenMovBanco = "RECIBO" | "ORDEN_PAGO" | "CHEQUE" | "MANUAL" | "CONCILIACION" | "PRESTAMO" | "VENCIMIENTO";
 
 export interface MovBanco {
   /** Clave estable: `${origen}:${id}:${n}` (la usa la conciliación). */
@@ -35,7 +35,7 @@ export interface MovBanco {
   aDebitar?: boolean;
 }
 
-type Datos = Pick<EstadoInicial, "cobranzas" | "pagosProveedores" | "cheques" | "movimientosBanco" | "clientes" | "proveedores">;
+type Datos = Pick<EstadoInicial, "cobranzas" | "pagosProveedores" | "cheques" | "movimientosBanco" | "clientes" | "proveedores"> & { prestamos?: Prestamo[] };
 
 /** Todos los movimientos de bancos (o de uno), sin los anulados, en orden cronológico. */
 export function movimientosDeBanco(db: Datos, bancoId?: string, hoy: string = new Date().toISOString()): MovBanco[] {
@@ -72,7 +72,17 @@ export function movimientosDeBanco(db: Datos, bancoId?: string, hoy: string = ne
   }
   for (const m of db.movimientosBanco as MovimientoBanco[]) {
     if (m.anulado || (bancoId && m.bancoId !== bancoId)) continue;
-    out.push({ clave: `${m.referenciaTipo === "CONCILIACION" ? "CONCILIACION" : m.referenciaTipo === "CHEQUE" ? "CHEQUE" : "MANUAL"}:${m.id}:0`, bancoId: m.bancoId, fecha: m.fecha, signo: m.signo, importe: r2(m.importe), concepto: m.concepto, origen: m.referenciaTipo === "CONCILIACION" ? "CONCILIACION" : m.referenciaTipo === "CHEQUE" ? "CHEQUE" : "MANUAL", referenciaId: m.referenciaId ?? m.id, razonSocialId: m.razonSocialId, categoria: m.categoria, manualId: m.id });
+    const origen: OrigenMovBanco = m.referenciaTipo === "CONCILIACION" || m.referenciaTipo === "CHEQUE" || m.referenciaTipo === "PRESTAMO" || m.referenciaTipo === "VENCIMIENTO" ? m.referenciaTipo : "MANUAL";
+    out.push({ clave: `${origen}:${m.id}:0`, bancoId: m.bancoId, fecha: m.fecha, signo: m.signo, importe: r2(m.importe), concepto: m.concepto, origen, referenciaId: m.referenciaId ?? m.id, razonSocialId: m.razonSocialId, categoria: m.categoria, manualId: m.id });
+  }
+  // Cuotas de préstamos: el banco las debita solo el día del vencimiento. Las que vienen no se
+  // restan como "a debitar" (serían todo el préstamo): están en el calendario y en la proyección.
+  for (const p of db.prestamos ?? []) {
+    if (p.anulado || (bancoId && p.bancoId !== bancoId)) continue;
+    for (const c of p.cuotas) {
+      if (c.cancelada || c.vencimiento > hoy) continue;
+      out.push({ clave: `PRESTAMO:${p.id}:${c.numero}`, bancoId: p.bancoId, fecha: c.vencimiento, signo: -1, importe: r2(c.importe), concepto: `Cuota ${c.numero}/${p.cuotas.length} · ${p.descripcion}`, origen: "PRESTAMO", referenciaId: p.id, razonSocialId: p.razonSocialId, categoria: "Préstamos" });
+    }
   }
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.clave.localeCompare(b.clave));
 }

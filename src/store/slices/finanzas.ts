@@ -510,14 +510,54 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
         exigir(tx, "ctacte.cobrar");
         const ch = tx.must("cheques", id);
         if (ch.estado === "ENTREGADO") throw new ErrorNegocio("El cheque ya fue entregado a un proveedor.");
-        tx.patch("cheques", id, { estado });
+        if (ch.estado === estado && estado !== "DEPOSITADO") throw new ErrorNegocio("El cheque ya está en ese estado.");
+        const rcCheque = tx.find("cobranzas", ch.cobranzaId);
+        let notaDebitoId = ch.notaDebitoId;
+        let fechaRechazo = ch.fechaRechazo;
+        // Sale de rechazado: la nota de débito se anula si todavía no se cobró nada de ella.
+        if (ch.estado === "RECHAZADO" && estado !== "RECHAZADO" && notaDebitoId) {
+          const nd = tx.find("comprobantes", notaDebitoId);
+          if (nd && nd.estado !== "ANULADO") {
+            if (nd.saldoPendiente < nd.total - 0.009) throw new ErrorNegocio(`La nota de débito ${nd.numero} del rechazo ya se cobró en parte: no se puede cambiar el estado.`);
+            tx.patch("comprobantes", nd.id, { estado: "ANULADO", saldoPendiente: 0, motivoAnulacion: "El cheque dejó de estar rechazado" });
+          }
+          notaDebitoId = undefined;
+          fechaRechazo = undefined;
+        }
+        // Rechazado: la deuda vuelve a la cuenta del cliente con una nota de débito por el importe del cheque.
+        if (estado === "RECHAZADO" && ch.estado !== "RECHAZADO") {
+          const cli = tx.must("clientes", ch.clienteId);
+          const circuito = rcCheque?.circuito ?? 2;
+          const sucursalId = rcCheque?.sucursalId ?? cli.sucursalPreferidaId;
+          const nd: Comprobante = {
+            id: newId("cmp"),
+            tipo: "NOTA_DEBITO",
+            circuito,
+            numero: tx.numero("ND", circuito, sucursalId ? puntoVentaDe(tx, sucursalId) : "0001"),
+            clienteId: cli.id,
+            razonSocialId: rcCheque?.razonSocialId,
+            sucursalId,
+            fecha: tx.ahora,
+            vencimiento: tx.ahora,
+            subtotal: r2(ch.importe),
+            iva: 0,
+            total: r2(ch.importe),
+            saldoPendiente: r2(ch.importe),
+            estado: "PENDIENTE",
+            observaciones: `Cheque rechazado ${ch.tipo === "ECHEQ" ? "eCheq " : ""}${ch.banco} Nº ${ch.numero}${rcCheque ? ` (recibo ${rcCheque.numero})` : ""}`,
+            ...tx.meta(),
+          };
+          tx.insert("comprobantes", nd);
+          notaDebitoId = nd.id;
+          fechaRechazo = tx.ahora;
+        }
+        tx.patch("cheques", id, { estado, notaDebitoId, fechaRechazo });
         // El depósito anterior (si lo había) deja de contar.
         for (const m of tx.get("movimientosBanco")) if (m.referenciaTipo === "CHEQUE" && m.referenciaId === id && !m.anulado) tx.patch("movimientosBanco", m.id, { anulado: true, motivoAnulacion: `Cheque ${estado === "RECHAZADO" ? "rechazado" : "cambiado de estado"}` });
         if (estado === "DEPOSITADO" && bancoId) {
           const b = tx.must("bancos", bancoId);
           if (!b.activo) throw new ErrorNegocio(`${b.nombre} está dado de baja.`);
-          const rc = tx.find("cobranzas", ch.cobranzaId);
-          tx.insert("movimientosBanco", { id: newId("mbc"), bancoId: b.id, razonSocialId: rc?.razonSocialId, fecha: ch.fechaCobro > tx.ahora ? ch.fechaCobro : tx.ahora, tipo: "DEPOSITO", signo: 1, importe: r2(ch.importe), concepto: `Depósito ${ch.tipo === "ECHEQ" ? "eCheq" : "cheque"} ${ch.banco} Nº ${ch.numero}`, referenciaTipo: "CHEQUE", referenciaId: ch.id, usuarioId: tx.usuarioId, ...tx.meta() });
+          tx.insert("movimientosBanco", { id: newId("mbc"), bancoId: b.id, razonSocialId: rcCheque?.razonSocialId, fecha: ch.fechaCobro > tx.ahora ? ch.fechaCobro : tx.ahora, tipo: "DEPOSITO", signo: 1, importe: r2(ch.importe), concepto: `Depósito ${ch.tipo === "ECHEQ" ? "eCheq" : "cheque"} ${ch.banco} Nº ${ch.numero}`, referenciaTipo: "CHEQUE", referenciaId: ch.id, usuarioId: tx.usuarioId, ...tx.meta() });
         }
         tx.auditar("Cambió estado de cheque", "Cheque", id, `${ch.banco} Nº ${ch.numero} → ${estado}${bancoId ? ` · ${tx.find("bancos", bancoId)?.nombre ?? ""}` : ""}`);
       }),
@@ -593,6 +633,8 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
         const m = tx.must("movimientosBanco", id);
         if (m.anulado) throw new ErrorNegocio("Ya está anulado.");
         if (m.referenciaTipo === "CHEQUE") throw new ErrorNegocio("Es el depósito de un cheque: cambiá el estado del cheque en la cartera.");
+        if (m.referenciaTipo === "PRESTAMO") throw new ErrorNegocio("Es la acreditación de un préstamo: anulá el préstamo desde Préstamos.");
+        if (m.referenciaTipo === "VENCIMIENTO") throw new ErrorNegocio("Es el pago de un vencimiento: anulá el pago desde el calendario de vencimientos.");
         const motivoTxt = motivo.trim() || "Anulado";
         const grupo = m.grupoId ? tx.get("movimientosBanco").filter((x) => x.grupoId === m.grupoId) : [m];
         for (const x of grupo) tx.patch("movimientosBanco", x.id, { anulado: true, motivoAnulacion: motivoTxt });
@@ -609,7 +651,7 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
         exigir(tx, "caja.administrar");
         const b = tx.must("bancos", data.bancoId);
         if (!data.lineas.length) throw new ErrorNegocio("El extracto no tiene movimientos.");
-        const movs = movimientosDeBanco({ cobranzas: tx.get("cobranzas"), pagosProveedores: tx.get("pagosProveedores"), cheques: tx.get("cheques"), movimientosBanco: tx.get("movimientosBanco"), clientes: tx.get("clientes"), proveedores: tx.get("proveedores") }, b.id, tx.ahora);
+        const movs = movimientosDeBanco({ cobranzas: tx.get("cobranzas"), pagosProveedores: tx.get("pagosProveedores"), cheques: tx.get("cheques"), movimientosBanco: tx.get("movimientosBanco"), clientes: tx.get("clientes"), proveedores: tx.get("proveedores"), prestamos: tx.get("prestamos") }, b.id, tx.ahora);
         const r = conciliar(data.lineas, movs, { toleranciaDias: data.toleranciaDias });
         const sugeridos = new Map(ajustesSugeridos(r).map((a) => [a.indice, a]));
         const concId = newId("conc");

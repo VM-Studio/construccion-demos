@@ -79,3 +79,45 @@ export const registrarConciliacion = z.tuple([
     observaciones: texto.optional(),
   }),
 ]);
+
+// ── Préstamos y calendario de vencimientos ──
+const cuotaPrestamo = z.object({ numero: z.number().int().positive(), vencimiento: fecha, capital: monto, interes: monto, importe: monto, cancelada: z.boolean().optional() });
+export const guardarPrestamo = z.tuple([
+  z.object({
+    bancoId: ref,
+    razonSocialId: ref.optional(),
+    descripcion: texto,
+    capital: monto,
+    tasaNominalAnual: z.number().finite().min(0).max(1000),
+    sistema: z.enum(["FRANCES", "ALEMAN", "MANUAL"]),
+    cantidadCuotas: z.number().int().min(1).max(360),
+    fechaOtorgamiento: fecha,
+    fechaPrimeraCuota: fecha,
+    cuotas: lista(cuotaPrestamo, 360).optional(),
+    acreditar: z.boolean(),
+    observaciones: texto.optional(),
+  }),
+  id.optional(),
+]);
+export const precancelarPrestamo = z.tuple([id, z.object({ fecha, importe: monto })]);
+export const anularPrestamo = z.tuple([id, texto.optional()]);
+const medioVencimiento = z.enum(["BANCO", "EFECTIVO", "VEP", "CHEQUE", "OTRO"]);
+export const guardarVencimiento = z.tuple([
+  z.object({
+    fecha,
+    concepto: texto,
+    categoria: texto,
+    importe: monto,
+    medio: medioVencimiento,
+    bancoId: ref.optional(),
+    cajaId: ref.optional(),
+    razonSocialId: ref.optional(),
+    numeroCheque: texto.optional(),
+    observaciones: texto.optional(),
+    repetir: z.object({ cada: z.enum(["MENSUAL", "SEMANAL"]), veces: z.number().int().min(1).max(60) }).optional(),
+  }),
+  id.optional(),
+]);
+export const pagarVencimiento = z.tuple([id, z.object({ fecha, importe: monto, bancoId: ref.optional(), cajaId: ref.optional() })]);
+export const anularPagoVencimiento = z.tuple([id]);
+export const eliminarVencimiento = z.tuple([id, z.boolean().optional()]);

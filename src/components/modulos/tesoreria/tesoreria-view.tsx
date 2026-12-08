@@ -35,7 +35,7 @@ import { formatUSD } from "@/lib/tipo-cambio";
 import { PRESETS_LISTADO, diaLocal, periodoDesdePreset, type Periodo } from "@/lib/periodos";
 import { cn } from "@/lib/utils";
 
-const deInput = (v: string) => {
+export const deInput = (v: string) => {
   const [y, m, d] = v.split("-").map(Number);
   const n = new Date();
   return new Date(y, m - 1, d, n.getHours(), n.getMinutes()).toISOString();
@@ -43,7 +43,7 @@ const deInput = (v: string) => {
 
 export const CATEGORIAS_BANCO = ["Impuesto a los débitos y créditos", "Comisiones bancarias", "IVA bancario", "Percepciones y retenciones", "Impuesto de sellos", "Intereses", "Gastos bancarios", "Ingreso sin identificar", "Aporte de socios", "Retiro de socios", "Sueldos", "Servicios", "Otros"];
 
-export const ORIGEN_LABEL: Record<MovBanco["origen"], string> = { RECIBO: "Cobro", ORDEN_PAGO: "Pago", CHEQUE: "Cheque depositado", MANUAL: "Manual", CONCILIACION: "Conciliación" };
+export const ORIGEN_LABEL: Record<MovBanco["origen"], string> = { RECIBO: "Cobro", ORDEN_PAGO: "Pago", CHEQUE: "Cheque depositado", MANUAL: "Manual", CONCILIACION: "Conciliación", PRESTAMO: "Préstamo", VENCIMIENTO: "Vencimiento pagado" };
 
 /** Link al documento que originó el movimiento (el recibo lleva a la venta que pagó). */
 export function origenMovimiento(db: Pick<EstadoInicial, "cobranzas" | "comprobantes">, m: MovBanco): { href: string; texto: string }[] {
@@ -55,14 +55,16 @@ export function origenMovimiento(db: Pick<EstadoInicial, "cobranzas" | "comproba
   if (m.origen === "ORDEN_PAGO") return [{ href: `/compras/ordenes-pago?id=${m.referenciaId}`, texto: "Orden de pago" }];
   if (m.origen === "CHEQUE") return [{ href: "/cuentas-corrientes/cheques", texto: "Cartera de cheques" }];
   if (m.origen === "CONCILIACION") return [{ href: `/tesoreria/conciliacion?id=${m.referenciaId}`, texto: "Conciliación" }];
+  if (m.origen === "PRESTAMO") return [{ href: `/tesoreria/prestamos?id=${m.referenciaId}`, texto: "Préstamo" }];
+  if (m.origen === "VENCIMIENTO") return [{ href: `/tesoreria/vencimientos?id=${m.referenciaId}`, texto: "Calendario de vencimientos" }];
   return [];
 }
 
 function useMovimientosBanco(bancoId?: string) {
   const db = useDb();
   return React.useMemo(
-    () => movimientosDeBanco({ cobranzas: db.cobranzas, pagosProveedores: db.pagosProveedores, cheques: db.cheques, movimientosBanco: db.movimientosBanco ?? [], clientes: db.clientes, proveedores: db.proveedores }, bancoId),
-    [db.cobranzas, db.pagosProveedores, db.cheques, db.movimientosBanco, db.clientes, db.proveedores, bancoId],
+    () => movimientosDeBanco({ cobranzas: db.cobranzas, pagosProveedores: db.pagosProveedores, cheques: db.cheques, movimientosBanco: db.movimientosBanco ?? [], clientes: db.clientes, proveedores: db.proveedores, prestamos: db.prestamos ?? [] }, bancoId),
+    [db.cobranzas, db.pagosProveedores, db.cheques, db.movimientosBanco, db.clientes, db.proveedores, db.prestamos, bancoId],
   );
 }
 
@@ -264,7 +266,7 @@ export function MovimientosBancoView() {
     { key: "i", header: "Ingreso", align: "right", cell: (m) => (m.signo === 1 ? <span className="tnum text-success">{formatMoney(m.importe)}</span> : null) },
     { key: "e", header: "Egreso", align: "right", cell: (m) => (m.signo === -1 ? <span className={cn("tnum", m.aDebitar && "text-muted")}>{formatMoney(m.importe)}</span> : null) },
     { key: "s", header: "Saldo", align: "right", cell: (m) => (m.saldo === null ? <span className="text-disabled">—</span> : <span className="font-medium tnum">{formatMoney(m.saldo)}</span>) },
-    { key: "a", header: "", align: "right", cell: (m) => (puedeOperar && m.manualId && m.origen !== "CHEQUE" ? <Button size="icon-sm" variant="ghost" aria-label="Anular movimiento" onClick={(e) => { e.stopPropagation(); setAnular(m); }}><Ban className="text-muted" /></Button> : null) },
+    { key: "a", header: "", align: "right", cell: (m) => (puedeOperar && m.manualId && (m.origen === "MANUAL" || m.origen === "CONCILIACION") ? <Button size="icon-sm" variant="ghost" aria-label="Anular movimiento" onClick={(e) => { e.stopPropagation(); setAnular(m); }}><Ban className="text-muted" /></Button> : null) },
   ];
 
   return (

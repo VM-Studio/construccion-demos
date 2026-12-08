@@ -842,6 +842,9 @@ export interface Cheque extends Entidad {
   estado: EstadoCheque;
   proveedorId?: string;
   pagoProveedorId?: string;
+  /** Rechazado: fecha del rechazo y nota de débito al cliente (pendiente de cobrar mientras tenga saldo). */
+  fechaRechazo?: string;
+  notaDebitoId?: string;
 }
 
 // ───────────────────────── Caja chica ─────────────────────────
@@ -857,7 +860,7 @@ export interface Caja extends Entidad {
 }
 
 export type TipoMovimientoCaja = "INGRESO" | "EGRESO" | "TRANSFERENCIA" | "PRESTAMO" | "DEVOLUCION_PRESTAMO" | "APERTURA" | "AJUSTE";
-export type ReferenciaCaja = "RECIBO" | "ORDEN_PAGO" | "MANUAL" | "ARQUEO" | "BANCO";
+export type ReferenciaCaja = "RECIBO" | "ORDEN_PAGO" | "MANUAL" | "ARQUEO" | "BANCO" | "VENCIMIENTO";
 
 export interface MovimientoCaja extends Entidad {
   cajaId: string;
@@ -900,6 +903,8 @@ export interface Banco extends Entidad {
   descripcion?: string;
   saldoInicial: number;
   saldoInicialFecha?: string;
+  /** Titular de la cuenta (solo para agrupar saldos por empresa). */
+  razonSocialId?: string;
   activo: boolean;
   orden: number;
 }
@@ -916,7 +921,7 @@ export interface MovimientoBanco extends Entidad {
   importe: number;
   concepto: string;
   categoria?: string;
-  referenciaTipo?: "CONCILIACION" | "MANUAL" | "CHEQUE";
+  referenciaTipo?: "CONCILIACION" | "MANUAL" | "CHEQUE" | "PRESTAMO" | "VENCIMIENTO";
   referenciaId?: string;
   grupoId?: string;
   cajaId?: string;
@@ -943,6 +948,64 @@ export interface LineaConciliacion {
 }
 
 /** Conciliación de un extracto bancario contra lo registrado en el sistema. */
+export type SistemaAmortizacion = "FRANCES" | "ALEMAN" | "MANUAL";
+
+export interface CuotaPrestamo {
+  numero: number;
+  vencimiento: string;
+  capital: number;
+  interes: number;
+  /** Lo que debita el banco (capital + interés + IVA y gastos si se cargan a mano). */
+  importe: number;
+  /** Precancelada: no se debita. */
+  cancelada?: boolean;
+}
+
+/** Préstamo bancario: entra al banco al acreditarse y sale en cuotas que el banco debita en cada vencimiento. */
+export interface Prestamo extends Entidad {
+  bancoId: string;
+  razonSocialId?: string;
+  descripcion: string;
+  capital: number;
+  tasaNominalAnual: number;
+  sistema: SistemaAmortizacion;
+  cantidadCuotas: number;
+  fechaOtorgamiento: string;
+  fechaPrimeraCuota: string;
+  cuotas: CuotaPrestamo[];
+  acreditacionId?: string;
+  canceladoEn?: string;
+  anulado?: boolean;
+  motivoAnulacion?: string;
+  observaciones?: string;
+  usuarioId: string;
+}
+
+export type MedioVencimiento = "BANCO" | "EFECTIVO" | "VEP" | "CHEQUE" | "OTRO";
+export type EstadoVencimiento = "PENDIENTE" | "PAGADO" | "ANULADO";
+
+/** Pago programado del calendario de vencimientos (alquiler, sueldos, aguinaldo, cargas sociales, impuestos…). */
+export interface Vencimiento extends Entidad {
+  fecha: string;
+  concepto: string;
+  categoria: string;
+  importe: number;
+  medio: MedioVencimiento;
+  bancoId?: string;
+  cajaId?: string;
+  razonSocialId?: string;
+  proveedorId?: string;
+  numeroCheque?: string;
+  serieId?: string;
+  estado: EstadoVencimiento;
+  pagadoEn?: string;
+  importePagado?: number;
+  movimientoBancoId?: string;
+  movimientoCajaId?: string;
+  observaciones?: string;
+  usuarioId: string;
+}
+
 export interface ConciliacionBancaria extends Entidad {
   bancoId: string;
   desde: string;
@@ -1072,6 +1135,8 @@ export interface EstadoInicial {
   bancos: Banco[];
   movimientosBanco: MovimientoBanco[];
   conciliaciones: ConciliacionBancaria[];
+  prestamos: Prestamo[];
+  vencimientos: Vencimiento[];
   auditoria: Auditoria[];
   config: Configuracion;
   numeradores: Numeradores;

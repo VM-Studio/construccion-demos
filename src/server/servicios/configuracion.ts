@@ -16,3 +16,5 @@ export const guardarRazonSocial = servicio("guardarRazonSocial");
 export const eliminarRazonSocial = servicio("eliminarRazonSocial");
 export const guardarBanco = servicio("guardarBanco");
 export const eliminarBanco = servicio("eliminarBanco");
+export const eliminarSucursal = servicio("eliminarSucursal");
+export const eliminarDeposito = servicio("eliminarDeposito");

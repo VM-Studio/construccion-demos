@@ -364,14 +364,10 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
         confirmLabel="Anular venta"
         variant="danger"
         onConfirm={async () => {
-          if (!motivoAnulacion.trim()) {
-            toast.error("Indicá el motivo.");
-            return false;
-          }
           return run(await useStore.getState().anularVenta(np.id, motivoAnulacion.trim()), "Venta anulada");
         }}
       >
-        <FormField label="Motivo" required htmlFor="anv-m">
+        <FormField label="Motivo (opcional)" htmlFor="anv-m">
           <Input id="anv-m" value={motivoAnulacion} onChange={(e) => setMotivoAnulacion(e.target.value)} placeholder="Ej. el cliente se arrepintió" />
         </FormField>
       </ConfirmDialog>

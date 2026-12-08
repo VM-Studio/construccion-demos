@@ -488,6 +488,8 @@ export interface ItemVenta {
   descuentoPct: number;
   /** Unidad en la que se cotizó/vendió (la alternativa del artículo); `cantidad` siempre en la unidad base. */
   unidadVenta?: Unidad;
+  /** Cotización: observación de la línea para el cliente (opcional, sale en el documento). */
+  observacion?: string;
 }
 
 export interface Cotizacion extends Entidad, ConTipoCambio {

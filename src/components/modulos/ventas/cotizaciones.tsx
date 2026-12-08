@@ -84,7 +84,7 @@ export async function descargarPdfCotizacion(cot: Cotizacion, db: Db) {
     filas: cot.items.map((i) => {
       const p = db.productos.find((x) => x.id === i.productoId);
       const l = presentarLinea(i, p);
-      return [p?.codigo ?? "", p?.nombre ?? "", l.texto, m(l.precio), i.descuentoPct ? `${formatNumber(i.descuentoPct, 1)} %` : "", m(i.cantidad * i.precioUnitario * (1 - i.descuentoPct / 100))];
+      return [p?.codigo ?? "", [p?.nombre ?? "", i.observacion ? `Obs.: ${i.observacion}` : ""].filter(Boolean).join("\n"), l.texto, m(l.precio), i.descuentoPct ? `${formatNumber(i.descuentoPct, 1)} %` : "", m(i.cantidad * i.precioUnitario * (1 - i.descuentoPct / 100))];
     }),
     totales: [
       { etiqueta: "Subtotal", valor: m(cot.subtotal) },
@@ -135,7 +135,7 @@ export function CotizacionDocumento({ cot }: { cot: Cotizacion }) {
         rows={cot.items.map((i) => {
           const p = db.productos.find((x) => x.id === i.productoId);
           const l = presentarLinea(i, p);
-          return [p?.codigo, p?.nombre, l.texto, m(l.precio), i.descuentoPct ? `${i.descuentoPct} %` : "", m(i.cantidad * i.precioUnitario * (1 - i.descuentoPct / 100))];
+          return [p?.codigo, <>{p?.nombre}{i.observacion && <span className="block text-[10px] italic">Obs.: {i.observacion}</span>}</>, l.texto, m(l.precio), i.descuentoPct ? `${i.descuentoPct} %` : "", m(i.cantidad * i.precioUnitario * (1 - i.descuentoPct / 100))];
         })}
       />
       <dl className="ml-auto mt-3 grid w-64 grid-cols-[1fr_auto] gap-y-1 text-[11px]">
@@ -435,14 +435,14 @@ function CotizacionDialog({ cot, plantilla, rapida: rapidaInicial, clienteInicia
   const [descuento, setDescuento] = React.useState(fuente?.descuentoPct ?? 0);
   const [obs, setObs] = React.useState(cot?.observaciones ?? "");
   const [items, setItems] = React.useState<LineaCot[]>(() => {
-    if (cot) return cot.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta }));
+    if (cot) return cot.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, observacion: i.observacion }));
     if (!plantilla) return [];
     const listaIni = plantilla.clienteId ? (db.clientes.find((c) => c.id === plantilla.clienteId)?.listaPreciosId ?? "lst_gen") : listaSugerida(plantilla.tipoCliente ?? "CONSUMIDOR_FINAL", db);
     return plantilla.items
       .filter((i) => db.productos.some((p) => p.id === i.productoId && p.activo))
       .map((i) => {
         const hoy = precioLista(i.productoId, listaIni, db);
-        return { id: newId("l"), productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: hoy > 0 ? hoy : i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta };
+        return { id: newId("l"), productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: hoy > 0 ? hoy : i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, observacion: i.observacion };
       });
   });
   const [moneda, setMoneda] = React.useState<Moneda>(fuente?.moneda ?? "ARS");
@@ -469,7 +469,7 @@ function CotizacionDialog({ cot, plantilla, rapida: rapidaInicial, clienteInicia
     if (!rapida && !clienteId) return toast.error("Elegí un cliente.");
     if (!items.length) return toast.error("Agregá al menos un artículo.");
     setGuardando(aceptar ? "ACEPTAR" : estado);
-    const its: ItemVenta[] = items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId ?? (obraId || undefined), cantidad: i.cantidad, precioUnitario: i.precio ?? 0, costoUnitarioSnapshot: 0, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta }));
+    const its: ItemVenta[] = items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId ?? (obraId || undefined), cantidad: i.cantidad, precioUnitario: i.precio ?? 0, costoUnitarioSnapshot: 0, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, observacion: i.observacion?.trim() || undefined }));
     const r = await useStore.getState().guardarCotizacion(
       {
         ...(rapida ? { prospectoNombre: prospecto.nombre.trim(), prospectoTelefono: prospecto.telefono.trim() || undefined, tipoCliente: prospecto.tipo } : { clienteId, obraId: obraId || undefined }),
@@ -597,6 +597,7 @@ function CotizacionDialog({ cot, plantilla, rapida: rapidaInicial, clienteInicia
             precioDe={(p) => precioDe(p.id)}
             depositoId={db.sucursales.find((s) => s.id === sucursalId)?.depositoId}
             totales={{ descuentoPct: descuento, ivaPct: circuito === 1 ? db.config.ivaPct : 0, onDescuentoChange: setDescuento }}
+            observacionLinea={{ max: 60, placeholder: "Observación para el cliente (opcional)" }}
           />
           {enUSD && (() => {
             const t = calcularTotales(items.map((i) => ({ cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct })), descuento, circuito === 1 ? db.config.ivaPct : 0);

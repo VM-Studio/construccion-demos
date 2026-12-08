@@ -22,6 +22,8 @@ export interface LineaBase {
   descuentoPct?: number;
   /** Unidad en que se carga la línea (la alternativa del artículo, ej. TN). Cantidad y precio quedan en la base. */
   unidadVenta?: Unidad;
+  /** Observación de la línea (cotizaciones: la ve el cliente). */
+  observacion?: string;
 }
 
 export interface ColumnaExtra<T> {
@@ -56,6 +58,7 @@ export function ItemsGrid<T extends LineaBase>({
   precioDe,
   ocultarTotales,
   fijo,
+  observacionLinea,
 }: {
   items: T[];
   onChange: (items: T[]) => void;
@@ -80,6 +83,8 @@ export function ItemsGrid<T extends LineaBase>({
   ocultarTotales?: boolean;
   /** Si devuelve texto, la línea no se puede quitar (el texto explica por qué). */
   fijo?: (item: T) => string | undefined;
+  /** Campo opcional de observación debajo de cada artículo (con su largo máximo). */
+  observacionLinea?: { max: number; placeholder?: string };
 }) {
   const db = useDb();
   const posiciones = usePosiciones();
@@ -151,6 +156,19 @@ export function ItemsGrid<T extends LineaBase>({
                       )}
                       {p.unidadesPorPallet && <span>{p.unidadesPorPallet} por pallet</span>}
                     </div>
+                    {observacionLinea &&
+                      (readOnly ? (
+                        i.observacion && <div className="mt-0.5 text-[12px] italic text-muted">{i.observacion}</div>
+                      ) : (
+                        <input
+                          aria-label={`Observación de ${p.nombre}`}
+                          value={i.observacion ?? ""}
+                          maxLength={observacionLinea.max}
+                          placeholder={observacionLinea.placeholder ?? "Observación (opcional)"}
+                          onChange={(e) => update(i.id, { observacion: e.target.value } as Partial<T>)}
+                          className="mt-1 h-7 w-full rounded-control border border-border bg-surface px-2 text-[12px] placeholder:text-disabled focus:border-ink focus:outline-none"
+                        />
+                      ))}
                     {aviso && <div className={cn("mt-0.5 text-[11px]", aviso.tono === "danger" ? "text-danger" : aviso.tono === "warning" ? "text-warning" : "text-muted")}>{aviso.texto}</div>}
                   </td>
                   <td className="px-3 py-2">

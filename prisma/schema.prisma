@@ -734,6 +734,8 @@ model ItemCotizacion {
   descuentoPct          Decimal    @db.Decimal(7, 3)
   /// Unidad en la que se vendió (si es la alternativa del artículo, ej. TN).
   unidadVenta           Unidad?
+  /// Observación opcional de la línea que ve el cliente en la cotización.
+  observacion           String?
 
   @@index([cotizacionId])
 }

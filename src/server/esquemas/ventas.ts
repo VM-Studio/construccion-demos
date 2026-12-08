@@ -52,7 +52,7 @@ const cotizacionInput = z.object({
   circuito,
   fecha,
   validezDias: z.number().int().nonnegative().max(3650),
-  items: lista(itemVenta),
+  items: lista(itemVenta.extend({ observacion: z.string().trim().max(60, "La observación de cada artículo es de hasta 60 caracteres.").optional() })),
   descuentoPct: porcentaje,
   observaciones: texto.optional(),
   moneda: moneda.optional(),
@@ -118,7 +118,7 @@ const aceptacion = z.object({
 
 
 export const crearVenta = z.tuple([notaPedidoInput, opcionesConfirmacion.optional(), extrasVenta, id.optional()]);
-export const anularVenta = z.tuple([id, texto]);
+export const anularVenta = z.tuple([id, texto.optional()]);
 export const recuperarVenta = z.tuple([id]);
 export const anularFactura = z.tuple([id, texto]);
 export const aceptarCotizacion = z.tuple([id, aceptacion]);

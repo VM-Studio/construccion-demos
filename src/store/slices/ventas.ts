@@ -673,9 +673,10 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     const np = tx.must("notasPedido", npId);
     if (np.estado === "ANULADA") throw new ErrorNegocio("La venta ya está anulada.");
     if (np.estado === "BORRADOR") throw new ErrorNegocio("Es un borrador: eliminalo.");
-    if (!motivo.trim()) throw new ErrorNegocio("Indicá el motivo de la anulación.");
+    // El motivo es opcional: sin motivo, los comprobantes y recibos dicen "Anulación de la venta".
+    const motivoDocs = motivo.trim() || `Anulación de la venta ${np.numero ?? ""}`.trim();
     // 1. Comprobantes (y con ellos los cobros).
-    for (const c of tx.get("comprobantes").filter((x) => np.comprobanteIds.includes(x.id) && x.tipo === "FACTURA" && x.estado !== "ANULADO")) anularFacturaTx(tx, c.id, motivo.trim());
+    for (const c of tx.get("comprobantes").filter((x) => np.comprobanteIds.includes(x.id) && x.tipo === "FACTURA" && x.estado !== "ANULADO")) anularFacturaTx(tx, c.id, motivoDocs);
     // 2. Remitos: los abiertos se anulan; lo entregado vuelve al stock con un remito de devolución.
     const entregado = np.items.filter((i) => i.entregados > 0);
     for (const rid of np.remitoIds) {
@@ -709,8 +710,8 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     }
     // 3. Despachos pendientes.
     for (const d of tx.get("despachos")) if (d.notaPedidoId === np.id && d.estado !== "ENTREGADO" && d.estado !== "CANCELADO" && d.estado !== "FINALIZADO") tx.patch("despachos", d.id, { estado: "CANCELADO" });
-    tx.patch("notasPedido", np.id, { estado: "ANULADA", pendienteEntrega: false, motivoAnulacion: motivo.trim(), anuladaEn: tx.ahora });
-    tx.auditar("Anuló venta", "NotaPedido", np.id, `${np.numero} · ${motivo.trim()}`);
+    tx.patch("notasPedido", np.id, { estado: "ANULADA", pendienteEntrega: false, motivoAnulacion: motivo.trim() || undefined, anuladaEn: tx.ahora });
+    tx.auditar("Anuló venta", "NotaPedido", np.id, [np.numero, motivo.trim()].filter(Boolean).join(" · "));
     if (np.acopioId) actualizarEstadoAcopio(tx, np.acopioId);
   };
 
@@ -718,7 +719,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
   const armarCotizacion = (tx: Tx, data: CotizacionInput) => {
     const cliente = data.clienteId ? tx.must("clientes", data.clienteId) : undefined;
     if (!cliente && !data.prospectoNombre?.trim()) throw new ErrorNegocio("Elegí un cliente o cargá el nombre de quien consulta.");
-    const items = data.items.filter((i) => i.productoId && i.cantidad > 0).map((i) => ({ ...i, id: i.id || newId("icot"), costoUnitarioSnapshot: tx.find("productos", i.productoId)?.costoPromedio ?? 0 }));
+    const items = data.items.filter((i) => i.productoId && i.cantidad > 0).map((i) => ({ ...i, id: i.id || newId("icot"), costoUnitarioSnapshot: tx.find("productos", i.productoId)?.costoPromedio ?? 0, observacion: i.observacion?.trim().slice(0, 60) || undefined }));
     if (!items.length) throw new ErrorNegocio("Agregá al menos un producto con cantidad.");
     const t = calcularTotales(items, data.descuentoPct, data.circuito === 1 ? tx.config.ivaPct : 0);
     const moneda = cliente ? monedaDocumento(cliente, data.moneda) : "ARS";
@@ -962,7 +963,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
      * comprobantes (con nota de crédito si ya estaban autorizados por ARCA), remitos (lo entregado
      * vuelve al stock con un remito de devolución) y despachos. Queda en "Ventas anuladas".
      */
-    anularVenta: (npId: string, motivo: string) =>
+    anularVenta: (npId: string, motivo = "") =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "ventas.anular");
         anularVentaTx(tx, npId, motivo);

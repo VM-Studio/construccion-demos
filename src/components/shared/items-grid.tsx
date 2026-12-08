@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { PackageOpen, Trash2 } from "lucide-react";
+import { Lock, PackageOpen, Trash2 } from "lucide-react";
 import { NumberInput } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useDb, usePosiciones, posicionEn } from "@/store/selectors";
@@ -9,8 +9,10 @@ import { calcularTotales } from "@/domain/ventas";
 import { formatMoney, formatNumber, formatQty, unidadCorta } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Producto, Unidad } from "@/domain/types";
-import { aBase, barrasDeHierroEnTN, deBase, esAlternativa, pareceBarrasEnTN, precioABase, precioEn, tieneAlternativa } from "@/domain/unidades";
+import { aBase, barrasDeHierroEnTN, deBase, equivalenteAlternativa, esAlternativa, pareceBarrasEnTN, precioABase, precioEn, tieneAlternativa, unidadEquivalente, unidadesDe } from "@/domain/unidades";
+import { opcionesCalculadora } from "@/domain/sueltos";
 import { ProductoPicker } from "./producto-picker";
+import { BotonCalculadora, CalculadoraUnidades, materialDe } from "./calculadora-unidades";
 
 export interface LineaBase {
   id: string;
@@ -20,6 +22,8 @@ export interface LineaBase {
   descuentoPct?: number;
   /** Unidad en que se carga la línea (la alternativa del artículo, ej. TN). Cantidad y precio quedan en la base. */
   unidadVenta?: Unidad;
+  /** Observación de la línea (cotizaciones: la ve el cliente). */
+  observacion?: string;
 }
 
 export interface ColumnaExtra<T> {
@@ -53,6 +57,8 @@ export function ItemsGrid<T extends LineaBase>({
   filtroProductos,
   precioDe,
   ocultarTotales,
+  fijo,
+  observacionLinea,
 }: {
   items: T[];
   onChange: (items: T[]) => void;
@@ -75,6 +81,10 @@ export function ItemsGrid<T extends LineaBase>({
   filtroProductos?: (p: Producto) => boolean;
   precioDe?: (p: Producto) => number | undefined;
   ocultarTotales?: boolean;
+  /** Si devuelve texto, la línea no se puede quitar (el texto explica por qué). */
+  fijo?: (item: T) => string | undefined;
+  /** Campo opcional de observación debajo de cada artículo (con su largo máximo). */
+  observacionLinea?: { max: number; placeholder?: string };
 }) {
   const db = useDb();
   const posiciones = usePosiciones();
@@ -83,13 +93,22 @@ export function ItemsGrid<T extends LineaBase>({
   const remove = (id: string) => onChange(items.filter((i) => i.id !== id));
   const usados = React.useMemo(() => new Set(items.map((i) => i.productoId)), [items]);
   // Hierro en toneladas: la cantidad también se puede cargar en barras (se guarda en TN).
-  const [enBarras, setEnBarras] = React.useState<Set<string>>(() => new Set());
+  // Se carga en barras cuando la línea tiene unidadVenta UN (el precio pasa a ser por barra).
+  const enBarras = { has: (id: string) => items.find((x) => x.id === id)?.unidadVenta === "UN" };
   const r3 = (n: number) => Math.round(n * 1000) / 1000;
   // Lo último tipeado en barras por línea (las toneladas se guardan con 3 decimales).
   const barrasTipeadas = React.useRef(new Map<string, number>());
   const barrasDe = (id: string, cantidad: number, bpt: number) => {
     const t = barrasTipeadas.current.get(id);
     return t !== undefined && r3(t / bpt) === cantidad ? t : Math.round(cantidad * bpt);
+  };
+
+  // Calculadora de unidades abierta para una línea.
+  const [calcDe, setCalcDe] = React.useState<string | null>(null);
+  const lineaCalc = calcDe ? items.find((i) => i.id === calcDe) : undefined;
+  const conCalculadora = (p: Producto) => {
+    const mat = materialDe(p, db.productos);
+    return !!mat && opcionesCalculadora(mat, db.productos).length > 1;
   };
 
   const subtotalLinea = (i: T) => i.cantidad * (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100);
@@ -137,6 +156,19 @@ export function ItemsGrid<T extends LineaBase>({
                       )}
                       {p.unidadesPorPallet && <span>{p.unidadesPorPallet} por pallet</span>}
                     </div>
+                    {observacionLinea &&
+                      (readOnly ? (
+                        i.observacion && <div className="mt-0.5 text-[12px] italic text-muted">{i.observacion}</div>
+                      ) : (
+                        <input
+                          aria-label={`Observación de ${p.nombre}`}
+                          value={i.observacion ?? ""}
+                          maxLength={observacionLinea.max}
+                          placeholder={observacionLinea.placeholder ?? "Observación (opcional)"}
+                          onChange={(e) => update(i.id, { observacion: e.target.value } as Partial<T>)}
+                          className="mt-1 h-7 w-full rounded-control border border-border bg-surface px-2 text-[12px] placeholder:text-disabled focus:border-ink focus:outline-none"
+                        />
+                      ))}
                     {aviso && <div className={cn("mt-0.5 text-[11px]", aviso.tono === "danger" ? "text-danger" : aviso.tono === "warning" ? "text-warning" : "text-muted")}>{aviso.texto}</div>}
                   </td>
                   <td className="px-3 py-2">
@@ -168,7 +200,7 @@ export function ItemsGrid<T extends LineaBase>({
                           <select
                             aria-label={`Cargar ${p.nombre} en`}
                             value={enBarras.has(i.id) ? "BARRAS" : "TN"}
-                            onChange={(e) => setEnBarras((s) => { const n = new Set(s); if (e.target.value === "BARRAS") n.add(i.id); else n.delete(i.id); return n; })}
+                            onChange={(e) => update(i.id, { unidadVenta: e.target.value === "BARRAS" ? "UN" : undefined } as Partial<T>)}
                             className="h-8 w-16 shrink-0 rounded-control border border-border-strong bg-surface px-1 text-[11px]"
                           >
                             <option value="TN">tn</option>
@@ -177,16 +209,18 @@ export function ItemsGrid<T extends LineaBase>({
                         ) : tieneAlternativa(p) ? (
                           <select
                             aria-label={`Unidad de ${p.nombre}`}
-                            value={i.unidadVenta === p.unidadAlternativa ? p.unidadAlternativa : p.unidad}
+                            value={esAlternativa(p, i.unidadVenta) ? i.unidadVenta : p.unidad}
                             onChange={(e) => update(i.id, { unidadVenta: e.target.value === p.unidad ? undefined : (e.target.value as Unidad) } as Partial<T>)}
                             className="h-8 w-14 shrink-0 rounded-control border border-border-strong bg-surface px-1 text-[11px]"
                           >
-                            <option value={p.unidad}>{unidadCorta(p.unidad)}</option>
-                            <option value={p.unidadAlternativa}>{unidadCorta(p.unidadAlternativa)}</option>
+                            {unidadesDe(p).map((u) => (
+                              <option key={u} value={u}>{unidadCorta(u)}</option>
+                            ))}
                           </select>
                         ) : (
                           <span className="w-9 shrink-0 text-[11px] text-muted">{unidadCorta(p.unidad)}</span>
                         )}
+                        {conCalculadora(p) && <BotonCalculadora className="shrink-0" label={`Calculadora de unidades para ${p.nombre}`} onClick={() => setCalcDe(i.id)} />}
                       </div>
                     )}
                     {bpt && i.cantidad > 0 && (
@@ -202,17 +236,16 @@ export function ItemsGrid<T extends LineaBase>({
                           className="font-medium underline underline-offset-2"
                           onClick={() => {
                             barrasTipeadas.current.set(i.id, i.cantidad);
-                            update(i.id, { cantidad: r3(i.cantidad / bpt) } as Partial<T>);
-                            setEnBarras((s) => new Set(s).add(i.id));
+                            update(i.id, { cantidad: r3(i.cantidad / bpt), unidadVenta: "UN" } as Partial<T>);
                           }}
                         >
                           Pasar a {formatQty(r3(i.cantidad / bpt), "TN")}
                         </button>
                       </div>
                     )}
-                    {tieneAlternativa(p) && i.cantidad > 0 && (
+                    {!bpt && tieneAlternativa(p) && i.cantidad > 0 && (
                       <div className="mt-0.5 text-right text-[11px] text-muted tnum">
-                        = {esAlternativa(p, i.unidadVenta) ? formatQty(i.cantidad, p.unidad) : formatQty(Math.round((i.cantidad / p.factorAlternativa) * 1000) / 1000, p.unidadAlternativa)}
+                        = {esAlternativa(p, i.unidadVenta) ? formatQty(i.cantidad, p.unidad) : formatQty(Math.round(equivalenteAlternativa(i.cantidad, p)! * 1000) / 1000, unidadEquivalente(p)!)}
                       </div>
                     )}
                   </td>
@@ -245,9 +278,15 @@ export function ItemsGrid<T extends LineaBase>({
                   {conPrecio && <td className="px-3 py-2 pt-3.5 text-right font-medium tnum">{formatMoney(subtotalLinea(i))}</td>}
                   {!readOnly && (
                     <td className="px-1 py-2">
-                      <Button variant="ghost" size="icon-sm" aria-label={`Quitar ${p.nombre}`} onClick={() => remove(i.id)}>
-                        <Trash2 className="text-muted" />
-                      </Button>
+                      {fijo?.(i) ? (
+                        <span className="flex size-7 items-center justify-center" title={fijo(i)}>
+                          <Lock className="size-3.5 text-disabled" />
+                        </span>
+                      ) : (
+                        <Button variant="ghost" size="icon-sm" aria-label={`Quitar ${p.nombre}`} onClick={() => remove(i.id)}>
+                          <Trash2 className="text-muted" />
+                        </Button>
+                      )}
                     </td>
                   )}
                 </tr>
@@ -300,6 +339,14 @@ export function ItemsGrid<T extends LineaBase>({
           </dl>
         )}
       </div>
+      <CalculadoraUnidades
+        open={!!lineaCalc}
+        onClose={() => setCalcDe(null)}
+        productoId={lineaCalc?.productoId}
+        cantidadInicial={lineaCalc?.cantidad}
+        unidadInicial={lineaCalc?.unidadVenta}
+        onUsar={readOnly || !lineaCalc ? undefined : (u) => update(lineaCalc.id, { cantidad: u.cantidad, unidadVenta: u.unidadVenta } as Partial<T>)}
+      />
     </div>
   );
 }

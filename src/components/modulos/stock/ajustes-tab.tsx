@@ -26,7 +26,7 @@ type Linea = LineaBase & { signo: 1 | -1; motivo: string; costoUnitario?: number
 
 const INVENTARIO = "INVENTARIO_INICIAL";
 
-export function AjustesTab({ abrirId, nuevo, productoInicial, motivoInicial }: { abrirId?: string | null; nuevo?: boolean; productoInicial?: string | null; motivoInicial?: string | null }) {
+export function AjustesTab({ abrirId, nuevo, productoInicial, motivoInicial, depositoInicial }: { abrirId?: string | null; nuevo?: boolean; productoInicial?: string | null; motivoInicial?: string | null; depositoInicial?: string | null }) {
   const db = useDb();
   const router = useRouter();
   const puede = usePuede("stock.ajustar");
@@ -35,7 +35,7 @@ export function AjustesTab({ abrirId, nuevo, productoInicial, motivoInicial }: {
   React.useEffect(() => setCreando(!!nuevo), [nuevo]);
   const valor = (a: AjusteStock) => a.items.reduce((s, i) => s + i.signo * i.cantidad * (db.productos.find((p) => p.id === i.productoId)?.costoPromedio ?? 0), 0);
   const filas = [...db.ajustes].sort((a, b) => b.fecha.localeCompare(a.fecha));
-  const motivo = (c: string) => db.config.motivosAjuste.find((m) => m.codigo === c)?.nombre ?? c;
+  const motivo = (c: string) => db.config.motivosAjuste.find((m) => m.codigo === c)?.nombre ?? (c === "ARMADO_PRESENTACIONES" ? "Armado de bolsones / bolsitas" : c);
 
   const columnas: Column<AjusteStock>[] = [
     { key: "numero", header: "Número", sortable: true, sortValue: (a) => a.numero, cell: (a) => <span className="whitespace-nowrap font-mono text-[12px]">{a.numero}</span> },
@@ -62,6 +62,7 @@ export function AjustesTab({ abrirId, nuevo, productoInicial, motivoInicial }: {
       <NuevoAjuste
         open={creando}
         productoInicial={productoInicial}
+        depositoInicial={depositoInicial}
         inventario={motivoInicial === INVENTARIO}
         onClose={(id) => {
           setCreando(false);
@@ -73,11 +74,11 @@ export function AjustesTab({ abrirId, nuevo, productoInicial, motivoInicial }: {
   );
 }
 
-function NuevoAjuste({ open, onClose, productoInicial, inventario }: { open: boolean; onClose: (id?: string) => void; productoInicial?: string | null; inventario?: boolean }) {
+function NuevoAjuste({ open, onClose, productoInicial, inventario, depositoInicial }: { open: boolean; onClose: (id?: string) => void; productoInicial?: string | null; inventario?: boolean; depositoInicial?: string | null }) {
   const db = useDb();
   const posiciones = usePosiciones();
   const crear = useStore((s) => s.crearAjuste);
-  const [deposito, setDeposito] = React.useState(db.depositos[0]?.id ?? "");
+  const [deposito, setDeposito] = React.useState(depositoInicial && db.depositos.some((d) => d.id === depositoInicial) ? depositoInicial : (db.depositos[0]?.id ?? ""));
   const [items, setItems] = React.useState<Linea[]>([]);
   const [obs, setObs] = React.useState("");
   const motivos = db.config.motivosAjuste.filter((m) => m.activo);
@@ -178,7 +179,7 @@ function DetalleAjuste({ id, onClose }: { id?: string | null; onClose: () => voi
   const [imprimir, setImprimir] = React.useState(false);
   if (!a) return null;
   const prod = (x: string) => db.productos.find((p) => p.id === x);
-  const motivo = (c: string) => db.config.motivosAjuste.find((m) => m.codigo === c)?.nombre ?? c;
+  const motivo = (c: string) => db.config.motivosAjuste.find((m) => m.codigo === c)?.nombre ?? (c === "ARMADO_PRESENTACIONES" ? "Armado de bolsones / bolsitas" : c);
   const dep = db.depositos.find((d) => d.id === a.depositoId)?.nombre;
   return (
     <>

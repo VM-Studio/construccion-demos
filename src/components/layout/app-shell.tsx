@@ -1,4 +1,5 @@
 "use client";
+import { RegistroRecorrido } from "@/components/shared/volver-link";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useStore, useHydrated } from "@/store";
@@ -52,6 +53,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <DemoBanner />
         <Header />
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 sm:py-6">{children}</main>
+        <React.Suspense>
+          <RegistroRecorrido />
+        </React.Suspense>
       </div>
     </>
   );

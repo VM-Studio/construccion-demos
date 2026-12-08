@@ -1,9 +1,10 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Calendar, Check, ClipboardList, Eye, History, List, MessageSquare, Paperclip, PlayCircle, Printer, ScanLine, Undo2, Upload, XCircle } from "lucide-react";
+import { Calendar, Check, ClipboardList, Eye, History, List, MessageSquare, Paperclip, PlayCircle, Printer, ScanLine, Undo2, Upload, XCircle } from "lucide-react";
 import { useStore } from "@/store";
 import { useDb, usePosiciones, usePuede } from "@/store/selectors";
 import { TIPO_REMITO_LABEL } from "@/domain/estados";
@@ -90,7 +91,7 @@ export function RemitoDetalle({ id }: { id: string }) {
 
   return (
     <div>
-      <Link href="/remitos" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft className="size-4" /> Remitos</Link>
+      <VolverLink href="/remitos">Remitos</VolverLink>
       <PageHeader
         titulo={
           <span>

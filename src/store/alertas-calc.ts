@@ -1,6 +1,7 @@
 /** Cálculo puro de alertas operativas (cliente y servidor). */
 import { differenceInCalendarDays, parseISO } from "date-fns";
-import { AlertTriangle, Boxes, CalendarClock, CreditCard, FileWarning, PackageX, Truck, Clock, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Boxes, CalendarClock, CreditCard, FileWarning, Landmark, PackageX, Truck, Clock, type LucideIcon } from "lucide-react";
+import { calendarioVencimientos, proyeccionBancos } from "@/domain/vencimientos";
 import type { EstadoInicial, Usuario } from "@/domain/types";
 import { estaBajoMinimo, lineasPendientes } from "@/domain/stock";
 import { estaVencido, saldoCliente } from "@/domain/cuentasCorrientes";
@@ -64,6 +65,22 @@ export const calcularAlertas = memo((db: EstadoInicial, sucursalId: string | nul
     if (vencidos.length) out.push({ id: "vencidos", titulo: "Comprobantes vencidos sin cobrar", detalle: `${new Set(vencidos.map((c) => c.clienteId)).size} clientes con deuda vencida`, cantidad: vencidos.length, href: "/cuentas-corrientes/clientes?filtro=vencidos", severidad: "alta", icono: CreditCard });
     const excedidos = db.clientes.filter((c) => c.limiteCredito > 0 && enSuc(c.sucursalPreferidaId) && saldoCliente(c.id, db.comprobantes) > c.limiteCredito).length;
     if (excedidos) out.push({ id: "excedidos", titulo: "Clientes sobre su límite de crédito", detalle: "Revisar antes de confirmar ventas en cuenta corriente", cantidad: excedidos, href: "/clientes?filtro=excedidos", severidad: "media", icono: AlertTriangle });
+  }
+
+  if (puede(usuario, "caja.ver")) {
+    const ahora = new Date();
+    const semana = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() + 7, 23, 59, 59).toISOString();
+    const datos = { pagosProveedores: db.pagosProveedores, proveedores: db.proveedores, comprobantes: db.comprobantes, prestamos: db.prestamos ?? [], vencimientos: db.vencimientos ?? [], cobranzas: db.cobranzas, cheques: db.cheques, movimientosBanco: db.movimientosBanco ?? [], clientes: db.clientes, bancos: db.bancos ?? [] };
+    const rojo = proyeccionBancos(datos, semana, ahora.toISOString()).filter((p) => p.primerDiaEnRojo);
+    if (rojo.length) out.push({ id: "bancos-sin-fondos", titulo: "No alcanza la plata en el banco esta semana", detalle: rojo.map((p) => `${p.banco.nombre} (desde el ${p.primerDiaEnRojo!.slice(8, 10)}/${p.primerDiaEnRojo!.slice(5, 7)})`).join(", "), cantidad: rojo.length, href: "/tesoreria/vencimientos", severidad: "alta", icono: Landmark });
+    const cal = calendarioVencimientos(datos, ahora.toISOString(), { facturasProveedor: false });
+    const atrasados = cal.filter((i) => i.tipo === "PROGRAMADO" && i.estado === "VENCIDO").length;
+    if (atrasados) out.push({ id: "vencimientos-atrasados", titulo: "Pagos programados vencidos sin marcar", detalle: "Pagalos o corregí la fecha en el calendario de vencimientos", cantidad: atrasados, href: "/tesoreria/vencimientos?vista=lista", severidad: "alta", icono: CalendarClock });
+    const hoyStr = dia(hoy);
+    const deHoy = cal.filter((i) => i.estado === "PENDIENTE" && dia(parseISO(i.fecha)) === hoyStr).length;
+    if (deHoy) out.push({ id: "vencimientos-hoy", titulo: "Vencimientos de hoy", detalle: "Cheques, cuotas y pagos programados que se debitan hoy", cantidad: deHoy, href: "/tesoreria/vencimientos", severidad: "media", icono: CalendarClock });
+    const rechazados = db.cheques.filter((c) => c.estado === "RECHAZADO" && (!c.notaDebitoId || (db.comprobantes.find((x) => x.id === c.notaDebitoId)?.saldoPendiente ?? 0) > 0.009)).length;
+    if (rechazados) out.push({ id: "cheques-rechazados", titulo: "Cheques rechazados pendientes de cobrar", detalle: "La nota de débito sigue en la cuenta del cliente", cantidad: rechazados, href: "/tesoreria/posicion", severidad: "media", icono: CreditCard });
   }
 
   if (puede(usuario, "remitos.ver")) {

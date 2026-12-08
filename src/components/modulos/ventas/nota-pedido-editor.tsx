@@ -17,7 +17,9 @@ import { ItemsGrid, type LineaBase } from "@/components/shared/items-grid";
 import { SelectorCliente } from "@/components/shared/alta-rapida";
 import { NuevaObraDialog, ObraSelect } from "@/components/shared/obra-select";
 import { prerequisitos } from "@/domain/prerequisitos";
+import { saldoAFavorCliente } from "@/domain/cuentasCorrientes";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
+import { SelectorRazonSocial, nombreRazonSocial } from "@/components/shared/multiempresa";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -67,6 +69,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const sucUsuario = usuario?.sucursalId ?? "suc_central";
   const [clienteId, setClienteId] = React.useState(base?.clienteId ?? params.get("cliente") ?? cotizacion?.clienteId ?? "");
   const cliente = db.clientes.find((c) => c.id === clienteId);
+  const aFavor = clienteId ? saldoAFavorCliente(clienteId, db.comprobantes) : 0;
   const [sucursalId, setSucursalId] = React.useState(base?.sucursalId ?? cliente?.sucursalPreferidaId ?? sucUsuario);
   const [depositoId, setDepositoId] = React.useState(base?.depositoId ?? db.sucursales.find((s) => s.id === sucursalId)?.depositoId ?? "dep_central");
   const [vendedorId, setVendedorId] = React.useState(base?.vendedorId ?? cliente?.vendedorId ?? (usuario?.rol === "VENTAS" ? usuario.id : ""));
@@ -75,6 +78,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const [acopioId, setAcopioId] = React.useState(base?.acopioId ?? params.get("acopio") ?? "");
   const [formaPago, setFormaPago] = React.useState<FormaPagoVenta>(base?.formaPago ?? (cliente?.condicionPago === "CONTADO" || !cliente ? "CONTADO" : "CUENTA_CORRIENTE"));
   const [circuito, setCircuito] = React.useState<Circuito>(base?.circuito ?? cotizacion?.circuito ?? cliente?.circuitoHabitual ?? 1);
+  const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>(base?.razonSocialId);
   const [pendiente, setPendiente] = React.useState(borrador?.pendienteEntrega ?? false);
   const [modalidad, setModalidad] = React.useState<ModalidadEntrega>(borrador?.modalidadEntrega ?? "RETIRA");
   const [fechaEntrega, setFechaEntrega] = React.useState(diaLocal(borrador?.fechaEntregaProgramada ?? new Date(Date.now() + 86_400_000)));
@@ -202,6 +206,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     observaciones: obs || undefined,
     cotizacionId: cotizacion?.id,
     moneda: (enUSD ? "USD" : "ARS") as Moneda,
+    razonSocialId: acopio ? undefined : razonSocialId,
   });
 
   const contextoMedir = () => ({ clienteId, productoIds: items.map((i) => i.productoId), depositoIds: [depositoId], acopioId: acopio?.id, notaPedidoId: borrador?.id });
@@ -233,6 +238,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     setBloqueo(null);
     if (r.data.sinStock?.length)
       toast.warning(`Venta ${r.data.numero} confirmada`, { description: `Sin stock ahora: ${r.data.sinStock.join(", ")}. Queda pendiente de entrega hasta que ingrese la mercadería.`, duration: 10_000 });
+    if (r.data.saldoAFavorAplicado) toast.success("Saldo a favor aplicado", { description: `Se descontaron ${formatMoney(r.data.saldoAFavorAplicado)} que el cliente tenía a favor.`, duration: 8000 });
     router.replace(`/ventas/notas-pedido/${r.data.npId}`);
   };
 
@@ -298,6 +304,11 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
               <div className={sel}>
                 <FormField label="Cliente" required className="sm:col-span-2">
                   <SelectorCliente value={clienteId} onChange={elegirCliente} placeholder="Buscar cliente por nombre, código o CUIT…" />
+                  {aFavor > 0 && (
+                    <p className="mt-1.5 rounded-control bg-success-soft px-2.5 py-1.5 text-[12px] text-success">
+                      Tiene <span className="font-semibold tnum">{formatMoney(aFavor)}</span> a favor: se descuentan solos de lo que quede debiendo de esta venta.
+                    </p>
+                  )}
                 </FormField>
                 <FormField label="Sucursal">
                   <Select aria-label="Sucursal" value={sucursalId} disabled={!!acopio} onValueChange={(v) => { setSucursalId(v); setDepositoId(db.sucursales.find((s) => s.id === v)?.depositoId ?? depositoId); }} options={db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))} />
@@ -364,6 +375,11 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                     <Segmented value={String(circuito) as "1" | "2"} onChange={(v) => setCircuito(Number(v) as Circuito)} options={[{ value: "1", label: "AC1 · Fiscal" }, { value: "2", label: "AC2 · Interno" }]} />
                   )}
                 </FormField>
+                {acopio ? (
+                  acopio.razonSocialId && <FormField label="Razón social"><div className="flex h-9 items-center text-[13px]">{nombreRazonSocial(db, acopio.razonSocialId)}</div></FormField>
+                ) : (
+                  <SelectorRazonSocial label="Vende la razón social" value={razonSocialId} onChange={setRazonSocialId} />
+                )}
                 <FormField label="Entrega">
                   <Segmented value={pendiente ? "P" : "I"} onChange={(v) => setPendiente(v === "P")} options={[{ value: "I", label: "Entrega inmediata" }, { value: "P", label: "Pendiente de entrega" }]} />
                 </FormField>
@@ -533,7 +549,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                     {facturar && puedeCobrar && <label className="flex items-center gap-2"><Switch checked={cobrar} onCheckedChange={setCobrar} /> Registrar el cobro ahora</label>}
                     {facturar && cobrar && (
                       <>
-                        <MediosEditor medios={medios} onChange={setMedios} sucursalId={sucursalId} />
+                        <MediosEditor medios={medios} onChange={setMedios} sucursalId={sucursalId} razonSocialId={razonSocialId} />
                         <p className={cn("text-right text-[12px]", Math.abs(cobrado - t.total) > 0.01 ? "text-warning" : "text-muted")}>Cobrado {formatMoney(cobrado)} de {formatMoney(t.total)}</p>
                       </>
                     )}

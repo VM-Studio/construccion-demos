@@ -5,7 +5,7 @@ import { pagadoAcopio } from "@/domain/acopios";
 import { formatMoney } from "@/lib/format";
 import { newId, round2 } from "@/lib/utils";
 import { ErrorNegocio, ejecutar, exigir } from "../helpers";
-import { actualizarEstadoAcopio, crearFacturaVenta, puntoVentaDe, saldoAcopio } from "../ops";
+import { actualizarEstadoAcopio, crearFacturaVenta, puntoVentaDe, saldoAcopio, validarRazonSocial } from "../ops";
 import { registrarCobro } from "./finanzas";
 import type { GetFn, SetFn } from "../types";
 
@@ -28,6 +28,8 @@ export interface AcopioInput {
   observaciones?: string;
   /** Si es anticipo: medios con los que paga ahora. */
   medios?: MedioCobro[];
+  /** Razón social (multiempresa) elegida a mano. */
+  razonSocialId?: string;
 }
 
 /** Acopios de clientes por monto: alta con precios congelados, traspasos, ajustes, vencimiento y cancelación. */
@@ -69,6 +71,7 @@ export function crearSliceAcopios(set: SetFn, get: GetFn) {
           listaPreciosBaseId: data.listaPreciosBaseId,
           unidadNegocioId: data.unidadNegocioId,
           preciosCongelados,
+          ...(validarRazonSocial(tx, data.razonSocialId) ? { razonSocialId: data.razonSocialId } : {}),
           comprobanteIds: [],
           reciboIds: [],
           estado: "VIGENTE",
@@ -88,7 +91,7 @@ export function crearSliceAcopios(set: SetFn, get: GetFn) {
         });
         a.comprobanteIds.push(fac.id);
         if (data.formaPago === "ANTICIPO" && data.medios?.length) {
-          const cob = registrarCobro(tx, { clienteId: c.id, circuito: data.circuito, sucursalId: data.sucursalId, fecha: data.fechaCreacion, medios: data.medios, imputaciones: [{ comprobanteId: fac.id, importe: fac.total }] });
+          const cob = registrarCobro(tx, { clienteId: c.id, circuito: data.circuito, sucursalId: data.sucursalId, razonSocialId: a.razonSocialId, fecha: data.fechaCreacion, medios: data.medios, imputaciones: [{ comprobanteId: fac.id, importe: fac.total }] });
           a.reciboIds.push(cob.id);
         }
         tx.patch("acopios", a.id, { comprobanteIds: a.comprobanteIds, reciboIds: a.reciboIds });

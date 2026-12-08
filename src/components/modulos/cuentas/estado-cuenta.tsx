@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, History, Mail, Printer, Wallet } from "lucide-react";
+import { History, Mail, Printer, Wallet } from "lucide-react";
 import { useDb, usePuede, useSaldosClientes, useSaldosProveedores } from "@/store/selectors";
 import type { EstadoInicial } from "@/domain/types";
 import { antiguedadDeuda, diasAtraso, esNCAnulacion } from "@/domain/cuentasCorrientes";
@@ -54,9 +55,7 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
   return (
     <div>
       {!embebido && (
-        <Link href={tipo === "cliente" ? "/cuentas-corrientes/clientes" : "/cuentas-corrientes/proveedores"} className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
-          <ArrowLeft className="size-4" /> Cuentas corrientes
-        </Link>
+        <VolverLink href={tipo === "cliente" ? "/cuentas-corrientes/clientes" : "/cuentas-corrientes/proveedores"}>Cuentas corrientes</VolverLink>
       )}
       {embebido ? (
         <div className="mb-3 flex flex-wrap justify-end gap-2">

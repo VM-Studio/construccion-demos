@@ -123,7 +123,7 @@ export function OrdenesTab({ filtroInicial }: { filtroInicial?: string | null })
         getRowId={(o) => o.id}
         searchText={(o) => `${o.numero} ${prov(o.proveedorId)}`}
         searchPlaceholder="Número o proveedor"
-        onRowClick={(o) => router.push(`/compras/oc/${o.id}`)}
+        rowHref={(o) => `/compras/oc/${o.id}`}
         initialSort={{ key: "emision", dir: "desc" }}
         rowClassName={(o) => (esAtrasada(o) ? "bg-danger-soft/40" : undefined)}
         empty={base.length ? { icono: ShoppingCart, titulo: "No hay órdenes de compra para el filtro" } : <VacioGuiado pagina="ordenesCompra" icono={ShoppingCart} puedeAccion={puedeCrear} />}

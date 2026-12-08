@@ -1,10 +1,12 @@
-import type { ArqueoCaja, Caja, Cheque, Circuito, Cobranza, Comprobante, EstadoCheque, Imputacion, MedioCobro, Moneda, MovimientoCaja, PagoProveedor } from "@/domain/types";
-import { cajaPorDefecto, saldoCaja, prestamosPendientes } from "@/domain/caja";
+import type { ArqueoCaja, Caja, Cheque, Circuito, Cobranza, Comprobante, ConciliacionBancaria, EstadoCheque, Imputacion, MedioCobro, Moneda, MovimientoBanco, MovimientoCaja, PagoProveedor } from "@/domain/types";
+import { movimientosDeBanco } from "@/domain/tesoreria";
+import { ajustesSugeridos, conciliar, type LineaExtracto } from "@/domain/conciliacion";
+import { aceptaMoneda, cajaPorDefecto, saldoCaja, prestamosPendientes } from "@/domain/caja";
 import { estadoPorSaldo } from "@/domain/cuentasCorrientes";
 import { formatMoney } from "@/lib/format";
 import { newId } from "@/lib/utils";
 import { ErrorNegocio, ejecutar, exigir, r2 } from "../helpers";
-import { anularMovimientosDe, aplicarAComprobante, desaplicarDeComprobante, movimientoCajaDeMedio, normalizarMedios, puntoVentaDe } from "../ops";
+import { anularMovimientosDe, aplicarAComprobante, desaplicarDeComprobante, mediosMultiempresa, movimientoCajaDeMedio, normalizarMedios, puntoVentaDe, validarRazonSocial } from "../ops";
 import type { Tx } from "../tx";
 import { puede } from "@/domain/permisos";
 
@@ -19,6 +21,8 @@ export interface CobranzaInput {
   medios: MedioCobro[];
   imputaciones: Imputacion[];
   observaciones?: string;
+  /** Razón social (multiempresa) elegida a mano. */
+  razonSocialId?: string;
 }
 
 export interface PagoInput {
@@ -28,6 +32,8 @@ export interface PagoInput {
   medios: MedioCobro[];
   imputaciones: Imputacion[];
   observaciones?: string;
+  /** Razón social (multiempresa) elegida a mano. */
+  razonSocialId?: string;
 }
 
 /**
@@ -35,7 +41,8 @@ export interface PagoInput {
  * actualiza saldos y la cartera de cheques. Lo no imputado queda como saldo a favor.
  */
 export function registrarCobro(tx: Tx, data: CobranzaInput): Cobranza {
-  const medios = normalizarMedios(data.medios);
+  const razonSocialId = validarRazonSocial(tx, data.razonSocialId);
+  const medios = mediosMultiempresa(tx, normalizarMedios(data.medios), razonSocialId);
   const total = r2(medios.reduce((a, m) => a + m.importe, 0));
   const imputaciones = data.imputaciones.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
   const imputado = r2(imputaciones.reduce((a, i) => a + i.importe, 0));
@@ -48,6 +55,7 @@ export function registrarCobro(tx: Tx, data: CobranzaInput): Cobranza {
     circuito: data.circuito,
     clienteId: cliente.id,
     sucursalId,
+    ...(razonSocialId ? { razonSocialId } : {}),
     fecha: data.fecha,
     medios: medios.map((m) => ({ ...m })),
     imputaciones,
@@ -167,14 +175,84 @@ export function aplicarCredito(tx: Tx, creditoId: string, imputaciones: Imputaci
   tx.auditar("Aplicó saldo a favor", "Comprobante", cr.id, `${cr.numero} → ${nros} · ${formatMoney(total)}`);
 }
 
+/**
+ * Descuenta solo los saldos a favor del cliente (notas de crédito, pagos de más) de lo que debe,
+ * de la deuda más vieja a la más nueva. Lo que sobra queda a favor para la próxima compra.
+ * `creditoIds` limita qué créditos se usan; `deudaIds`, a qué comprobantes se aplican.
+ */
+export function imputarSaldosAFavor(tx: Tx, clienteId: string, filtro: { creditoIds?: string[]; deudaIds?: string[] } = {}): number {
+  const delCliente = () => tx.get("comprobantes").filter((c) => c.clienteId === clienteId && c.estado !== "ANULADO");
+  const creditos = delCliente()
+    .filter((c) => (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009 && (!filtro.creditoIds || filtro.creditoIds.includes(c.id)))
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  let total = 0;
+  for (const cr of creditos) {
+    let libre = r2(-tx.must("comprobantes", cr.id).saldoPendiente);
+    const deudas = delCliente()
+      .filter((d) => (d.tipo === "FACTURA" || d.tipo === "NOTA_DEBITO" || d.tipo === "SALDO_INICIAL") && d.saldoPendiente > 0.009 && (!filtro.deudaIds || filtro.deudaIds.includes(d.id)))
+      .sort((a, b) => (a.vencimiento ?? a.fecha).localeCompare(b.vencimiento ?? b.fecha) || a.fecha.localeCompare(b.fecha));
+    const imps: Imputacion[] = [];
+    for (const d of deudas) {
+      if (libre < 0.01) break;
+      const imp = r2(Math.min(libre, d.saldoPendiente));
+      imps.push({ comprobanteId: d.id, importe: imp });
+      libre = r2(libre - imp);
+    }
+    if (!imps.length) continue;
+    aplicarCredito(tx, cr.id, imps);
+    total = r2(total + imps.reduce((a, i) => a + i.importe, 0));
+  }
+  return total;
+}
+
+/** Saldo a favor libre del cliente (lo que todavía no se descontó de ninguna deuda). */
+export function saldoAFavorLibre(tx: Tx, clienteId: string): number {
+  return r2(-tx.get("comprobantes").filter((c) => c.clienteId === clienteId && c.estado !== "ANULADO" && (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009).reduce((a, c) => a + c.saldoPendiente, 0));
+}
+
 export interface MovimientoCajaInput {
   cajaId: string;
   fecha: string;
   tipo: "INGRESO" | "EGRESO" | "APERTURA";
   moneda: Moneda;
   importe: number;
+  /** Dólares: tipo de cambio cargado a mano ese día (para saber cuántos pesos son). */
+  tipoCambio?: number;
   concepto: string;
   categoria?: string;
+  observaciones?: string;
+}
+
+export interface MovimientoBancoInput {
+  bancoId: string;
+  fecha: string;
+  tipo: "INGRESO" | "EGRESO";
+  importe: number;
+  concepto: string;
+  categoria?: string;
+  razonSocialId?: string;
+  observaciones?: string;
+}
+
+export interface TransferenciaTesoreriaInput {
+  tipo: "TRANSFERENCIA" | "DEPOSITO" | "EXTRACCION";
+  fecha: string;
+  importe: number;
+  origenBancoId?: string;
+  destinoBancoId?: string;
+  cajaId?: string;
+  razonSocialId?: string;
+  concepto?: string;
+}
+
+export interface ConciliacionInput {
+  bancoId: string;
+  archivoNombre: string;
+  lineas: LineaExtracto[];
+  /** Líneas (índice en el orden por fecha) a registrar en el sistema, con su categoría. */
+  registrar: { indice: number; categoria?: string }[];
+  toleranciaDias?: number;
+  razonSocialId?: string;
   observaciones?: string;
 }
 
@@ -202,7 +280,8 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
       ejecutar(get, set, (tx) => {
         exigir(tx, "ctacte.pagar");
         // Cheques propios: alcanza con la referencia (banco / número).
-        const medios = normalizarMedios(data.medios, false);
+        const razonSocialId = validarRazonSocial(tx, data.razonSocialId);
+        const medios = mediosMultiempresa(tx, normalizarMedios(data.medios, false), razonSocialId);
         const total = r2(medios.reduce((a, m) => a + m.importe, 0));
         const imputaciones = data.imputaciones.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
         const imputado = r2(imputaciones.reduce((a, i) => a + i.importe, 0));
@@ -213,6 +292,7 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
           numero: tx.numero("OP", data.circuito, "0001"),
           circuito: data.circuito,
           proveedorId: prov.id,
+          ...(razonSocialId ? { razonSocialId } : {}),
           fecha: data.fecha,
           medios,
           imputaciones,
@@ -229,9 +309,9 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
           }
         for (const m of op.medios) {
           if (m.medio !== "EFECTIVO") continue;
-          const caja = m.cajaId ? tx.find("cajas", m.cajaId) : cajaPorDefecto(tx.get("cajas"));
-          if (caja) m.cajaId = caja.id;
           const moneda: Moneda = m.moneda === "USD" ? "USD" : "ARS";
+          const caja = m.cajaId ? tx.find("cajas", m.cajaId) : cajaPorDefecto(tx.get("cajas"), undefined, moneda);
+          if (caja) m.cajaId = caja.id;
           const imp = moneda === "USD" ? (m.importeME ?? 0) : m.importe;
           if (caja && imp > saldoCaja(caja.id, moneda, tx.get("movimientosCaja")) + 0.009) throw new ErrorNegocio(`No hay efectivo suficiente en ${caja.nombre} para este pago.`);
           movimientoCajaDeMedio(tx, m, { signo: -1, fecha: data.fecha, concepto: `Pago ${op.numero} · ${prov.razonSocial}`, referenciaTipo: "ORDEN_PAGO", referenciaId: op.id });
@@ -268,7 +348,7 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
       }),
 
     // ── Caja chica ──
-    guardarCaja: (data: { nombre: string; descripcion?: string; sucursalId?: string; activa: boolean }, id?: string) =>
+    guardarCaja: (data: { nombre: string; descripcion?: string; sucursalId?: string; activa: boolean; moneda?: Moneda }, id?: string) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "caja.administrar");
         const nombre = data.nombre.trim();
@@ -280,7 +360,11 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
             const conSaldo = (["ARS", "USD"] as Moneda[]).some((m) => Math.abs(saldoCaja(id, m, tx.get("movimientosCaja"))) > 0.009);
             if (conSaldo) throw new ErrorNegocio("La caja tiene saldo: pasalo a otra caja antes de desactivarla.");
           }
-          tx.patch("cajas", id, { ...data, nombre });
+          // Pasar a una sola moneda: no puede quedarle saldo en la otra.
+          const otra: Moneda | undefined = data.moneda === "USD" ? "ARS" : data.moneda === "ARS" ? "USD" : undefined;
+          if (otra && data.moneda !== c.moneda && Math.abs(saldoCaja(id, otra, tx.get("movimientosCaja"))) > 0.009)
+            throw new ErrorNegocio(`La caja tiene saldo en ${otra === "USD" ? "dólares" : "pesos"}: pasalo a otra caja antes de dejarla solo en ${data.moneda === "USD" ? "dólares" : "pesos"}.`);
+          tx.patch("cajas", id, { ...data, moneda: data.moneda, nombre });
           tx.auditar("Editó caja", "Caja", id, nombre);
           return id;
         }
@@ -295,12 +379,13 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
         exigir(tx, "caja.operar");
         const caja = tx.must("cajas", data.cajaId);
         if (!caja.activa) throw new ErrorNegocio("La caja está desactivada.");
+        if (!aceptaMoneda(caja, data.moneda)) throw new ErrorNegocio(`${caja.nombre} es una caja en ${caja.moneda === "USD" ? "dólares" : "pesos"}.`);
         const importe = r2(data.importe);
         if (!(importe > 0)) throw new ErrorNegocio("Ingresá un importe mayor a cero.");
         if (!data.concepto.trim()) throw new ErrorNegocio("Escribí el concepto (ej. Flete Gabriel).");
         const signo = data.tipo === "EGRESO" ? -1 : 1;
         if (signo === -1 && importe > saldoCaja(caja.id, data.moneda, tx.get("movimientosCaja")) + 0.009) throw new ErrorNegocio(`No hay ${data.moneda === "USD" ? "dólares" : "pesos"} suficientes en ${caja.nombre}.`);
-        const mov: MovimientoCaja = { id: newId("mcj"), cajaId: caja.id, fecha: data.fecha, tipo: data.tipo, signo, moneda: data.moneda, importe, concepto: data.concepto.trim(), categoria: data.categoria || undefined, referenciaTipo: "MANUAL", usuarioId: tx.usuarioId, observaciones: data.observaciones || undefined, ...tx.meta() };
+        const mov: MovimientoCaja = { id: newId("mcj"), cajaId: caja.id, fecha: data.fecha, tipo: data.tipo, signo, moneda: data.moneda, importe, ...(data.moneda === "USD" && data.tipoCambio ? { tipoCambio: data.tipoCambio } : {}), concepto: data.concepto.trim(), categoria: data.categoria || undefined, referenciaTipo: "MANUAL", usuarioId: tx.usuarioId, observaciones: data.observaciones || undefined, ...tx.meta() };
         tx.insert("movimientosCaja", mov);
         tx.auditar(data.tipo === "EGRESO" ? "Registró egreso de caja" : "Registró ingreso de caja", "Caja", caja.id, `${caja.nombre} · ${mov.concepto} · ${data.moneda === "USD" ? `US$ ${importe}` : formatMoney(importe)}`);
         return mov.id;
@@ -313,6 +398,7 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
         if (data.origenId === data.destinoId) throw new ErrorNegocio("Elegí dos cajas distintas.");
         const o = tx.must("cajas", data.origenId);
         const d = tx.must("cajas", data.destinoId);
+        for (const c of [o, d]) if (!aceptaMoneda(c, data.moneda)) throw new ErrorNegocio(`${c.nombre} es una caja en ${c.moneda === "USD" ? "dólares" : "pesos"}.`);
         if (!o.activa || !d.activa) throw new ErrorNegocio("Las dos cajas tienen que estar activas.");
         const importe = r2(data.importe);
         if (!(importe > 0)) throw new ErrorNegocio("Ingresá un importe mayor a cero.");
@@ -418,13 +504,186 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
         return { comprobanteId: c.id, numero: c.numero };
       }),
 
-    cambiarEstadoCheque: (id: string, estado: EstadoCheque) =>
+    /** Cambia el estado de un cheque de terceros. Depositado en un banco propio: entra a ese banco; si después se rechaza, sale. */
+    cambiarEstadoCheque: (id: string, estado: EstadoCheque, bancoId?: string) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "ctacte.cobrar");
         const ch = tx.must("cheques", id);
         if (ch.estado === "ENTREGADO") throw new ErrorNegocio("El cheque ya fue entregado a un proveedor.");
-        tx.patch("cheques", id, { estado });
-        tx.auditar("Cambió estado de cheque", "Cheque", id, `${ch.banco} Nº ${ch.numero} → ${estado}`);
+        if (ch.estado === estado && estado !== "DEPOSITADO") throw new ErrorNegocio("El cheque ya está en ese estado.");
+        const rcCheque = tx.find("cobranzas", ch.cobranzaId);
+        let notaDebitoId = ch.notaDebitoId;
+        let fechaRechazo = ch.fechaRechazo;
+        // Sale de rechazado: la nota de débito se anula si todavía no se cobró nada de ella.
+        if (ch.estado === "RECHAZADO" && estado !== "RECHAZADO" && notaDebitoId) {
+          const nd = tx.find("comprobantes", notaDebitoId);
+          if (nd && nd.estado !== "ANULADO") {
+            if (nd.saldoPendiente < nd.total - 0.009) throw new ErrorNegocio(`La nota de débito ${nd.numero} del rechazo ya se cobró en parte: no se puede cambiar el estado.`);
+            tx.patch("comprobantes", nd.id, { estado: "ANULADO", saldoPendiente: 0, motivoAnulacion: "El cheque dejó de estar rechazado" });
+          }
+          notaDebitoId = undefined;
+          fechaRechazo = undefined;
+        }
+        // Rechazado: la deuda vuelve a la cuenta del cliente con una nota de débito por el importe del cheque.
+        if (estado === "RECHAZADO" && ch.estado !== "RECHAZADO") {
+          const cli = tx.must("clientes", ch.clienteId);
+          const circuito = rcCheque?.circuito ?? 2;
+          const sucursalId = rcCheque?.sucursalId ?? cli.sucursalPreferidaId;
+          const nd: Comprobante = {
+            id: newId("cmp"),
+            tipo: "NOTA_DEBITO",
+            circuito,
+            numero: tx.numero("ND", circuito, sucursalId ? puntoVentaDe(tx, sucursalId) : "0001"),
+            clienteId: cli.id,
+            razonSocialId: rcCheque?.razonSocialId,
+            sucursalId,
+            fecha: tx.ahora,
+            vencimiento: tx.ahora,
+            subtotal: r2(ch.importe),
+            iva: 0,
+            total: r2(ch.importe),
+            saldoPendiente: r2(ch.importe),
+            estado: "PENDIENTE",
+            observaciones: `Cheque rechazado ${ch.tipo === "ECHEQ" ? "eCheq " : ""}${ch.banco} Nº ${ch.numero}${rcCheque ? ` (recibo ${rcCheque.numero})` : ""}`,
+            ...tx.meta(),
+          };
+          tx.insert("comprobantes", nd);
+          notaDebitoId = nd.id;
+          fechaRechazo = tx.ahora;
+        }
+        tx.patch("cheques", id, { estado, notaDebitoId, fechaRechazo });
+        // El depósito anterior (si lo había) deja de contar.
+        for (const m of tx.get("movimientosBanco")) if (m.referenciaTipo === "CHEQUE" && m.referenciaId === id && !m.anulado) tx.patch("movimientosBanco", m.id, { anulado: true, motivoAnulacion: `Cheque ${estado === "RECHAZADO" ? "rechazado" : "cambiado de estado"}` });
+        if (estado === "DEPOSITADO" && bancoId) {
+          const b = tx.must("bancos", bancoId);
+          if (!b.activo) throw new ErrorNegocio(`${b.nombre} está dado de baja.`);
+          tx.insert("movimientosBanco", { id: newId("mbc"), bancoId: b.id, razonSocialId: rcCheque?.razonSocialId, fecha: ch.fechaCobro > tx.ahora ? ch.fechaCobro : tx.ahora, tipo: "DEPOSITO", signo: 1, importe: r2(ch.importe), concepto: `Depósito ${ch.tipo === "ECHEQ" ? "eCheq" : "cheque"} ${ch.banco} Nº ${ch.numero}`, referenciaTipo: "CHEQUE", referenciaId: ch.id, usuarioId: tx.usuarioId, ...tx.meta() });
+        }
+        tx.auditar("Cambió estado de cheque", "Cheque", id, `${ch.banco} Nº ${ch.numero} → ${estado}${bancoId ? ` · ${tx.find("bancos", bancoId)?.nombre ?? ""}` : ""}`);
+      }),
+
+    // ── Tesorería: bancos ──
+    /** Movimiento de banco cargado a mano: gastos e impuestos bancarios, ingresos sin documento, ajustes. */
+    registrarMovimientoBanco: (data: MovimientoBancoInput) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "caja.operar");
+        const b = tx.must("bancos", data.bancoId);
+        if (!b.activo) throw new ErrorNegocio(`${b.nombre} está dado de baja.`);
+        const importe = r2(data.importe);
+        if (!(importe > 0)) throw new ErrorNegocio("Ingresá un importe mayor a cero.");
+        if (!data.concepto.trim()) throw new ErrorNegocio("Escribí el concepto (ej. Impuesto al cheque).");
+        const mov: MovimientoBanco = { id: newId("mbc"), bancoId: b.id, razonSocialId: validarRazonSocial(tx, data.razonSocialId), fecha: data.fecha, tipo: data.tipo, signo: data.tipo === "EGRESO" ? -1 : 1, importe, concepto: data.concepto.trim(), categoria: data.categoria || undefined, referenciaTipo: "MANUAL", usuarioId: tx.usuarioId, observaciones: data.observaciones || undefined, ...tx.meta() };
+        tx.insert("movimientosBanco", mov);
+        tx.auditar(data.tipo === "EGRESO" ? "Registró egreso de banco" : "Registró ingreso de banco", "Banco", b.id, `${b.nombre} · ${mov.concepto} · ${formatMoney(importe)}`);
+        return mov.id;
+      }),
+
+    /** Transferencia entre bancos, depósito de efectivo (caja → banco) o extracción (banco → caja). */
+    transferenciaTesoreria: (data: TransferenciaTesoreriaInput) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "caja.operar");
+        const importe = r2(data.importe);
+        if (!(importe > 0)) throw new ErrorNegocio("Ingresá un importe mayor a cero.");
+        const grupoId = newId("grp");
+        const razonSocialId = validarRazonSocial(tx, data.razonSocialId);
+        const banco = (id?: string) => {
+          if (!id) throw new ErrorNegocio("Elegí el banco.");
+          const b = tx.must("bancos", id);
+          if (!b.activo) throw new ErrorNegocio(`${b.nombre} está dado de baja.`);
+          return b;
+        };
+        const caja = () => {
+          if (!data.cajaId) throw new ErrorNegocio("Elegí la caja.");
+          const c = tx.must("cajas", data.cajaId);
+          if (!c.activa) throw new ErrorNegocio(`La caja ${c.nombre} está desactivada.`);
+          if (!aceptaMoneda(c, "ARS")) throw new ErrorNegocio(`${c.nombre} es una caja en dólares: el banco mueve pesos.`);
+          return c;
+        };
+        const base = { fecha: data.fecha, importe, grupoId, razonSocialId, referenciaTipo: "MANUAL" as const, usuarioId: tx.usuarioId, observaciones: data.concepto?.trim() || undefined };
+        let detalle = "";
+        if (data.tipo === "TRANSFERENCIA") {
+          const o = banco(data.origenBancoId);
+          const d = banco(data.destinoBancoId);
+          if (o.id === d.id) throw new ErrorNegocio("Elegí dos bancos distintos.");
+          tx.insert("movimientosBanco", { ...base, id: newId("mbc"), bancoId: o.id, tipo: "TRANSFERENCIA", signo: -1, concepto: `Transferencia a ${d.nombre}`, ...tx.meta() });
+          tx.insert("movimientosBanco", { ...base, id: newId("mbc"), bancoId: d.id, tipo: "TRANSFERENCIA", signo: 1, concepto: `Transferencia de ${o.nombre}`, ...tx.meta() });
+          detalle = `${o.nombre} → ${d.nombre}`;
+        } else if (data.tipo === "DEPOSITO") {
+          const c = caja();
+          const d = banco(data.destinoBancoId);
+          if (importe > saldoCaja(c.id, "ARS", tx.get("movimientosCaja")) + 0.009) throw new ErrorNegocio(`No hay pesos suficientes en ${c.nombre}.`);
+          tx.insert("movimientosCaja", { id: newId("mcj"), cajaId: c.id, fecha: data.fecha, tipo: "EGRESO", signo: -1, moneda: "ARS", importe, concepto: `Depósito en ${d.nombre}`, categoria: "Depósitos en banco", referenciaTipo: "BANCO", referenciaId: grupoId, grupoId, usuarioId: tx.usuarioId, ...tx.meta() });
+          tx.insert("movimientosBanco", { ...base, id: newId("mbc"), bancoId: d.id, tipo: "DEPOSITO", signo: 1, concepto: `Depósito de efectivo (${c.nombre})`, cajaId: c.id, ...tx.meta() });
+          detalle = `${c.nombre} → ${d.nombre}`;
+        } else {
+          const o = banco(data.origenBancoId);
+          const c = caja();
+          tx.insert("movimientosBanco", { ...base, id: newId("mbc"), bancoId: o.id, tipo: "EXTRACCION", signo: -1, concepto: `Extracción a ${c.nombre}`, cajaId: c.id, ...tx.meta() });
+          tx.insert("movimientosCaja", { id: newId("mcj"), cajaId: c.id, fecha: data.fecha, tipo: "INGRESO", signo: 1, moneda: "ARS", importe, concepto: `Extracción de ${o.nombre}`, categoria: "Extracciones de banco", referenciaTipo: "BANCO", referenciaId: grupoId, grupoId, usuarioId: tx.usuarioId, ...tx.meta() });
+          detalle = `${o.nombre} → ${c.nombre}`;
+        }
+        tx.auditar(data.tipo === "TRANSFERENCIA" ? "Transfirió entre bancos" : data.tipo === "DEPOSITO" ? "Depositó efectivo en banco" : "Extrajo efectivo del banco", "Banco", grupoId, `${detalle} · ${formatMoney(importe)}`);
+        return grupoId;
+      }),
+
+    /** Anula un movimiento de banco cargado a mano (y su otra pata: la del otro banco o la de la caja). */
+    anularMovimientoBanco: (id: string, motivo = "") =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "caja.operar");
+        const m = tx.must("movimientosBanco", id);
+        if (m.anulado) throw new ErrorNegocio("Ya está anulado.");
+        if (m.referenciaTipo === "CHEQUE") throw new ErrorNegocio("Es el depósito de un cheque: cambiá el estado del cheque en la cartera.");
+        if (m.referenciaTipo === "PRESTAMO") throw new ErrorNegocio("Es la acreditación de un préstamo: anulá el préstamo desde Préstamos.");
+        if (m.referenciaTipo === "VENCIMIENTO") throw new ErrorNegocio("Es el pago de un vencimiento: anulá el pago desde el calendario de vencimientos.");
+        const motivoTxt = motivo.trim() || "Anulado";
+        const grupo = m.grupoId ? tx.get("movimientosBanco").filter((x) => x.grupoId === m.grupoId) : [m];
+        for (const x of grupo) tx.patch("movimientosBanco", x.id, { anulado: true, motivoAnulacion: motivoTxt });
+        if (m.grupoId) for (const c of tx.get("movimientosCaja")) if (c.grupoId === m.grupoId && !c.anulado) tx.patch("movimientosCaja", c.id, { anulado: true, motivoAnulacion: motivoTxt });
+        tx.auditar("Anuló movimiento de banco", "Banco", m.bancoId, `${m.concepto} · ${formatMoney(m.importe)}${motivo.trim() ? ` · ${motivo.trim()}` : ""}`);
+      }),
+
+    /**
+     * Guarda la conciliación de un extracto: cruza (en el servidor) las líneas con los movimientos
+     * del banco y registra las que se eligieron (impuestos, comisiones, diferencias).
+     */
+    registrarConciliacion: (data: ConciliacionInput) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "caja.administrar");
+        const b = tx.must("bancos", data.bancoId);
+        if (!data.lineas.length) throw new ErrorNegocio("El extracto no tiene movimientos.");
+        const movs = movimientosDeBanco({ cobranzas: tx.get("cobranzas"), pagosProveedores: tx.get("pagosProveedores"), cheques: tx.get("cheques"), movimientosBanco: tx.get("movimientosBanco"), clientes: tx.get("clientes"), proveedores: tx.get("proveedores"), prestamos: tx.get("prestamos") }, b.id, tx.ahora);
+        const r = conciliar(data.lineas, movs, { toleranciaDias: data.toleranciaDias });
+        const sugeridos = new Map(ajustesSugeridos(r).map((a) => [a.indice, a]));
+        const concId = newId("conc");
+        const lineas = r.lineas.map((l) => ({ fecha: l.fecha, descripcion: l.descripcion, importe: l.importe, estado: l.estado, movimientoClave: l.movimientoClave, diferencia: l.diferencia, registradoId: undefined as string | undefined }));
+        let registrados = 0;
+        for (const reg of data.registrar) {
+          const sug = sugeridos.get(reg.indice);
+          if (!sug) continue;
+          const mov: MovimientoBanco = { id: newId("mbc"), bancoId: b.id, razonSocialId: validarRazonSocial(tx, data.razonSocialId), fecha: r.lineas[reg.indice].fecha, tipo: "AJUSTE", signo: sug.importe < 0 ? -1 : 1, importe: r2(Math.abs(sug.importe)), concepto: sug.concepto.slice(0, 200), categoria: reg.categoria || sug.categoria, referenciaTipo: "CONCILIACION", referenciaId: concId, usuarioId: tx.usuarioId, ...tx.meta() };
+          tx.insert("movimientosBanco", mov);
+          lineas[reg.indice].registradoId = mov.id;
+          registrados++;
+        }
+        const conc: ConciliacionBancaria = {
+          id: concId,
+          bancoId: b.id,
+          desde: r.desde,
+          hasta: r.hasta,
+          archivoNombre: data.archivoNombre.slice(0, 200),
+          lineas: lineas.map((l) => Object.fromEntries(Object.entries(l).filter(([, v]) => v !== undefined)) as typeof l),
+          sinExtracto: r.sinExtracto.map((m) => ({ clave: m.clave, fecha: m.fecha, concepto: m.concepto, importe: r2(m.signo * m.importe) })),
+          totalExtracto: r.totalExtracto,
+          totalSistema: r2(r.totalSistema + lineas.reduce((a, l, i) => a + (l.registradoId ? (sugeridos.get(i)?.importe ?? 0) : 0), 0)),
+          usuarioId: tx.usuarioId,
+          fecha: tx.ahora,
+          observaciones: data.observaciones?.trim() || undefined,
+          ...tx.meta(),
+        };
+        tx.insert("conciliaciones", conc);
+        const ok = r.lineas.filter((l) => l.estado === "OK").length;
+        tx.auditar("Concilió extracto bancario", "Banco", b.id, `${b.nombre} · ${data.archivoNombre} · ${ok} de ${r.lineas.length} coinciden${registrados ? ` · ${registrados} registrados` : ""}`);
+        return { id: concId, coinciden: ok, diferencias: r.lineas.filter((l) => l.estado === "DIFERENCIA").length, soloBanco: r.lineas.filter((l) => l.estado === "SOLO_BANCO").length, registrados };
       }),
   };
 }

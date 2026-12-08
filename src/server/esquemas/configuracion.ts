@@ -1,6 +1,6 @@
 /** Esquemas de entrada (tupla de argumentos) de las acciones del módulo configuración. */
 import { z } from "zod";
-import { categoriaAdjunto, codigoUnidadNegocio, enteroNoNegativo, id, lista, porcentaje, ref, rol, texto } from "./comunes";
+import { categoriaAdjunto, codigoUnidadNegocio, condicionIVA, enteroNoNegativo, fecha, id, lista, monto, porcentaje, ref, rol, texto } from "./comunes";
 
 const datosEmpresa = z.object({
   empresa: texto,
@@ -59,9 +59,19 @@ const unidadNegocioInput = z.object({ nombre: texto, codigo: codigoUnidadNegocio
 export const actualizarConfig = z.tuple([configPatch]);
 export const actualizarEmpresa = z.tuple([datosEmpresa]);
 export const guardarSucursal = z.tuple([sucursalInput, id.optional()]);
+export const guardarDeposito = z.tuple([z.object({ sucursalId: ref, nombre: texto, direccion: z.string().max(300), posiciones: lista(texto, 50) }), id.optional()]);
 export const guardarUsuario = z.tuple([usuarioInput, id.optional()]);
 export const guardarUnidadNegocio = z.tuple([unidadNegocioInput, id.optional()]);
 export const establecerNumeroInicial = z.tuple([z.string().min(1).max(200), z.number().int().nonnegative().max(99_999_999)]);
 export const guardarMotivosAjuste = z.tuple([lista(motivoAjuste, 200)]);
 export const guardarTiposCliente = z.tuple([lista(tipoClienteConfig, 100)]);
 export const registrarEvento = z.tuple([texto, texto, texto, texto.optional()]);
+
+const razonSocialInput = z.object({ nombre: texto, cuit: texto.optional(), condicionIVA: condicionIVA.optional(), direccion: texto.optional(), activa: z.boolean() });
+const bancoInput = z.object({ nombre: texto, descripcion: texto.optional(), saldoInicial: monto, saldoInicialFecha: fecha.optional(), razonSocialId: ref.optional(), activo: z.boolean() });
+export const guardarRazonSocial = z.tuple([razonSocialInput, id.optional()]);
+export const eliminarRazonSocial = z.tuple([id]);
+export const guardarBanco = z.tuple([bancoInput, id.optional()]);
+export const eliminarBanco = z.tuple([id]);
+export const eliminarSucursal = z.tuple([id]);
+export const eliminarDeposito = z.tuple([id]);

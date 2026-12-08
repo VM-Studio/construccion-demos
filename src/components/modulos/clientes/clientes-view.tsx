@@ -157,7 +157,7 @@ export function ClientesView() {
         rows={filas}
         columns={columnas}
         getRowId={(f) => f.c.id}
-        onRowClick={(f) => router.push(`/clientes/${f.c.id}`)}
+        rowHref={(f) => `/clientes/${f.c.id}`}
         searchText={(f) => `${f.c.codigo} ${f.c.razonSocial} ${f.c.nombreFantasia ?? ""} ${f.c.cuit} ${f.c.localidad}`}
         searchPlaceholder="Buscar por código, nombre, CUIT o localidad…"
         initialSort={{ key: "rs", dir: "asc" }}

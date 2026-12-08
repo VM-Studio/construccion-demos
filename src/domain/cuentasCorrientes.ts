@@ -19,6 +19,12 @@ export function saldoCliente(clienteId: string, comprobantes: Comprobante[]): nu
 }
 
 /** Saldo con un proveedor (lo que le debemos). */
+/** Saldo a favor del cliente que todavía no se descontó de ninguna deuda (NC y pagos de más). */
+export function saldoAFavorCliente(clienteId: string, comprobantes: Pick<Comprobante, "clienteId" | "tipo" | "estado" | "saldoPendiente">[]): number {
+  const s = comprobantes.filter((c) => c.clienteId === clienteId && c.estado !== "ANULADO" && (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009).reduce((a, c) => a - c.saldoPendiente, 0);
+  return Math.round(s * 100) / 100;
+}
+
 export function saldoProveedor(proveedorId: string, comprobantes: Comprobante[]): number {
   let s = 0;
   for (const c of comprobantes) if (c.proveedorId === proveedorId && c.estado !== "ANULADO") s += c.saldoPendiente;

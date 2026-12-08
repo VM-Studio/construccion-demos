@@ -2,7 +2,6 @@
 
 import { useMovimientos } from "@/lib/datos/hooks";
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { useDb, useFiltroMetricas, useSaldosClientes } from "@/store/selectors";
@@ -162,7 +161,6 @@ export function ReporteVentas() {
 
 export function ReporteRentabilidadPedidos() {
   const db = useDb();
-  const router = useRouter();
   const suc = useFiltroMetricas();
   const [periodo, setPeriodo] = usePeriodoReporte();
   const [umbral, setUmbral] = React.useState(0);
@@ -220,7 +218,7 @@ export function ReporteRentabilidadPedidos() {
         foot: ["Total", "", "", Math.round(t.i), Math.round(t.c), Math.round(t.i - t.c), t.i ? Math.round(((t.i - t.c) / t.i) * 1000) / 10 : 0, Math.round(t.ch), t.i ? Math.round(((t.i - t.ch) / t.i) * 1000) / 10 : 0],
       })}
     >
-      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.pedido.id} searchText={(f) => `${f.pedido.numero} ${f.cliente?.razonSocial}`} onRowClick={(f) => router.push(`/ventas/notas-pedido/${f.pedido.id}`)} initialSort={{ key: "mp", dir: "asc" }} showFooter pageSize={50} empty={{ titulo: "Sin pedidos para el filtro", descripcion: "Sale de las notas de pedido confirmadas: precio de venta contra el costo congelado de cada línea." }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.pedido.id} searchText={(f) => `${f.pedido.numero} ${f.cliente?.razonSocial}`} rowHref={(f) => `/ventas/notas-pedido/${f.pedido.id}`} initialSort={{ key: "mp", dir: "asc" }} showFooter pageSize={50} empty={{ titulo: "Sin pedidos para el filtro", descripcion: "Sale de las notas de pedido confirmadas: precio de venta contra el costo congelado de cada línea." }} />
     </ReporteLayout>
   );
 }
@@ -231,7 +229,6 @@ export function ReporteRentabilidadProductos() {
   const dbBase = useDb();
   const { movimientos } = useMovimientos(); // kardex leído del servidor
   const db = React.useMemo(() => ({ ...dbBase, movimientos }), [dbBase, movimientos]);
-  const router = useRouter();
   const suc = useFiltroMetricas();
   const [periodo, setPeriodo] = usePeriodoReporte();
   const [rubro, setRubro] = React.useState("");
@@ -286,7 +283,7 @@ export function ReporteRentabilidadProductos() {
         foot: ["Total", "", "", Math.round(t.f), Math.round(t.c), Math.round(t.f - t.c), t.f ? Math.round(((t.f - t.c) / t.f) * 1000) / 10 : 0, "", ""],
       })}
     >
-      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.productoId} searchText={(f) => `${f.p.codigo} ${f.p.nombre}`} onRowClick={(f) => router.push(`/productos?id=${f.productoId}`)} initialSort={{ key: "m", dir: "desc" }} showFooter pageSize={50} empty={{ titulo: "Sin ventas en el período", descripcion: "Sale de las notas de pedido confirmadas, con el costo congelado de cada línea. Probá con otro período o cargá la primera venta." }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.productoId} searchText={(f) => `${f.p.codigo} ${f.p.nombre}`} rowHref={(f) => `/productos?id=${f.productoId}`} initialSort={{ key: "m", dir: "desc" }} showFooter pageSize={50} empty={{ titulo: "Sin ventas en el período", descripcion: "Sale de las notas de pedido confirmadas, con el costo congelado de cada línea. Probá con otro período o cargá la primera venta." }} />
     </ReporteLayout>
   );
 }
@@ -295,7 +292,6 @@ export function ReporteRentabilidadProductos() {
 
 export function ReporteRentabilidadClientes() {
   const db = useDb();
-  const router = useRouter();
   const suc = useFiltroMetricas();
   const saldos = useSaldosClientes();
   const [periodo, setPeriodo] = usePeriodoReporte();
@@ -355,7 +351,7 @@ export function ReporteRentabilidadClientes() {
         foot: ["Total", Math.round(total), "", "", 100, "", "", filas.reduce((a, f) => a + f.n, 0), ""],
       })}
     >
-      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.id} onRowClick={(f) => router.push(`/ventas?tab=clientes&cliente=${f.id}`)} showFooter pageSize={50} empty={{ titulo: "Sin ventas en el período", descripcion: "Sale de las notas de pedido confirmadas, con el costo congelado de cada línea. Probá con otro período o cargá la primera venta." }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.id} rowHref={(f) => `/ventas?tab=clientes&cliente=${f.id}`} showFooter pageSize={50} empty={{ titulo: "Sin ventas en el período", descripcion: "Sale de las notas de pedido confirmadas, con el costo congelado de cada línea. Probá con otro período o cargá la primera venta." }} />
     </ReporteLayout>
   );
 }

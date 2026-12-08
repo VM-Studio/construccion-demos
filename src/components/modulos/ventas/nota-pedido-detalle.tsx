@@ -1,9 +1,11 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Ban, CalendarPlus, Copy, Pencil, Printer, Receipt, Truck, Undo2, Wallet } from "lucide-react";
+import { Ban, CalendarDays, CalendarPlus, Copy, Pencil, Printer, Receipt, Truck, Undo2, Wallet } from "lucide-react";
+import { CambiarFechaDialog } from "./ventas-listados";
 import { useStore } from "@/store";
 import { useDb, usePuede, useRentabilidadNP } from "@/store/selectors";
 import type { NotaPedido } from "@/domain/types";
@@ -11,6 +13,7 @@ import { pendienteLinea, movimientosAcopio } from "@/domain/acopios";
 import { FORMA_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
 import { lineasPorFacturar, porcentajeEntregado } from "@/domain/ventas";
 import { PageHeader } from "@/components/shared/page-header";
+import { nombreRazonSocial } from "@/components/shared/multiempresa";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
 import { AdjuntosPanel, ClipContador, useAdjuntos } from "@/components/shared/adjuntos-panel";
@@ -59,6 +62,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
   const puedeAnular = usePuede("ventas.anular");
   const puedeEditarAcopio = usePuede("acopios.editar");
   const [modificar, setModificar] = React.useState(false);
+  const [cambiarFecha, setCambiarFecha] = React.useState(false);
   const [anular, setAnular] = React.useState(false);
   const [motivoAnulacion, setMotivoAnulacion] = React.useState("");
   const [imprimir, setImprimir] = React.useState(false);
@@ -105,9 +109,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
 
   return (
     <div>
-      <Link href="/ventas/notas-pedido" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Notas de pedido
-      </Link>
+      <VolverLink href="/ventas/notas-pedido">Notas de pedido</VolverLink>
       <PageHeader
         titulo={
           <span className="flex flex-wrap items-center gap-2">
@@ -121,6 +123,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
             <CircuitoBadge circuito={np.circuito} />
             {np.origen === "ACOPIO" ? <Badge variant="accent">Retiro de acopio</Badge> : <Badge>Venta nueva</Badge>}
             <span>· {FORMA_PAGO_LABEL[np.formaPago]}</span>
+            {np.razonSocialId && <span>· {nombreRazonSocial(db, np.razonSocialId)}</span>}
             {np.pendienteEntrega && <Badge variant="warning">Pendiente de entrega</Badge>}
             <ClipContador cantidad={adjuntos.length} onClick={() => setTab("adjuntos")} />
           </span>
@@ -153,6 +156,9 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
               )}
               {np.items.some((i) => i.cantidad - (i.devueltos ?? 0) > 0) && puedeEditar && (
                 <Button variant="ghost" onClick={() => setDevolver(true)}><Undo2 /> Devolución</Button>
+              )}
+              {puedeEditar && np.estado !== "BORRADOR" && (
+                <Button variant="ghost" onClick={() => setCambiarFecha(true)}><CalendarDays /> Cambiar fecha</Button>
               )}
               <Button variant="ghost" onClick={() => setImprimir(true)}><Printer /> Imprimir</Button>
               {(np.origen === "ACOPIO" ? puedeEditarAcopio : puedeEditar) ? (
@@ -365,17 +371,14 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
         confirmLabel="Anular venta"
         variant="danger"
         onConfirm={async () => {
-          if (!motivoAnulacion.trim()) {
-            toast.error("Indicá el motivo.");
-            return false;
-          }
           return run(await useStore.getState().anularVenta(np.id, motivoAnulacion.trim()), "Venta anulada");
         }}
       >
-        <FormField label="Motivo" required htmlFor="anv-m">
+        <FormField label="Motivo (opcional)" htmlFor="anv-m">
           <Input id="anv-m" value={motivoAnulacion} onChange={(e) => setMotivoAnulacion(e.target.value)} placeholder="Ej. el cliente se arrepintió" />
         </FormField>
       </ConfirmDialog>
+      {cambiarFecha && (factura && factura.estado !== "ANULADO" ? <CambiarFechaDialog comprobante={factura} onClose={() => setCambiarFecha(false)} /> : <CambiarFechaDialog notaPedido={np} onClose={() => setCambiarFecha(false)} />)}
     </div>
   );
 }
@@ -395,7 +398,11 @@ export function DevolucionDialog({ np, open, onOpenChange }: { np: NotaPedido; o
   const registrar = async () => {
     const r = await medir("crearDevolucion", { clienteId: np.clienteId, productoIds: np.items.filter((i) => (cant[i.id] ?? 0) > 0).map((i) => i.productoId), depositoIds: [np.depositoId], acopioId: np.acopioId, notaPedidoId: np.id }, () => useStore.getState().registrarDevolucion({ notaPedidoId: np.id, items: Object.entries(cant).map(([itemId, cantidad]) => ({ itemId, cantidad })), motivo }));
     if (!r.ok) return toast.error(r.error);
-    toast.success(`Devolución ${r.data.numero} registrada`, { description: np.acopioId ? "El saldo del acopio volvió a subir." : r.data.remitoId ? "Se generó el remito de devolución y reingresó el stock." : undefined });
+    const d = r.data;
+    const partes = np.acopioId
+      ? ["El saldo del acopio volvió a subir."]
+      : [d.remitoId ? "Se generó el remito de devolución y reingresó el stock." : "", d.aplicadoDeuda ? `Se descontaron ${formatMoney(d.aplicadoDeuda)} de lo que debía.` : "", d.aFavor ? `Le quedan ${formatMoney(d.aFavor)} a favor para la próxima compra.` : ""];
+    toast.success(`Devolución ${d.numero} registrada`, { description: partes.filter(Boolean).join(" ") || undefined, duration: 8000 });
     onOpenChange(false);
   };
   return (
@@ -452,6 +459,7 @@ export function NotaPedidoDocumento({ np }: { np: NotaPedido }) {
     <PrintLayout
       titulo="Nota de pedido"
       numero={np.numero}
+      razonSocialId={np.razonSocialId}
       fecha={formatDate(np.fecha)}
       leyenda={np.circuito === 1 ? "Documento no válido como factura" : "Documento interno"}
       subtitulo={

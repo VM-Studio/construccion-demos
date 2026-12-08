@@ -1,3 +1,4 @@
+import { errorConversiones } from "@/domain/sueltos";
 import type { Cliente, ListaPrecios, Obra, PrecioProducto, Producto, Proveedor, Rubro } from "@/domain/types";
 import { calcularPrecioDesdeMarkup, aplicarCambiosPrecio, calcularActualizacionMasiva, costoEnPesos, type CambioPrecio, type Redondeo } from "@/domain/precios";
 import { validarCUIT, buscarPorCuit } from "@/domain/cuit";
@@ -29,6 +30,12 @@ export interface DuplicarProductoInput {
   costoUltimo?: number;
   stockMinimo?: number;
   activo?: boolean;
+  unidadAlternativa?: Producto["unidadAlternativa"];
+  factorAlternativa?: number;
+  conversiones?: Producto["conversiones"];
+  presentacionDeId?: string;
+  presentacionCantidad?: number;
+  presentacionUnidad?: Producto["presentacionUnidad"];
   precios?: Record<string, number>;
 }
 
@@ -89,7 +96,16 @@ function crearDerivado(tx: Tx, origen: Producto, c: DuplicarProductoInput, reser
     fechaUltimoCosto: tx.ahora,
     stockMinimo: c.stockMinimo ?? origen.stockMinimo,
     activo: c.activo ?? origen.activo,
+    unidadAlternativa: "unidadAlternativa" in c ? c.unidadAlternativa : origen.unidadAlternativa,
+    factorAlternativa: "unidadAlternativa" in c ? c.factorAlternativa : origen.factorAlternativa,
+    conversiones: c.conversiones ?? origen.conversiones,
+    presentacionDeId: "presentacionDeId" in c ? c.presentacionDeId : origen.presentacionDeId,
+    presentacionCantidad: "presentacionDeId" in c ? c.presentacionCantidad : origen.presentacionCantidad,
+    presentacionUnidad: "presentacionDeId" in c ? c.presentacionUnidad : origen.presentacionUnidad,
   };
+  if (!data.presentacionDeId) data = { ...data, presentacionCantidad: undefined, presentacionUnidad: undefined };
+  const errConv = errorConversiones(data, productos);
+  if (errConv) throw new ErrorNegocio(errConv);
   data = normalizarCostoUSD(tx, data);
   data = { ...data, costoPromedio: data.costoUltimo };
   const nuevo: Producto = { ...data, id: newId("prod"), ...tx.meta() };
@@ -144,6 +160,19 @@ export function crearSliceCatalogo(set: SetFn, get: GetFn) {
         if (!data.nombre.trim()) throw new ErrorNegocio("El nombre es obligatorio.");
         const errAlt = errorUnidadAlternativa(data);
         if (errAlt) throw new ErrorNegocio(errAlt);
+        const errConv = errorConversiones({ ...data, id }, tx.get("productos"));
+        if (errConv) throw new ErrorNegocio(errConv);
+        // Los opcionales que no llegan (vacíos) se borran: si no, al editar quedaría el valor anterior.
+        const conPres = !!data.presentacionDeId;
+        data = {
+          ...data,
+          conversiones: data.conversiones?.length ? data.conversiones : undefined,
+          presentacionDeId: conPres ? data.presentacionDeId : undefined,
+          presentacionCantidad: conPres ? data.presentacionCantidad : undefined,
+          presentacionUnidad: conPres ? data.presentacionUnidad : undefined,
+          unidadAlternativa: data.unidadAlternativa,
+          factorAlternativa: data.unidadAlternativa ? data.factorAlternativa : undefined,
+        };
         data = { ...data, unidadNegocioId: tx.must("rubros", data.rubroId).unidadNegocioId };
         data = normalizarCostoUSD(tx, data, id ? tx.must("productos", id) : undefined);
         const dup = tx.get("productos").find((p) => p.codigo.toLowerCase() === data.codigo.trim().toLowerCase() && p.id !== id);

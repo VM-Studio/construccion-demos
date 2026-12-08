@@ -2,7 +2,9 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ArrowUpRight, Bell, ChevronRight, DollarSign, Heart, PackageCheck, Plus, Truck } from "lucide-react";
+import { AlertTriangle, ArrowRight, ArrowUpRight, Bell, CalendarClock, ChevronRight, DollarSign, Heart, Landmark, PackageCheck, Plus, Truck } from "lucide-react";
+import { posicionFinanciera } from "@/domain/posicion";
+import { calendarioVencimientos, proyeccionBancos } from "@/domain/vencimientos";
 import { useStore } from "@/store";
 import { useDb, usePendientes, usePuede, useSucursalActiva, useUsuario } from "@/store/selectors";
 import { useAlertas } from "@/store/alertas";
@@ -33,6 +35,7 @@ export function InicioView() {
   const alertas = useAlertas();
   const pendientes = usePendientes();
   const verVentas = usePuede("ventas.ver");
+  const verCaja = usePuede("caja.ver");
   const setModulo = useStore((s) => s.setModuloActivo);
   const favs = useStore((s) => s.ui.favoritosModulos[s.ui.usuarioId ?? ""]) ?? [];
   const toggleFav = useStore((s) => s.toggleFavoritoModulo);
@@ -47,6 +50,17 @@ export function InicioView() {
     const pend = pendientes.filter((l) => !sucursalId || np.get(l.notaPedidoId)?.sucursalId === sucursalId);
     return { ventasHoy, despachos, pendLineas: pend.length, pendPesos: pend.reduce((a, l) => a + l.pendiente * l.precio, 0) };
   }, [db, sucursalId, pendientes, hoy]);
+
+  const finanzas = React.useMemo(() => {
+    if (!verCaja || !(db.bancos ?? []).length) return null;
+    const ahora = new Date().toISOString();
+    const semana = new Date(Date.now() + 7 * 86400000).toISOString();
+    const datos = { pagosProveedores: db.pagosProveedores, proveedores: db.proveedores, comprobantes: db.comprobantes, prestamos: db.prestamos ?? [], vencimientos: db.vencimientos ?? [], cobranzas: db.cobranzas, cheques: db.cheques, movimientosBanco: db.movimientosBanco ?? [], clientes: db.clientes, bancos: db.bancos ?? [], razonesSociales: db.razonesSociales ?? [], cajas: db.cajas, movimientosCaja: db.movimientosCaja, acopiosProveedor: db.acopiosProveedor, ordenesCompra: db.ordenesCompra };
+    const pos = posicionFinanciera(datos, ahora);
+    const aCubrir = calendarioVencimientos(datos, ahora, { facturasProveedor: false }).filter((i) => i.estado !== "PAGADO" && i.fecha <= semana);
+    const rojo = proyeccionBancos(datos, semana, ahora).filter((p) => p.primerDiaEnRojo);
+    return { disponible: pos.disponible, bancos: pos.totalBancos, aCubrir: aCubrir.reduce((a, i) => a + i.importe, 0), cantidad: aCubrir.length, rojo: rojo.map((p) => p.banco.nombre), clientes: pos.totalClientes };
+  }, [db, verCaja]);
 
   const ordenados = [...modulos].sort((a, b) => {
     if (a.id === "general") return -1;
@@ -73,6 +87,15 @@ export function InicioView() {
         {verVentas && <KpiChico icono={PackageCheck} label="Pendientes de entrega" valor={`${kpis.pendLineas} líneas`} sub={formatMoney(kpis.pendPesos, { compact: true })} href="/pendientes-entrega" />}
         <KpiChico icono={Bell} label="Alertas" valor={String(totalAlertas)} href="/alertas" alerta={totalAlertas > 0} />
       </div>
+
+      {finanzas && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <KpiChico icono={Landmark} label="Disponible (bancos, cajas y cheques)" valor={formatMoney(finanzas.disponible, { compact: true })} sub={`bancos ${formatMoney(finanzas.bancos, { compact: true })}`} href="/tesoreria/posicion" />
+          <KpiChico icono={CalendarClock} label="A cubrir en 7 días" valor={formatMoney(finanzas.aCubrir, { compact: true })} sub={`${finanzas.cantidad} vencimientos`} href="/tesoreria/vencimientos" alerta={finanzas.rojo.length > 0} />
+          <KpiChico icono={finanzas.rojo.length ? AlertTriangle : Landmark} label={finanzas.rojo.length ? "No alcanza esta semana en" : "Fondos para la semana"} valor={finanzas.rojo.length ? finanzas.rojo.join(", ") : "Alcanza"} href="/tesoreria/vencimientos" alerta={finanzas.rojo.length > 0} />
+          <KpiChico icono={DollarSign} label="Nos deben clientes" valor={formatMoney(finanzas.clientes, { compact: true })} href="/tesoreria/posicion" />
+        </div>
+      )}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-tour="modulos">
         {ordenados.map((m) => {

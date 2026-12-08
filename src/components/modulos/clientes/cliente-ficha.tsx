@@ -1,9 +1,9 @@
 "use client";
 import * as React from "react";
-import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Boxes, FileText, Pencil, Plus, ShoppingCart, Wallet, PackageOpen, Check, X } from "lucide-react";
+import { Boxes, FileText, Pencil, Plus, ShoppingCart, Wallet, PackageOpen, Check, X } from "lucide-react";
 import { useStore } from "@/store";
 import { useAcopiosResumen, useDb, usePendientes, usePuede, useRentabilidadNP, useSaldosClientes } from "@/store/selectors";
 import { CONDICION_IVA_LABEL, CONDICION_PAGO_LABEL, FORMA_PAGO_LABEL, nombreTipoCliente } from "@/domain/estados";
@@ -48,7 +48,15 @@ export function ClienteFicha({ id }: { id: string }) {
   const puedeVender = usePuede("ventas.editar");
   const puedeCobrar = usePuede("ctacte.cobrar");
   const puedeEditar = usePuede("clientes.editar");
-  const [tab, setTab] = React.useState(params.get("tab") ?? "resumen");
+  // La solapa queda en la dirección: al volver de una venta o un remito se vuelve a la misma solapa.
+  const [tab, setTabEstado] = React.useState(params.get("tab") ?? "resumen");
+  const setTab = (t: string) => {
+    setTabEstado(t);
+    window.history.replaceState(null, "", `/clientes/${id}${t === "resumen" ? "" : `?tab=${t}`}`);
+  };
+  React.useEffect(() => {
+    setTabEstado(params.get("tab") ?? "resumen");
+  }, [params]);
   const [editar, setEditar] = React.useState(false);
   const [cobrar, setCobrar] = React.useState(false);
   const adjCliente = useAdjuntos("CLIENTE", id);
@@ -72,9 +80,7 @@ export function ClienteFicha({ id }: { id: string }) {
 
   return (
     <div>
-      <Link href="/clientes" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Clientes
-      </Link>
+      <VolverLink href="/clientes">Clientes</VolverLink>
       <PageHeader
         titulo={c.nombreFantasia ?? c.razonSocial}
         descripcion={
@@ -294,7 +300,7 @@ function AcopiosCliente({ id }: { id: string }) {
       rows={filas}
       columns={columnas}
       getRowId={(f) => f.acopio.id}
-      onRowClick={(f) => router.push(`/acopios/${f.acopio.id}`)}
+      rowHref={(f) => `/acopios/${f.acopio.id}`}
       showFooter
       initialSort={{ key: "f", dir: "desc" }}
       empty={{
@@ -325,12 +331,11 @@ function VentasCliente({ id }: { id: string }) {
     { key: "c", header: "Comprobante", cell: (n) => <span className="whitespace-nowrap font-mono text-[11px] text-muted">{db.comprobantes.find((c) => n.comprobanteIds.includes(c.id) && c.tipo === "FACTURA")?.numero ?? (n.origen === "ACOPIO" ? "Acopio" : "—")}</span> },
     { key: "r", header: "Remitos", cell: (n) => <span className="text-[12px] text-muted tnum">{n.remitoIds.length}</span> },
   ];
-  return <DataTable rows={filas} columns={columnas} getRowId={(n) => n.id} onRowClick={(n) => router.push(`/ventas/notas-pedido/${n.id}`)} searchText={(n) => n.numero} initialSort={{ key: "f", dir: "desc" }} empty={{ icono: ShoppingCart, titulo: "Todavía no le vendiste nada", descripcion: "Las notas de pedido del cliente, nuevas o retiros de acopio, aparecen acá.", accion: puedeVender ? <Button size="sm" onClick={() => router.push(`/ventas/notas-pedido/nueva?cliente=${id}`)}><Plus /> Nueva venta</Button> : undefined }} />;
+  return <DataTable rows={filas} columns={columnas} getRowId={(n) => n.id} rowHref={(n) => `/ventas/notas-pedido/${n.id}`} searchText={(n) => n.numero} initialSort={{ key: "f", dir: "desc" }} empty={{ icono: ShoppingCart, titulo: "Todavía no le vendiste nada", descripcion: "Las notas de pedido del cliente, nuevas o retiros de acopio, aparecen acá.", accion: puedeVender ? <Button size="sm" onClick={() => router.push(`/ventas/notas-pedido/nueva?cliente=${id}`)}><Plus /> Nueva venta</Button> : undefined }} />;
 }
 
 function RemitosCliente({ id }: { id: string }) {
   const db = useDb();
-  const router = useRouter();
   const filas = db.remitos.filter((r) => r.clienteId === id);
   type F = (typeof filas)[number];
   const adj = (rid: string) => db.adjuntos.filter((a) => a.entidadTipo === "REMITO" && a.entidadId === rid).length;
@@ -343,5 +348,5 @@ function RemitosCliente({ id }: { id: string }) {
     { key: "fa", header: "Facturado", cell: (r) => (r.facturado ? <Badge variant="success">Sí</Badge> : <Badge>No</Badge>) },
     { key: "a", header: "Adjuntos", cell: (r) => <ClipContador cantidad={adj(r.id)} firmado={!!r.firmadoAdjuntoId} /> },
   ];
-  return <DataTable rows={filas} columns={columnas} getRowId={(r) => r.id} onRowClick={(r) => router.push(`/remitos/${r.id}`)} searchText={(r) => r.numero} initialSort={{ key: "f", dir: "desc" }} empty={{ titulo: "Todavía no hay remitos", descripcion: "Los remitos se generan desde las notas de pedido del cliente cuando se entrega la mercadería." }} />;
+  return <DataTable rows={filas} columns={columnas} getRowId={(r) => r.id} rowHref={(r) => `/remitos/${r.id}`} searchText={(r) => r.numero} initialSort={{ key: "f", dir: "desc" }} empty={{ titulo: "Todavía no hay remitos", descripcion: "Los remitos se generan desde las notas de pedido del cliente cuando se entrega la mercadería." }} />;
 }

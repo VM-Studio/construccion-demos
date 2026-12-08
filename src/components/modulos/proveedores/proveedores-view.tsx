@@ -2,9 +2,10 @@
 import { useMovimientos } from "@/lib/datos/hooks";
 import * as React from "react";
 import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Boxes, Download, Factory, FileUp, Mail, PackageCheck, Pencil, Plus, ShoppingCart, Wallet } from "lucide-react";
+import { Boxes, Download, Factory, FileUp, Mail, PackageCheck, Pencil, Plus, ShoppingCart, Wallet } from "lucide-react";
 import { useStore } from "@/store";
 import { medir } from "@/capacitacion";
 import { useAcopiosProveedorResumen, useDb, usePuede, useSaldosProveedores } from "@/store/selectors";
@@ -146,7 +147,7 @@ export function ProveedoresView() {
         rows={filas}
         columns={columnas}
         getRowId={(r) => r.p.id}
-        onRowClick={(r) => router.push(`/proveedores/${r.p.id}`)}
+        rowHref={(r) => `/proveedores/${r.p.id}`}
         searchText={(r) => `${r.p.codigo} ${r.p.razonSocial} ${r.p.cuit} ${r.p.contacto}`}
         initialSort={{ key: "rs", dir: "asc" }}
         showFooter
@@ -176,6 +177,10 @@ export function ProveedoresView() {
 export function ProveedorFicha({ id }: { id: string }) {
   const db = useDb();
   const router = useRouter();
+  const paramsFicha = useSearchParams();
+  // La solapa queda en la dirección: al volver de una orden o un pago se vuelve a la misma solapa.
+  const solapa = paramsFicha.get("tab") ?? "resumen";
+  const setSolapa = (t: string) => window.history.replaceState(null, "", `/proveedores/${id}${t === "resumen" ? "" : `?tab=${t}`}`);
   const r = useResumenProveedores().get(id);
   const puedeAcopio = usePuede("acopiosProveedor.editar");
   const puedeOC = usePuede("compras.editar");
@@ -194,9 +199,7 @@ export function ProveedorFicha({ id }: { id: string }) {
   const ocs = db.ordenesCompra.filter((o) => o.proveedorId === id);
   return (
     <div>
-      <Link href="/proveedores" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Proveedores
-      </Link>
+      <VolverLink href="/proveedores">Proveedores</VolverLink>
       <PageHeader
         titulo={p.razonSocial}
         descripcion={
@@ -220,7 +223,7 @@ export function ProveedorFicha({ id }: { id: string }) {
         <KpiCard label="Pendiente de entrega" valor={formatMoney(r.pendienteEntrega, { compact: r.pendienteEntrega >= 1_000_000 })} subtexto="OC confirmadas sin recibir" />
         <KpiCard label="Compras 12 meses" valor={formatMoney(r.compras12, { compact: true })} />
       </div>
-      <Tabs defaultValue="resumen">
+      <Tabs value={solapa} onValueChange={setSolapa}>
         <TabsList className="mb-3 flex-wrap">
           <TabsTrigger value="resumen">Resumen</TabsTrigger>
           <TabsTrigger value="compras">Compras ({ocs.length})</TabsTrigger>
@@ -341,7 +344,7 @@ function ComprasProveedor({ id }: { id: string }) {
         rows={ocs}
         columns={columnas}
         getRowId={(o) => o.id}
-        onRowClick={(o) => router.push(`/compras/oc/${o.id}`)}
+        rowHref={(o) => `/compras/oc/${o.id}`}
         initialSort={{ key: "f", dir: "desc" }}
         empty={{
           icono: ShoppingCart,
@@ -436,7 +439,6 @@ function ReclamoDialog({ oc, onClose }: { oc: OrdenCompra; onClose: () => void }
 
 function RemitosProveedor({ id }: { id: string }) {
   const db = useDb();
-  const router = useRouter();
   const recs = db.recepciones.filter((r) => db.ordenesCompra.find((o) => o.id === r.ordenCompraId)?.proveedorId === id);
   const columnas: Column<RecepcionMercaderia>[] = [
     { key: "n", header: "Recepción", cell: (r) => <span className="font-mono text-[12px]">{r.numero}</span> },
@@ -445,6 +447,6 @@ function RemitosProveedor({ id }: { id: string }) {
     { key: "fc", header: "Factura", cell: (r) => <span className="font-mono text-[11px] text-muted">{db.comprobantes.find((c) => c.id === r.comprobanteId)?.numero ?? "Acopio"}</span> },
     { key: "a", header: "Adjuntos", cell: (r) => <ClipContador cantidad={db.adjuntos.filter((a) => a.entidadTipo === "RECEPCION" && a.entidadId === r.id).length} /> },
   ];
-  return <DataTable rows={recs} columns={columnas} getRowId={(r) => r.id} onRowClick={(r) => router.push(`/compras/recepciones?id=${r.id}`)} initialSort={{ key: "f", dir: "desc" }} empty={{ icono: PackageCheck, titulo: "Sin remitos del proveedor", descripcion: "Cada ingreso de mercadería guarda el número de remito del proveedor y su foto o PDF adjunto." }} />;
+  return <DataTable rows={recs} columns={columnas} getRowId={(r) => r.id} rowHref={(r) => `/compras/recepciones?id=${r.id}`} initialSort={{ key: "f", dir: "desc" }} empty={{ icono: PackageCheck, titulo: "Sin remitos del proveedor", descripcion: "Cada ingreso de mercadería guarda el número de remito del proveedor y su foto o PDF adjunto." }} />;
 }
 

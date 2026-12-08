@@ -21,6 +21,8 @@ import { EntitySheet } from "@/components/shared/entity-sheet";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { SelectorProveedor } from "@/components/shared/alta-rapida";
+import { BotonCalculadora, CalculadoraUnidades } from "@/components/shared/calculadora-unidades";
+import { contenidoEnBase, nombreUnidad, presentacionesDe, UNIDADES_CONTENIDO } from "@/domain/sueltos";
 import { FormField } from "@/components/ui/form-field";
 import { Input, NumberInput, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -295,6 +297,10 @@ function TabGeneral({
         pesoKg: f.pesoKg,
         unidadAlternativa: f.unidadAlternativa,
         factorAlternativa: f.unidadAlternativa ? f.factorAlternativa : undefined,
+        conversiones: f.conversiones ?? [],
+        presentacionDeId: f.presentacionDeId,
+        presentacionCantidad: f.presentacionDeId ? f.presentacionCantidad : undefined,
+        presentacionUnidad: f.presentacionDeId ? f.presentacionUnidad : undefined,
         monedaCosto: f.monedaCosto ?? "ARS",
         costoUSD: enUSD ? f.costoUSD : undefined,
         costoUltimo: f.costoUltimo,
@@ -383,7 +389,7 @@ function TabGeneral({
           </div>
           {marca("unidad")}
         </FormField>
-        <FormField label="Peso (kg por unidad)" htmlFor="p-peso" hint="Cambia entre medidas; carga de camiones">
+        <FormField label={f.unidad === "M3" ? "Peso (kg por m³)" : "Peso (kg por unidad)"} htmlFor="p-peso" hint={f.unidad === "M3" ? "Arena ≈ 1.400 kg: pasa de toneladas a m³" : "Cambia entre medidas; carga de camiones"}>
           <NumberInput id="p-peso" disabled={ro} value={f.pesoKg ?? 0} min={0} onValueChange={(v) => set("pesoKg", v || undefined)} className={resaltar("pesoKg")} />
           {marca("pesoKg")}
         </FormField>
@@ -397,6 +403,7 @@ function TabGeneral({
         factorAlternativa={f.factorAlternativa}
         onChange={(u, fa) => setF((x) => ({ ...x, unidadAlternativa: u, factorAlternativa: fa }))}
       />
+      <SueltosCampos ro={ro} productoId={producto?.id} f={f} onChange={(patch) => setF((x) => ({ ...x, ...patch }))} />
       <div className="grid gap-4 sm:grid-cols-3">
         <FormField label="Proveedor habitual" className="sm:col-span-2">
           <div className={cn("flex items-center gap-1", resaltar("proveedorHabitualId"))}>
@@ -961,6 +968,150 @@ function UnidadAlternativaCampos({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Otras unidades de compra / venta (ej. arena en m³ que se compra en toneladas) y presentación
+ * armada desde un material a granel (bolsón de 900 kg, bolsita de 50 kg). Con el ícono de la
+ * calculadora se hacen las cuentas con el artículo.
+ */
+function SueltosCampos({
+  ro,
+  productoId,
+  f,
+  onChange,
+}: {
+  ro: boolean;
+  productoId?: string;
+  f: Pick<Producto, "nombre" | "unidad" | "pesoKg" | "unidadAlternativa" | "factorAlternativa" | "conversiones" | "presentacionDeId" | "presentacionCantidad" | "presentacionUnidad">;
+  onChange: (patch: Partial<Producto>) => void;
+}) {
+  const db = useDb();
+  const posiciones = usePosiciones();
+  const [calc, setCalc] = React.useState(false);
+  const conversiones = f.conversiones ?? [];
+  const esPresentacion = !!f.presentacionDeId || f.presentacionCantidad !== undefined;
+  const material = f.presentacionDeId ? db.productos.find((p) => p.id === f.presentacionDeId) : undefined;
+  const contenido = material ? contenidoEnBase(f, material) : null;
+  const propias = productoId ? presentacionesDe(productoId, db.productos) : [];
+  const granel = ["M3", "TN", "KG"].includes(f.unidad);
+  const porPeso = granel && (f.unidad !== "M3" || (f.pesoKg ?? 0) > 0);
+  const kgBase = f.unidad === "KG" ? 1 : f.unidad === "TN" ? 1000 : (f.pesoKg ?? 0);
+  const disponibles = (Object.keys(UNIDAD_LABEL) as Unidad[]).filter((u) => u !== f.unidad && u !== f.unidadAlternativa);
+  const setConv = (i: number, patch: Partial<{ unidad: Unidad; equivale: number }>) => onChange({ conversiones: conversiones.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
+  // La calculadora trabaja con el artículo guardado (o con su material, si es una presentación).
+  const calcId = productoId ?? f.presentacionDeId;
+  const stockDe = (id: string) => posiciones.get(id)?.fisico ?? 0;
+
+  return (
+    <div className="rounded-card border border-border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <div className="text-[13px] font-medium">Otras unidades, materiales sueltos y presentaciones</div>
+          <div className="text-[12px] text-muted">Arena, piedra, cascote, tierra o tosca: se compra en toneladas, se guarda en m³ y se arma en bolsones y bolsitas.</div>
+        </div>
+        {calcId && <BotonCalculadora label="Abrir la calculadora de unidades" onClick={() => setCalc(true)} />}
+      </div>
+
+      {porPeso && kgBase > 0 && (
+        <p className="mt-2 text-[12px] text-muted">
+          Por el peso: 1 tonelada = {formatQty(Math.round((1000 / kgBase) * 1000) / 1000, f.unidad)}
+          {f.unidad !== "KG" && <> · 1 kg = {formatQty(Math.round((1 / kgBase) * 100000) / 100000, f.unidad)}</>}. Se puede cargar en toneladas o kilos en compras y ventas.
+        </p>
+      )}
+      {granel && f.unidad === "M3" && !(f.pesoKg ?? 0) && <p className="mt-2 text-[12px] text-warning">Cargá el peso por m³ (ej. 1.400 kg la arena) para comprar en toneladas y armar bolsones por kilo.</p>}
+
+      <div className="mt-3 space-y-2">
+        {conversiones.map((c, i) => (
+          <div key={i} className="flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="text-muted">1</span>
+            <select aria-label="Otra unidad" disabled={ro} value={c.unidad} onChange={(e) => setConv(i, { unidad: e.target.value as Unidad })} className="h-8 rounded-control border border-border-strong bg-surface px-1 text-[12px]">
+              {[c.unidad, ...disponibles.filter((u) => u !== c.unidad && !conversiones.some((x) => x.unidad === u))].map((u) => (
+                <option key={u} value={u}>{nombreUnidad(u)}</option>
+              ))}
+            </select>
+            <span className="text-muted">=</span>
+            <NumberInput aria-label={`Equivalencia de ${nombreUnidad(c.unidad)}`} disabled={ro} value={c.equivale} min={0} onValueChange={(v) => setConv(i, { equivale: v })} className="h-8 w-28" />
+            <span className="text-muted">{nombreUnidad(f.unidad)}</span>
+            {!ro && (
+              <Button variant="ghost" size="icon-sm" aria-label={`Quitar ${nombreUnidad(c.unidad)}`} onClick={() => onChange({ conversiones: conversiones.filter((_, j) => j !== i) })}>
+                <Trash2 className="text-muted" />
+              </Button>
+            )}
+          </div>
+        ))}
+        {!ro && disponibles.some((u) => !conversiones.some((x) => x.unidad === u)) && (
+          <Button size="sm" variant="ghost" onClick={() => onChange({ conversiones: [...conversiones, { unidad: disponibles.find((u) => !conversiones.some((x) => x.unidad === u))!, equivale: 1 }] })}>
+            + Agregar otra unidad de compra o venta
+          </Button>
+        )}
+      </div>
+
+      {propias.length === 0 && (
+        <div className="mt-3 border-t border-border pt-3">
+          <label className="flex items-center gap-2 text-[13px] font-medium">
+            <Switch
+              disabled={ro}
+              checked={esPresentacion}
+              onCheckedChange={(v) => onChange(v ? { presentacionDeId: f.presentacionDeId, presentacionCantidad: f.presentacionCantidad ?? 900, presentacionUnidad: f.presentacionUnidad ?? "KG" } : { presentacionDeId: undefined, presentacionCantidad: undefined, presentacionUnidad: undefined })}
+            />
+            Es un bolsón / bolsita que se arma con un material a granel
+          </label>
+          {esPresentacion && (
+            <div className="mt-3 grid items-end gap-3 sm:grid-cols-[1fr_auto]">
+              <FormField label="Material a granel">
+                <Select
+                  disabled={ro}
+                  value={f.presentacionDeId ?? ""}
+                  placeholder="Elegí el material (ej. Arena)"
+                  onValueChange={(v) => onChange({ presentacionDeId: v })}
+                  options={db.productos.filter((p) => p.activo && !p.presentacionDeId && p.id !== productoId && ["M3", "TN", "KG"].includes(p.unidad)).map((p) => ({ value: p.id, label: `${p.nombre} (${nombreUnidad(p.unidad)})` }))}
+                />
+              </FormField>
+              <FormField label="Contiene">
+                <div className="flex items-center gap-2">
+                  <NumberInput aria-label="Contenido de la presentación" disabled={ro} value={f.presentacionCantidad ?? 0} min={0} onValueChange={(v) => onChange({ presentacionCantidad: v || undefined })} className="w-24" />
+                  <select aria-label="Unidad del contenido" disabled={ro} value={f.presentacionUnidad ?? "KG"} onChange={(e) => onChange({ presentacionUnidad: e.target.value as Unidad })} className="h-9 rounded-control border border-border-strong bg-surface px-2 text-[13px]">
+                    {UNIDADES_CONTENIDO.map((u) => <option key={u} value={u}>{nombreUnidad(u)}</option>)}
+                  </select>
+                </div>
+              </FormField>
+              {material && (
+                <p className={cn("text-[12px] sm:col-span-2", contenido ? "text-muted" : "text-warning")}>
+                  {contenido
+                    ? `Cada ${f.nombre || "presentación"} usa ${formatQty(Math.round(contenido * 10000) / 10000, material.unidad)} de ${material.nombre}: al armarla baja del granel y al venderla baja de su propio stock.`
+                    : `No se puede pasar ${nombreUnidad(f.presentacionUnidad ?? "KG")} a ${nombreUnidad(material.unidad)}: cargá el peso por m³ de ${material.nombre}.`}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {propias.length > 0 && (
+        <div className="mt-3 border-t border-border pt-3 text-[13px]">
+          <div className="mb-1 flex justify-between gap-2">
+            <span className="font-medium">Se arma en</span>
+            <Link className="text-[12px] underline underline-offset-2" href="/stock/sueltos">Armar bolsones y ver lo que se vende</Link>
+          </div>
+          <ul className="space-y-0.5">
+            {propias.map((p) => {
+              const c = contenidoEnBase(p, { ...f, id: productoId! });
+              return (
+                <li key={p.id} className="flex flex-wrap justify-between gap-2">
+                  <Link className="underline underline-offset-2" href={`/productos?id=${p.id}`}>{p.nombre}</Link>
+                  <span className="text-muted tnum">
+                    {c ? `${formatQty(Math.round(c * 10000) / 10000, f.unidad)} c/u · ` : ""}stock {formatQty(stockDe(p.id), p.unidad)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {calcId && <CalculadoraUnidades open={calc} onClose={() => setCalc(false)} productoId={calcId} />}
     </div>
   );
 }

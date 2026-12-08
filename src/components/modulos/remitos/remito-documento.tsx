@@ -18,6 +18,7 @@ export function RemitoDocumento({ remito: r, picking }: { remito: Remito; pickin
     <PrintLayout
       titulo={picking ? "Orden de picking" : `Remito${r.tipo !== "VENTA" ? ` de ${TIPO_REMITO_LABEL[r.tipo].toLowerCase()}` : ""}`}
       numero={r.numero}
+      razonSocialId={np?.razonSocialId ?? aco?.razonSocialId}
       fecha={formatDate(r.fechaEntrega ?? r.fecha)}
       leyenda={picking ? "Uso interno de depósito" : r.circuito === 1 ? "Documento no válido como factura" : "Documento interno"}
       subtitulo={

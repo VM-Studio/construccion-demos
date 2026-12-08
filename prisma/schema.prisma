@@ -112,6 +112,9 @@ enum TipoMovimientoStock {
   AJUSTE_NEGATIVO
   DEVOLUCION_CLIENTE
   DEVOLUCION_PROVEEDOR
+  /// Armado de presentaciones (bolsones, bolsitas) desde el material a granel, y su desarme.
+  FRACCIONAMIENTO_SALIDA
+  FRACCIONAMIENTO_ENTRADA
 }
 
 enum TipoComprobante {
@@ -381,32 +384,38 @@ model Proveedor {
 }
 
 model Producto {
-  id                  String   @id @default(cuid())
-  codigo              String   @unique
-  nombre              String
-  descripcion         String?
-  rubroId             String
-  unidadNegocioId     String
-  marca               String?
-  unidad              Unidad
-  unidadesPorPallet   Decimal? @db.Decimal(14, 3)
-  proveedorHabitualId String?
-  costoUltimo         Decimal  @db.Decimal(14, 4)
-  costoPromedio       Decimal  @db.Decimal(14, 4)
-  fechaUltimoCosto    DateTime
+  id                   String   @id @default(cuid())
+  codigo               String   @unique
+  nombre               String
+  descripcion          String?
+  rubroId              String
+  unidadNegocioId      String
+  marca                String?
+  unidad               Unidad
+  unidadesPorPallet    Decimal? @db.Decimal(14, 3)
+  proveedorHabitualId  String?
+  costoUltimo          Decimal  @db.Decimal(14, 4)
+  costoPromedio        Decimal  @db.Decimal(14, 4)
+  fechaUltimoCosto     DateTime
   /// Moneda del costo de reposición: si es USD, el costo en pesos sale del tipo de cambio vigente.
-  monedaCosto         Moneda   @default(ARS)
-  costoUSD            Decimal? @db.Decimal(14, 4)
-  stockMinimo         Decimal  @db.Decimal(14, 3)
-  activo              Boolean  @default(true)
-  codigoBarras        String?
-  pesoKg              Decimal? @db.Decimal(14, 3)
+  monedaCosto          Moneda   @default(ARS)
+  costoUSD             Decimal? @db.Decimal(14, 4)
+  stockMinimo          Decimal  @db.Decimal(14, 3)
+  activo               Boolean  @default(true)
+  codigoBarras         String?
+  pesoKg               Decimal? @db.Decimal(14, 3)
   /// Unidad alternativa de venta/ingreso (ej. hierro: stock en barras, también por tonelada).
-  unidadAlternativa   Unidad?
+  unidadAlternativa    Unidad?
   /// Cuántas unidades base equivale 1 unidad alternativa (ej. 1 TN = 375 barras del 6).
-  factorAlternativa   Decimal? @db.Decimal(16, 8)
-  creadoEn            DateTime @default(now())
-  actualizadoEn       DateTime @updatedAt
+  factorAlternativa    Decimal? @db.Decimal(16, 8)
+  /// Otras unidades en las que se compra o vende: [{ unidad, equivale }] (1 unidad = equivale unidades base).
+  conversiones         Json?
+  /// Presentación armada desde un material a granel (ej. bolsón de arena): el material y lo que contiene.
+  presentacionDeId     String?
+  presentacionCantidad Decimal? @db.Decimal(14, 4)
+  presentacionUnidad   Unidad?
+  creadoEn             DateTime @default(now())
+  actualizadoEn        DateTime @updatedAt
 
   @@index([rubroId])
   @@index([unidadNegocioId])
@@ -633,6 +642,8 @@ model Acopio {
   reciboIds          String[]
   estado             EstadoAcopio
   observaciones      String?
+  /// Razón social (multiempresa) elegida a mano.
+  razonSocialId String?
   creadoEn           DateTime          @default(now())
   actualizadoEn      DateTime          @updatedAt
 
@@ -725,6 +736,8 @@ model ItemCotizacion {
   descuentoPct          Decimal    @db.Decimal(7, 3)
   /// Unidad en la que se vendió (si es la alternativa del artículo, ej. TN).
   unidadVenta           Unidad?
+  /// Observación opcional de la línea que ve el cliente en la cotización.
+  observacion           String?
 
   @@index([cotizacionId])
 }
@@ -769,6 +782,8 @@ model NotaPedido {
   tipoCambioFecha         DateTime?
   motivoAnulacion         String?
   anuladaEn               DateTime?
+  /// Razón social (multiempresa) elegida a mano.
+  razonSocialId           String?
   creadoEn                DateTime          @default(now())
   actualizadoEn           DateTime          @updatedAt
 
@@ -1021,6 +1036,8 @@ model OrdenCompra {
   moneda               Moneda      @default(ARS)
   tipoCambioAplicado   Decimal?    @db.Decimal(14, 4)
   tipoCambioFecha      DateTime?
+  /// Razón social (multiempresa) elegida a mano.
+  razonSocialId        String?
   creadoEn             DateTime    @default(now())
   actualizadoEn        DateTime    @updatedAt
 
@@ -1107,6 +1124,8 @@ model AcopioProveedor {
   moneda               Moneda                   @default(ARS)
   tipoCambioAplicado   Decimal?                 @db.Decimal(14, 4)
   tipoCambioFecha      DateTime?
+  /// Razón social (multiempresa) elegida a mano.
+  razonSocialId String?
   creadoEn             DateTime                 @default(now())
   actualizadoEn        DateTime                 @updatedAt
 
@@ -1177,6 +1196,8 @@ model Comprobante {
   ventaML             String?
   compradorNombre     String?
   compradorDoc        String?
+  /// Razón social (multiempresa) elegida a mano.
+  razonSocialId       String?
   creadoEn            DateTime                @default(now())
   actualizadoEn       DateTime                @updatedAt
 
@@ -1236,6 +1257,8 @@ model Recibo {
   /// Anulado: deja de imputar a las facturas (la numeración no se reutiliza).
   anulado         Boolean            @default(false)
   motivoAnulacion String?
+  /// Razón social (multiempresa) elegida a mano.
+  razonSocialId   String?
   creadoEn        DateTime           @default(now())
   actualizadoEn   DateTime           @updatedAt
 
@@ -1262,6 +1285,10 @@ model MedioRecibo {
   tipoCambio   Decimal?  @db.Decimal(14, 4)
   /// Caja chica donde entra / de donde sale el efectivo.
   cajaId       String?
+
+  /// Banco / billetera propia donde entra o de donde sale la plata, y razón social (a mano).
+  bancoId       String?
+  razonSocialId String?
 
   @@index([reciboId])
 }
@@ -1293,6 +1320,8 @@ model OrdenPago {
   /// Anulada: deja de imputar a las facturas (la numeración no se reutiliza).
   anulado         Boolean               @default(false)
   motivoAnulacion String?
+  /// Razón social (multiempresa) elegida a mano.
+  razonSocialId   String?
   creadoEn        DateTime              @default(now())
   actualizadoEn   DateTime              @updatedAt
 
@@ -1318,6 +1347,10 @@ model MedioOrdenPago {
   tipoCambio   Decimal?  @db.Decimal(14, 4)
   /// Caja chica donde entra / de donde sale el efectivo.
   cajaId       String?
+
+  /// Banco / billetera propia donde entra o de donde sale la plata, y razón social (a mano).
+  bancoId       String?
+  razonSocialId String?
 
   @@index([ordenPagoId])
 }
@@ -1346,6 +1379,9 @@ model Cheque {
   estado          EstadoCheque
   proveedorId     String?
   pagoProveedorId String?
+  /// Rechazado: fecha del rechazo y nota de débito al cliente (queda pendiente de cobrar).
+  fechaRechazo    DateTime?
+  notaDebitoId    String?
   creadoEn        DateTime     @default(now())
   actualizadoEn   DateTime     @updatedAt
 
@@ -1460,6 +1496,8 @@ model Caja {
   sucursalId    String?
   activa        Boolean  @default(true)
   orden         Int      @default(0)
+  /// Moneda de la caja: ARS o USD (caja chica en dólares). Vacío = pesos y dólares.
+  moneda        Moneda?
   creadoEn      DateTime @default(now())
   actualizadoEn DateTime @updatedAt
 }
@@ -1488,6 +1526,8 @@ model MovimientoCaja {
   anulado           Boolean  @default(false)
   motivoAnulacion   String?
   observaciones     String?
+  /// Dólares: tipo de cambio cargado a mano el día del movimiento (pesos = importe × tipoCambio).
+  tipoCambio        Decimal? @db.Decimal(14, 4)
   creadoEn          DateTime @default(now())
   actualizadoEn     DateTime @updatedAt
 
@@ -1513,4 +1553,148 @@ model ArqueoCaja {
   actualizadoEn DateTime @updatedAt
 
   @@index([cajaId])
+}
+
+/// Razón social (sociedad) con la que se compra, factura, paga y cobra. Se elige a mano en cada documento.
+model RazonSocial {
+  id            String        @id @default(cuid())
+  nombre        String
+  cuit          String?
+  condicionIVA  CondicionIVA?
+  direccion     String?
+  activa        Boolean       @default(true)
+  orden         Int           @default(0)
+  creadoEn      DateTime      @default(now())
+  actualizadoEn DateTime      @updatedAt
+}
+
+/// Banco o billetera (Galicia, Provincia, Mercado Pago…). Sin vínculo fijo con una razón social.
+model Banco {
+  id                String    @id @default(cuid())
+  nombre            String
+  /// CBU, alias o número de cuenta (a modo de referencia).
+  descripcion       String?
+  /// Saldo con el que arranca en el sistema (y desde qué fecha).
+  saldoInicial      Decimal   @default(0) @db.Decimal(14, 2)
+  saldoInicialFecha DateTime?
+  /// Titular de la cuenta (para agrupar saldos por empresa; no se usa para elegir nada solo).
+  razonSocialId     String?
+  activo            Boolean   @default(true)
+  orden             Int       @default(0)
+  creadoEn          DateTime  @default(now())
+  actualizadoEn     DateTime  @updatedAt
+}
+
+/// Movimiento de banco cargado a mano: gastos e impuestos bancarios, depósitos de efectivo,
+/// extracciones, transferencias entre bancos y ajustes de la conciliación. Los cobros y pagos
+/// con banco salen de los medios de recibos y órdenes de pago.
+model MovimientoBanco {
+  id              String   @id @default(cuid())
+  bancoId         String
+  razonSocialId   String?
+  fecha           DateTime
+  /// INGRESO | EGRESO | TRANSFERENCIA | DEPOSITO | EXTRACCION | AJUSTE
+  tipo            String
+  signo           Int
+  importe         Decimal  @db.Decimal(14, 2)
+  concepto        String
+  categoria       String?
+  /// CONCILIACION | MANUAL
+  referenciaTipo  String?
+  referenciaId    String?
+  /// Une las dos patas de una transferencia, depósito o extracción.
+  grupoId         String?
+  cajaId          String?
+  usuarioId       String
+  anulado         Boolean  @default(false)
+  motivoAnulacion String?
+  observaciones   String?
+  creadoEn        DateTime @default(now())
+  actualizadoEn   DateTime @updatedAt
+
+  @@index([bancoId])
+  @@index([fecha])
+}
+
+/// Conciliación de un extracto bancario contra lo registrado en el sistema.
+model ConciliacionBancaria {
+  id            String   @id @default(cuid())
+  bancoId       String
+  desde         DateTime
+  hasta         DateTime
+  archivoNombre String
+  /// Líneas del extracto con su resultado: [{ fecha, descripcion, importe, estado, movimientoIds }]
+  lineas        Json
+  /// Movimientos del sistema sin línea en el extracto: [{ id, fecha, concepto, importe }]
+  sinExtracto   Json
+  totalExtracto Decimal  @db.Decimal(14, 2)
+  totalSistema  Decimal  @db.Decimal(14, 2)
+  usuarioId     String
+  fecha         DateTime
+  observaciones String?
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  @@index([bancoId])
+}
+
+/// Préstamo bancario: se acredita en un banco y se devuelve en cuotas que el banco debita.
+model Prestamo {
+  id                String    @id @default(cuid())
+  bancoId           String
+  razonSocialId     String?
+  descripcion       String
+  capital           Decimal   @db.Decimal(14, 2)
+  /// Tasa nominal anual (%).
+  tasaNominalAnual  Decimal   @default(0) @db.Decimal(8, 4)
+  /// FRANCES | ALEMAN | MANUAL
+  sistema           String
+  cantidadCuotas    Int
+  fechaOtorgamiento DateTime
+  fechaPrimeraCuota DateTime
+  /// Cuotas: [{ numero, vencimiento, capital, interes, importe, cancelada? }]
+  cuotas            Json
+  /// Movimiento de banco de la acreditación (si se acreditó en el banco).
+  acreditacionId    String?
+  /// Precancelado: desde esta fecha no se debitan más cuotas.
+  canceladoEn       DateTime?
+  anulado           Boolean   @default(false)
+  motivoAnulacion   String?
+  observaciones     String?
+  usuarioId         String
+  creadoEn          DateTime  @default(now())
+  actualizadoEn     DateTime  @updatedAt
+
+  @@index([bancoId])
+}
+
+/// Pago programado del calendario de vencimientos (alquileres, sueldos, cargas sociales, impuestos…).
+model Vencimiento {
+  id                String    @id @default(cuid())
+  fecha             DateTime
+  concepto          String
+  categoria         String
+  importe           Decimal   @db.Decimal(14, 2)
+  /// Con qué se paga: BANCO | EFECTIVO | VEP | CHEQUE | OTRO
+  medio             String
+  bancoId           String?
+  cajaId            String?
+  razonSocialId     String?
+  proveedorId       String?
+  numeroCheque      String?
+  /// Agrupa los de una misma serie (ej. alquiler mensual).
+  serieId           String?
+  /// PENDIENTE | PAGADO | ANULADO
+  estado            String
+  pagadoEn          DateTime?
+  importePagado     Decimal?  @db.Decimal(14, 2)
+  movimientoBancoId String?
+  movimientoCajaId  String?
+  observaciones     String?
+  usuarioId         String
+  creadoEn          DateTime  @default(now())
+  actualizadoEn     DateTime  @updatedAt
+
+  @@index([fecha])
+  @@index([estado])
 }

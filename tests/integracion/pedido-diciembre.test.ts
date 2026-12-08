@@ -21,7 +21,9 @@ const hoy = new Date().toISOString();
 
 beforeAll(async () => {
   dueno = (await estado()).usuarios.find((u) => u.rol === "DUENO" && u.activo)!;
-  const r = await crearAjuste(dueno, { depositoId: "dep_central", items: [{ productoId: HOLCIM, cantidad: 10, signo: 1, motivo: "SOBRANTE" }], observacion: "Prueba diciembre" });
+  // Lo que otras pruebas dejaron vendido sin stock no tiene que dejar a HOLCIM sin disponible.
+  const disp = posicionesDe(await estado()).get(HOLCIM)?.porDeposito["dep_central"]?.disponible ?? 0;
+  const r = await crearAjuste(dueno, { depositoId: "dep_central", items: [{ productoId: HOLCIM, cantidad: Math.max(0, -disp) + 10, signo: 1, motivo: "SOBRANTE" }], observacion: "Prueba diciembre" });
   expect(r.ok).toBe(true);
 });
 afterAll(async () => {

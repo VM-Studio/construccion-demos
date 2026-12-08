@@ -1,9 +1,9 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Ban, HardHat, Plus, Receipt, Send, Undo2, Wallet } from "lucide-react";
+import { Ban, CalendarDays, HardHat, Plus, Receipt, Send, Undo2, Wallet } from "lucide-react";
 import { reintentarArca } from "@/server/actions/arca";
 import { useStore } from "@/store";
 import { useDb, usePuede, useSucursalActiva, useVeCircuito2 } from "@/store/selectors";
@@ -12,6 +12,7 @@ import { MEDIO_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
 import { PageHeader } from "@/components/shared/page-header";
 import { DataTable, type Column } from "@/components/shared/data-table";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { FiltroRazonSocial, coincideRazonSocial, nombreBanco, useColumnaRazonSocial } from "@/components/shared/multiempresa";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { Combobox } from "@/components/shared/combobox";
@@ -28,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { formatDate, formatMoney } from "@/lib/format";
+import { medir } from "@/capacitacion";
 import { PRESETS_LISTADO, periodoDesdePreset, type Periodo } from "@/lib/periodos";
 import { cn } from "@/lib/utils";
 import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
@@ -53,7 +55,9 @@ export function ComprobantesView() {
   const [periodo, setPeriodo] = React.useState<Periodo>(() => periodoDesdePreset("90D"));
   const [circuito, setCircuito] = React.useState("");
   const [tipo, setTipo] = React.useState("");
-  const filas = db.comprobantes.filter((c) => c.clienteId && c.tipo !== "SALDO_A_FAVOR" && (veC2 || c.circuito !== 2) && (!sucursal || c.sucursalId === sucursal) && c.fecha >= periodo.desde && c.fecha <= periodo.hasta && (!circuito || String(c.circuito) === circuito) && (!tipo || c.tipo === tipo));
+  const [razon, setRazon] = React.useState("");
+  const colRazon = useColumnaRazonSocial<Comprobante>();
+  const filas = db.comprobantes.filter((c) => c.clienteId && c.tipo !== "SALDO_A_FAVOR" && (veC2 || c.circuito !== 2) && (!sucursal || c.sucursalId === sucursal) && c.fecha >= periodo.desde && c.fecha <= periodo.hasta && (!circuito || String(c.circuito) === circuito) && (!tipo || c.tipo === tipo) && coincideRazonSocial(razon, c.razonSocialId));
   const tot = filas.reduce((a, c) => ({ f: a.f + (c.tipo === "NOTA_CREDITO" ? -c.total : c.total), s: a.s + c.saldoPendiente }), { f: 0, s: 0 });
   const columnas: Column<Comprobante>[] = [
     { key: "t", header: "Tipo", cell: (c) => <span className="whitespace-nowrap">{TIPO_COMPROBANTE_LABEL[c.tipo]}{c.letra ? ` ${c.letra}` : ""}</span> },
@@ -61,6 +65,7 @@ export function ComprobantesView() {
     { key: "ci", header: "Circuito", cell: (c) => <CircuitoBadge circuito={c.circuito} corto /> },
     { key: "f", header: "Fecha", sortable: true, sortValue: (c) => c.fecha, cell: (c) => <span className="text-muted">{formatDate(c.fecha)}</span> },
     { key: "c", header: "Cliente", cell: (c) => <span className="block min-w-[150px]">{cliente(c.clienteId)?.nombreFantasia ?? cliente(c.clienteId)?.razonSocial}</span> },
+    ...colRazon,
     { key: "r", header: "Referencia", cell: (c) => <span className="whitespace-nowrap font-mono text-[11px] text-muted">{db.notasPedido.find((n) => n.id === c.notaPedidoId)?.numero ?? db.acopios.find((a) => a.id === c.acopioId)?.numero ?? "—"}</span> },
     { key: "to", header: "Total", align: "right", sortable: true, sortValue: (c) => c.total, footer: <span className="tnum">{formatMoney(tot.f, { decimals: false })}</span>, cell: (c) => <span className={cn("tnum", c.tipo === "NOTA_CREDITO" && "text-success")}>{c.tipo === "NOTA_CREDITO" ? "− " : ""}{formatMoney(c.total, { decimals: false })}</span> },
     { key: "s", header: "Saldo", align: "right", footer: <span className="tnum">{formatMoney(tot.s, { decimals: false })}</span>, cell: (c) => <span className="tnum">{formatMoney(c.saldoPendiente, { decimals: false })}</span> },
@@ -90,6 +95,7 @@ export function ComprobantesView() {
             <DateRangePicker value={periodo} onChange={setPeriodo} presets={PRESETS_LISTADO} />
             <div className="w-[130px]"><Select size="sm" aria-label="Circuito" value={circuito} onValueChange={setCircuito} options={circuitoOpts(veC2)} /></div>
             <div className="w-[150px]"><Select size="sm" aria-label="Tipo" value={tipo} onValueChange={setTipo} options={[{ value: "", label: "Todos los tipos" }, { value: "FACTURA", label: "Facturas" }, { value: "NOTA_CREDITO", label: "Notas de crédito" }]} /></div>
+            <FiltroRazonSocial value={razon} onChange={setRazon} />
           </>
         }
       />
@@ -114,6 +120,8 @@ export function AccionesComprobante({ comprobante: c, onAnulado }: { comprobante
   const [enviando, setEnviando] = React.useState(false);
   const [anular, setAnular] = React.useState(false);
   const [motivo, setMotivo] = React.useState("");
+  const [fecha, setFecha] = React.useState(false);
+  const puedeEditar = usePuede("ventas.editar");
   const reintentar = async () => {
     setEnviando(true);
     const r = await reintentarArca(c.id);
@@ -126,6 +134,10 @@ export function AccionesComprobante({ comprobante: c, onAnulado }: { comprobante
       {c.circuito === 1 && c.arcaEstado === "PENDIENTE" && c.estado !== "ANULADO" && puedeFacturar && (
         <Button variant="secondary" loading={enviando} onClick={reintentar}><Send /> Enviar a ARCA</Button>
       )}
+      {c.tipo !== "SALDO_A_FAVOR" && c.estado !== "ANULADO" && puedeEditar && (
+        <Button variant="secondary" onClick={() => setFecha(true)}><CalendarDays /> Cambiar fecha</Button>
+      )}
+      {fecha && <CambiarFechaDialog comprobante={c} onClose={() => setFecha(false)} />}
       {c.tipo === "FACTURA" && c.estado !== "ANULADO" && puedeAnular && (
         <Button variant="ghost" className="text-danger" onClick={() => setAnular(true)}><Ban /> Anular</Button>
       )}
@@ -139,7 +151,6 @@ export function AccionesComprobante({ comprobante: c, onAnulado }: { comprobante
               <Button variant="secondary" onClick={() => setAnular(false)}>Volver</Button>
               <Button
                 variant="danger"
-                disabled={!motivo.trim()}
                 onClick={async () => {
                   const r = await useStore.getState().anularFactura(c.id, motivo.trim());
                   if (!r.ok) return toast.error(r.error);
@@ -152,10 +163,66 @@ export function AccionesComprobante({ comprobante: c, onAnulado }: { comprobante
             </>
           }
         >
-          <FormField label="Motivo" required htmlFor="anf-m"><Input id="anf-m" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></FormField>
+          <FormField label="Motivo (opcional)" htmlFor="anf-m"><Input id="anf-m" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></FormField>
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** Día (AAAA-MM-DD) de una fecha en hora argentina, para el input de fecha. */
+const diaAR = (iso: string) => new Date(new Date(iso).getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+
+/**
+ * Cambiar la fecha de una factura (o de una venta sin factura). Por defecto mueve con ella lo que
+ * se cargó el mismo día: la venta, sus remitos y los recibos que solo la cobran.
+ */
+export function CambiarFechaDialog({ comprobante, notaPedido, onClose }: { comprobante?: Comprobante; notaPedido?: NotaPedido; onClose: () => void }) {
+  const base = comprobante ?? notaPedido!;
+  const [fecha, setFecha] = React.useState(diaAR(base.fecha));
+  const [vinculados, setVinculados] = React.useState(true);
+  const [guardando, setGuardando] = React.useState(false);
+  const conVenta = !!(comprobante?.notaPedidoId || notaPedido);
+  const conCae = comprobante?.arcaEstado === "AUTORIZADO";
+  const hoy = diaAR(new Date().toISOString());
+  const guardar = async () => {
+    setGuardando(true);
+    const r = await medir(comprobante ? "cambiarFechaComprobante" : "cambiarFechaVenta", {}, () =>
+      comprobante ? useStore.getState().cambiarFechaComprobante(comprobante.id, fecha, vinculados) : useStore.getState().cambiarFechaVenta(notaPedido!.id, fecha, vinculados),
+    );
+    setGuardando(false);
+    if (!r.ok) return toast.error(r.error);
+    toast.success(`Fecha cambiada al ${formatDate(`${fecha}T12:00:00-03:00`)}: ${r.data.cambiados.join(", ")}`);
+    onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        size="sm"
+        title={`Cambiar la fecha${comprobante ? ` de ${comprobante.numero}` : notaPedido?.numero ? ` de ${notaPedido.numero}` : ""}`}
+        description={`Hoy figura el ${formatDate(base.fecha)}.`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={onClose}>Volver</Button>
+            <Button loading={guardando} disabled={conCae || !fecha || fecha > hoy || fecha === diaAR(base.fecha)} onClick={guardar}>Cambiar fecha</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {conCae && <p className="rounded-control bg-warning-soft px-3 py-2 text-[13px] text-warning">Está autorizada en ARCA (con CAE): la fecha fiscal no se puede cambiar. Anulala con nota de crédito y volvé a facturar.</p>}
+          <FormField label="Fecha nueva" htmlFor="cf-fecha">
+            <Input id="cf-fecha" type="date" max={hoy} value={fecha} onChange={(e) => setFecha(e.target.value)} />
+          </FormField>
+          {conVenta && (
+            <label className="flex items-start gap-2 text-[13px]">
+              <input type="checkbox" className="mt-0.5" checked={vinculados} onChange={(e) => setVinculados(e.target.checked)} />
+              <span>También la venta, sus remitos y los recibos que se cargaron ese mismo día con esta factura (el vencimiento se corre igual).</span>
+            </label>
+          )}
+          <p className="text-[12px] text-muted">El kardex de stock conserva la fecha en que se registró cada movimiento.</p>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -174,7 +241,9 @@ export function RecibosView() {
   const setVer = (c: Cobranza | null) => setVerId(c?.id ?? null);
   const [periodo, setPeriodo] = React.useState<Periodo>(() => periodoDesdePreset("90D"));
   const [circuito, setCircuito] = React.useState("");
-  const filas = db.cobranzas.filter((c) => (veC2 || c.circuito !== 2) && (!sucursal || c.sucursalId === sucursal) && c.fecha >= periodo.desde && c.fecha <= periodo.hasta && (!circuito || String(c.circuito) === circuito));
+  const [razon, setRazon] = React.useState("");
+  const colRazon = useColumnaRazonSocial<Cobranza>();
+  const filas = db.cobranzas.filter((c) => (veC2 || c.circuito !== 2) && (!sucursal || c.sucursalId === sucursal) && c.fecha >= periodo.desde && c.fecha <= periodo.hasta && (!circuito || String(c.circuito) === circuito) && coincideRazonSocial(razon, c.razonSocialId));
   const vigentes = filas.filter((c) => !c.anulado);
   const total = vigentes.reduce((a, c) => a + c.total, 0);
   const imputadoA = (c: Cobranza) =>
@@ -190,7 +259,8 @@ export function RecibosView() {
     { key: "ci", header: "Circuito", cell: (c) => <CircuitoBadge circuito={c.circuito} corto /> },
     { key: "f", header: "Fecha", sortable: true, sortValue: (c) => c.fecha, cell: (c) => <span className="text-muted">{formatDate(c.fecha)}</span> },
     { key: "c", header: "Cliente", cell: (c) => <span className="block min-w-[150px]">{cliente(c.clienteId)?.nombreFantasia ?? cliente(c.clienteId)?.razonSocial}</span> },
-    { key: "m", header: "Medios", cell: (c) => <span className="text-[12px] text-muted">{c.medios.map((m) => MEDIO_PAGO_LABEL[m.medio]).join(", ")}</span> },
+    ...colRazon,
+    { key: "m", header: "Medios", cell: (c) => <span className="text-[12px] text-muted">{c.medios.map((m) => [MEDIO_PAGO_LABEL[m.medio], nombreBanco(db, m.bancoId)].filter(Boolean).join(" ")).join(", ")}</span> },
     { key: "i", header: "Imputado a", cell: (c) => <span className="block max-w-[260px] truncate font-mono text-[11px] text-muted" title={imputadoA(c)}>{imputadoA(c) || "—"}</span> },
     { key: "t", header: "Total", align: "right", sortable: true, sortValue: (c) => c.total, footer: <span className="tnum">{formatMoney(total, { decimals: false })}</span>, cell: (c) => <span className={cn("tnum", c.anulado && "text-muted line-through")}>{formatMoney(c.total, { decimals: false })}</span> },
     { key: "af", header: "A favor", align: "right", cell: (c) => (c.saldoAFavor ? <span className="tnum text-success">{formatMoney(c.saldoAFavor, { decimals: false })}</span> : <span className="text-disabled">—</span>) },
@@ -216,6 +286,7 @@ export function RecibosView() {
           <>
             <DateRangePicker value={periodo} onChange={setPeriodo} presets={PRESETS_LISTADO} />
             <div className="w-[130px]"><Select size="sm" aria-label="Circuito" value={circuito} onValueChange={setCircuito} options={circuitoOpts(veC2)} /></div>
+            <FiltroRazonSocial value={razon} onChange={setRazon} />
           </>
         }
       />
@@ -234,7 +305,6 @@ export function RecibosView() {
 
 export function DevolucionesView() {
   const db = useDb();
-  const router = useRouter();
   const veC2 = useVeCircuito2();
   const cliente = useCliente();
   const puede = usePuede("ventas.editar");
@@ -256,7 +326,7 @@ export function DevolucionesView() {
   return (
     <>
       <PageHeader titulo="Devoluciones" descripcion="Devoluciones de notas de pedido (DP): remito de devolución, nota de crédito y saldo de acopio." acciones={puede && <Button onClick={() => setElegir(true)}><Undo2 /> Nueva devolución</Button>} />
-      <DataTable rows={filas} columns={columnas} getRowId={(d) => d.id} onRowClick={(d) => router.push(`/ventas/notas-pedido/${d.notaPedidoId}`)} searchText={(d) => `${d.numero} ${cliente(d.clienteId)?.razonSocial} ${d.motivo}`} initialSort={{ key: "f", dir: "desc" }} empty={db.devoluciones.length === 0 ? <VacioGuiado pagina="devoluciones" icono={Undo2} /> : { icono: Undo2, titulo: "No hay devoluciones para el filtro" }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(d) => d.id} rowHref={(d) => `/ventas/notas-pedido/${d.notaPedidoId}`} searchText={(d) => `${d.numero} ${cliente(d.clienteId)?.razonSocial} ${d.motivo}`} initialSort={{ key: "f", dir: "desc" }} empty={db.devoluciones.length === 0 ? <VacioGuiado pagina="devoluciones" icono={Undo2} /> : { icono: Undo2, titulo: "No hay devoluciones para el filtro" }} />
       <Dialog open={elegir} onOpenChange={setElegir}>
         <DialogContent size="md" title="Nueva devolución" description="Elegí la nota de pedido a devolver." footer={<><Button variant="secondary" onClick={() => setElegir(false)}>Cancelar</Button><Button disabled={!npId} onClick={() => { setNp(db.notasPedido.find((n) => n.id === npId) ?? null); setElegir(false); }}>Continuar</Button></>}>
           {candidatas.length === 0 && <p className="mb-3 text-[13px] text-muted">No hay notas de pedido confirmadas con mercadería para devolver.</p>}
@@ -272,7 +342,6 @@ export function DevolucionesView() {
 
 export function ObrasView() {
   const db = useDb();
-  const router = useRouter();
   const params = useSearchParams();
   const cliente = useCliente();
   const puede = usePuede("ventas.editar");
@@ -291,7 +360,7 @@ export function ObrasView() {
   return (
     <>
       <PageHeader titulo="Obras" descripcion="Obras de cada cliente: a qué obra va cada línea de venta y cada acopio." acciones={puede && <Button onClick={() => setElegir(true)}><Plus /> Nueva obra</Button>} />
-      <DataTable rows={filas} columns={columnas} getRowId={(o) => o.id} onRowClick={(o) => router.push(`/clientes/${o.clienteId}`)} searchText={(o) => `${o.nombre} ${cliente(o.clienteId)?.razonSocial} ${o.localidad ?? ""}`} initialSort={{ key: "c", dir: "asc" }} empty={db.obras.length === 0 ? <VacioGuiado pagina="obras" icono={HardHat} extra={puede && <Button size="sm" onClick={() => setElegir(true)}><Plus /> Nueva obra</Button>} /> : { icono: HardHat, titulo: "No hay obras para el filtro" }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(o) => o.id} rowHref={(o) => `/clientes/${o.clienteId}`} searchText={(o) => `${o.nombre} ${cliente(o.clienteId)?.razonSocial} ${o.localidad ?? ""}`} initialSort={{ key: "c", dir: "asc" }} empty={db.obras.length === 0 ? <VacioGuiado pagina="obras" icono={HardHat} extra={puede && <Button size="sm" onClick={() => setElegir(true)}><Plus /> Nueva obra</Button>} /> : { icono: HardHat, titulo: "No hay obras para el filtro" }} />
       <Dialog open={elegir} onOpenChange={setElegir}>
         <DialogContent size="sm" title="Nueva obra" description="Elegí el cliente (o crealo acá mismo)." footer={<><Button variant="secondary" onClick={() => setElegir(false)}>Cancelar</Button><Button disabled={!cliId} onClick={() => { setNueva(cliId); setElegir(false); }}>Continuar</Button></>}>
           <SelectorCliente value={cliId} onChange={setCliId} />

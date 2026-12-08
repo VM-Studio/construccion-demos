@@ -19,6 +19,8 @@ import { ActualizacionMasivaDialog } from "@/components/modulos/productos/actual
 import { formatMoney, formatPercent, formatQty, unidadCorta } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { medir } from "@/capacitacion";
+import { BotonCalculadora, CalculadoraUnidades } from "@/components/shared/calculadora-unidades";
+import { equivalenteAlternativa, unidadEquivalente, unidadesDe } from "@/domain/unidades";
 import { formatUSD, useTipoCambio } from "@/lib/tipo-cambio";
 
 interface Linea {
@@ -55,6 +57,8 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
   const [deposito, setDeposito] = React.useState("");
   const [obs, setObs] = React.useState("");
   const [lineas, setLineas] = React.useState<Linea[]>([]);
+  // Calculadora de unidades abierta para una línea (ej. la batea llega en toneladas y la arena va en m³).
+  const [calcDe, setCalcDe] = React.useState<string | null>(null);
   const [avisos, setAvisos] = React.useState<AvisoSubaCosto[] | null>(null);
   const [masiva, setMasiva] = React.useState(false);
   const { valor: tcHoy } = useTipoCambio();
@@ -95,6 +99,8 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
   if (!oc) return null;
   const prov = db.proveedores.find((p) => p.id === oc.proveedorId);
   const prod = (id: string) => db.productos.find((p) => p.id === id);
+  const diferenciaPara = (l: Linea, v: number): Linea["diferencia"] => (v > l.pendiente ? "EXTRA" : v < l.pendiente && l.diferencia === "OK" ? "FALTANTE" : v === l.pendiente ? "OK" : l.diferencia);
+  const lineaCalc = calcDe ? lineas.find((l) => l.itemOCId === calcDe) : undefined;
   const up = (id: string, patch: Partial<Linea>) => setLineas((ls) => ls.map((l) => (l.itemOCId === id ? { ...l, ...patch } : l)));
   const todo = lineas.every((l) => l.cantidad === l.pendiente);
   const enUSD = oc.moneda === "USD";
@@ -219,7 +225,13 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
                         <td className="px-3 py-2 pt-3 text-right text-muted tnum">{formatQty(l.recibido, p.unidad).split(" ")[0]}</td>
                         <td className="px-3 py-2 pt-3 text-right font-medium tnum">{formatQty(l.pendiente, p.unidad).split(" ")[0]} <span className="text-[11px] font-normal text-muted">{unidadCorta(p.unidad)}</span></td>
                         <td className="px-3 py-2">
-                          <NumberInput aria-label={`Cantidad a recibir de ${p.nombre}`} value={l.cantidad} min={0} className={cn("h-8", l.cantidad > l.pendiente && "border-warning")} onValueChange={(v) => up(l.itemOCId, { cantidad: v, diferencia: v > l.pendiente ? "EXTRA" : v < l.pendiente && l.diferencia === "OK" ? "FALTANTE" : v === l.pendiente ? "OK" : l.diferencia })} />
+                          <div className="flex items-center gap-1">
+                            <NumberInput aria-label={`Cantidad a recibir de ${p.nombre}`} value={l.cantidad} min={0} className={cn("h-8", l.cantidad > l.pendiente && "border-warning")} onValueChange={(v) => up(l.itemOCId, { cantidad: v, diferencia: diferenciaPara(l, v) })} />
+                            {unidadesDe(p).length > 1 && <BotonCalculadora className="shrink-0" label={`Calculadora de unidades para ${p.nombre}`} onClick={() => setCalcDe(l.itemOCId)} />}
+                          </div>
+                          {unidadEquivalente(p) && l.cantidad > 0 && (
+                            <div className="mt-0.5 text-right text-[11px] text-muted tnum">= {formatQty(Math.round(equivalenteAlternativa(l.cantidad, p)! * 1000) / 1000, unidadEquivalente(p)!)}</div>
+                          )}
                         </td>
                         {verCostos && (
                           <td className="px-3 py-2">
@@ -248,6 +260,13 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
           </div>
         </DialogContent>
       </Dialog>
+      <CalculadoraUnidades
+        open={!!lineaCalc}
+        onClose={() => setCalcDe(null)}
+        productoId={lineaCalc?.productoId}
+        cantidadInicial={lineaCalc?.cantidad}
+        onUsar={(u) => lineaCalc && up(lineaCalc.itemOCId, { cantidad: u.cantidad, diferencia: diferenciaPara(lineaCalc, u.cantidad) })}
+      />
 
       <Dialog open={!!avisos} onOpenChange={(v) => !v && setAvisos(null)}>
         <DialogContent

@@ -76,6 +76,11 @@ export class Tx {
     return nuevo;
   }
 
+  /** Nombres de todas las colecciones (para buscar referencias antes de borrar algo). */
+  colecciones(): Colecciones[] {
+    return Object.keys(this.draft).filter((k) => Array.isArray((this.draft as unknown as Record<string, unknown>)[k])) as Colecciones[];
+  }
+
   remove<K extends Colecciones>(k: K, id: string) {
     const arr = this.escribir(k) as unknown as { id: string }[];
     const i = arr.findIndex((x) => x.id === id);

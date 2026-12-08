@@ -10,6 +10,7 @@ import { ErrorNegocio, ejecutar, exigir, r2 } from "../helpers";
 import type { GetFn, SetFn } from "../types";
 import type { Tx } from "../tx";
 import { tipoCambioVigente } from "./catalogo";
+import { validarRazonSocial } from "../ops";
 
 export interface OCInput {
   proveedorId: string;
@@ -27,6 +28,8 @@ export interface OCInput {
    * (al vigente mientras es borrador y al tipo de cambio de la OC desde que se confirma).
    */
   moneda?: Moneda;
+  /** Razón social (multiempresa) elegida a mano. */
+  razonSocialId?: string;
 }
 
 export interface RecepcionInput {
@@ -65,6 +68,8 @@ export interface AcopioProveedorInput {
   observaciones?: string;
   /** USD: importe y costos llegan en dólares y se guardan en pesos al tipo de cambio de alta. */
   moneda?: Moneda;
+  /** Razón social (multiempresa) elegida a mano. */
+  razonSocialId?: string;
 }
 
 export function totalesOC(items: ItemOC[], ivaPct = 21) {
@@ -106,7 +111,7 @@ const ETIQUETA: Partial<Record<EstadoOC, string>> = {
 
 /** Compras: órdenes de compra e ingreso de mercadería. */
 export function crearSliceCompras(set: SetFn, get: GetFn) {
-  const guardarOCTx = (tx: Tx, data: OCInput, id?: string): string => {
+  const guardarOCTx = (tx: Tx, data: OCInput, id?: string, modificando = false): string => {
     exigir(tx, "compras.editar");
     if (!data.proveedorId) throw new ErrorNegocio("Elegí un proveedor.");
     let items = data.items.filter((i) => i.productoId && i.cantidadPedida > 0);
@@ -139,9 +144,11 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
         }
     }
     const tot = totalesOC(items, data.circuito === 1 ? tx.config.ivaPct : 0);
+    // Retiro de acopio: la razón social del acopio; si no, la elegida a mano.
+    data = { ...data, razonSocialId: (data.origen === "ACOPIO" && data.acopioProveedorId ? tx.find("acopiosProveedor", data.acopioProveedorId)?.razonSocialId : undefined) ?? validarRazonSocial(tx, data.razonSocialId) };
     if (id) {
       const oc = tx.must("ordenesCompra", id);
-      if (oc.estado !== "BORRADOR") throw new ErrorNegocio("Sólo se pueden editar órdenes en borrador.");
+      if (oc.estado !== "BORRADOR" && !modificando) throw new ErrorNegocio("Sólo se pueden editar órdenes en borrador.");
       tx.patch("ordenesCompra", id, { ...data, items, ...tot });
       tx.auditar("Editó orden de compra", "OrdenCompra", id, oc.numero);
       return id;
@@ -187,6 +194,89 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
         const ocId = guardarOCTx(tx, data, id);
         cambiarEstadoOCTx(tx, ocId, "CONFIRMADA");
         return ocId;
+      }),
+
+    /**
+     * Modifica una orden ya confirmada, enviada o (parcialmente) recibida: cantidades, costos,
+     * artículos que faltaban o sobraban, fechas y observaciones. Lo ya recibido no se puede quitar
+     * ni pedir por debajo; si se corrige el costo de algo recibido, se recalculan la factura del
+     * proveedor de esa recepción (sin bajar de lo ya pagado) y el costo del artículo.
+     */
+    modificarOC: (id: string, data: OCInput) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "compras.editar");
+        const oc = tx.must("ordenesCompra", id);
+        if (oc.estado === "BORRADOR") return guardarOCTx(tx, data, id);
+        if (oc.estado === "CANCELADA") throw new ErrorNegocio("Una orden cancelada no se puede modificar.");
+        const nombre = (pid: string) => tx.find("productos", pid)?.nombre ?? "el artículo";
+        const recibidas = oc.items.filter((i) => i.cantidadRecibida > 0);
+        if (recibidas.length) {
+          if (data.proveedorId !== oc.proveedorId) throw new ErrorNegocio("La orden ya tiene mercadería recibida: no se puede cambiar el proveedor.");
+          if (data.circuito !== oc.circuito) throw new ErrorNegocio("La orden ya tiene mercadería recibida: no se puede cambiar el circuito.");
+          if (data.origen !== oc.origen || (data.acopioProveedorId ?? "") !== (oc.acopioProveedorId ?? "")) throw new ErrorNegocio("La orden ya tiene mercadería recibida: no se puede cambiar el acopio.");
+          if ((data.moneda ?? "ARS") !== (oc.moneda ?? "ARS")) throw new ErrorNegocio("La orden ya tiene mercadería recibida: no se puede cambiar la moneda.");
+          if (data.depositoDestinoId !== oc.depositoDestinoId) throw new ErrorNegocio("La orden ya tiene mercadería recibida: no se puede cambiar el depósito de destino.");
+        }
+        // Lo recibido lo dice el servidor, nunca el navegador.
+        const items = data.items.map((i) => ({ ...i, cantidadRecibida: oc.items.find((x) => x.id === i.id)?.cantidadRecibida ?? 0 }));
+        for (const v of recibidas) {
+          const n = items.find((x) => x.id === v.id && x.cantidadPedida > 0);
+          if (!n) throw new ErrorNegocio(`De ${nombre(v.productoId)} ya se recibieron ${v.cantidadRecibida}: no se puede quitar de la orden.`);
+          if (n.productoId !== v.productoId) throw new ErrorNegocio(`${nombre(v.productoId)} ya se recibió: no se puede cambiar por otro artículo.`);
+          if (n.cantidadPedida < v.cantidadRecibida - 1e-9) throw new ErrorNegocio(`De ${nombre(v.productoId)} ya se recibieron ${v.cantidadRecibida}: no se puede pedir menos.`);
+          if (oc.moneda === "USD" && (Math.abs((n.costoUSD ?? 0) - (v.costoUSD ?? 0)) > 1e-6 || n.descuentoPct !== v.descuentoPct))
+            throw new ErrorNegocio(`${nombre(v.productoId)} ya se recibió en dólares: su costo no se puede cambiar desde la orden.`);
+        }
+        guardarOCTx(tx, { ...data, items }, id, true);
+        // OC en USD ya confirmada: los pesos siguen al tipo de cambio de la OC, no al de hoy.
+        let nueva = tx.must("ordenesCompra", id);
+        if (nueva.moneda === "USD" && oc.tipoCambioAplicado) {
+          const its = itemsAPesos(nueva.items, oc.tipoCambioAplicado);
+          tx.patch("ordenesCompra", id, { items: its, ...totalesOC(its, nueva.circuito === 1 ? tx.config.ivaPct : 0) });
+          nueva = tx.must("ordenesCompra", id);
+        }
+        const algo = nueva.items.some((i) => i.cantidadRecibida > 0);
+        const completa = nueva.items.every((i) => i.cantidadRecibida >= i.cantidadPedida - 1e-9);
+        const estado: EstadoOC = !algo ? oc.estado : completa ? "RECIBIDA" : "RECIBIDA_PARCIAL";
+        tx.patch("ordenesCompra", id, { estado, fechaEmision: oc.fechaEmision });
+
+        // Costo corregido de lo ya recibido (OC en pesos): recepciones, factura del proveedor y costo del artículo.
+        const efectivo = (i: ItemOC) => r2(i.costoUnitario * (1 - (i.descuentoPct ?? 0) / 100));
+        const cambios: string[] = [];
+        for (const v of recibidas) {
+          if (oc.moneda === "USD") continue;
+          const n = nueva.items.find((x) => x.id === v.id)!;
+          const antes = efectivo(v);
+          const ahora = efectivo(n);
+          if (Math.abs(antes - ahora) < 0.005) continue;
+          cambios.push(`${nombre(v.productoId)}: ${formatMoney(antes)} → ${formatMoney(ahora)}`);
+          let cantidadRepreciada = 0;
+          for (const rcp of tx.get("recepciones").filter((r) => r.ordenCompraId === oc.id && r.items.some((x) => x.itemOCId === v.id))) {
+            const itemsR = rcp.items.map((x) => {
+              if (x.itemOCId !== v.id) return x;
+              cantidadRepreciada += x.cantidadRecibida;
+              return { ...x, costoUnitario: ahora };
+            });
+            tx.patch("recepciones", rcp.id, { items: itemsR });
+            const fac = rcp.comprobanteId ? tx.find("comprobantes", rcp.comprobanteId) : undefined;
+            if (!fac || fac.estado === "ANULADO") continue;
+            const neto = r2(itemsR.reduce((a, x) => a + x.cantidadRecibida * x.costoUnitario, 0));
+            const iva = r2(neto * ((oc.circuito === 1 ? tx.config.ivaPct : 0) / 100));
+            const total = r2(neto + iva);
+            const pagado = r2(fac.total - fac.saldoPendiente);
+            if (total < pagado - 0.01) throw new ErrorNegocio(`La factura ${fac.numero} ya tiene pagado ${formatMoney(pagado)}: el nuevo costo la dejaría en ${formatMoney(total)}.`);
+            const saldo = r2(total - pagado);
+            tx.patch("comprobantes", fac.id, { subtotal: neto, iva, total, saldoPendiente: saldo, estado: saldo <= 0.005 ? "PAGADO" : pagado > 0.005 ? "PARCIAL" : "PENDIENTE" });
+          }
+          const prod = tx.find("productos", v.productoId);
+          if (prod && cantidadRepreciada > 0) {
+            const stock = tx.fisicoTotal(prod.id);
+            const promedio = stock > cantidadRepreciada ? r2(prod.costoPromedio + ((ahora - antes) * cantidadRepreciada) / stock) : ahora;
+            tx.patch("productos", prod.id, { costoPromedio: promedio, ...(Math.abs(prod.costoUltimo - antes) < 0.01 ? { costoUltimo: ahora } : {}) });
+          }
+        }
+        tx.auditar("Modificó orden de compra", "OrdenCompra", id, [`${oc.numero} · ${formatMoney(oc.total)} → ${formatMoney(nueva.total)}`, ...cambios].join(" · "));
+        return id;
       }),
 
     cambiarEstadoOC: (id: string, estado: EstadoOC) => ejecutar(get, set, (tx) => cambiarEstadoOCTx(tx, id, estado)),
@@ -299,6 +389,7 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
             circuito: oc.circuito,
             numero: data.facturaProveedor?.trim() || `FC ${oc.circuito === 1 ? "A" : "X"} ${recepcion.remitoProveedor.replace(/^\D+/, "").trim()}`,
             proveedorId: prov.id,
+            ...(oc.razonSocialId ? { razonSocialId: oc.razonSocialId } : {}),
             recepcionId: recepcion.id,
             fecha: data.fecha,
             vencimiento: addDays(parseISO(data.fecha), diasCondicionPago(prov.condicionPago)).toISOString(),
@@ -372,6 +463,7 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
           ordenPagoIds: [],
           estado: "VIGENTE",
           observaciones: data.observaciones,
+          ...(validarRazonSocial(tx, data.razonSocialId) ? { razonSocialId: data.razonSocialId } : {}),
           moneda: tcAlta ? "USD" : "ARS",
           tipoCambioAplicado: tcAlta?.valor,
           tipoCambioFecha: tcAlta?.fecha,
@@ -385,6 +477,7 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
           circuito: data.circuito,
           numero: `FC ${data.circuito === 1 ? "A" : "X"} ${String(Math.floor(Math.random() * 9) + 1).padStart(4, "0")}-${String(Date.now() % 100_000_000).padStart(8, "0")}`,
           proveedorId: prov.id,
+          ...(acp.razonSocialId ? { razonSocialId: acp.razonSocialId } : {}),
           acopioProveedorId: acp.id,
           fecha: data.fechaCreacion,
           vencimiento: addDays(parseISO(data.fechaCreacion), data.formaPago === "ANTICIPO" ? 0 : diasCondicionPago(prov.condicionPago)).toISOString(),

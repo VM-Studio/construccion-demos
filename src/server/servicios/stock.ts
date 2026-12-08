@@ -6,3 +6,4 @@ export const despacharTransferencia = servicio("despacharTransferencia");
 export const recibirTransferencia = servicio("recibirTransferencia");
 export const cancelarTransferencia = servicio("cancelarTransferencia");
 export const crearAjuste = servicio("crearAjuste");
+export const armarPresentaciones = servicio("armarPresentaciones");

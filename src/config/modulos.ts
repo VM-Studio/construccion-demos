@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, Factory, FileText, LayoutDashboard, PackagePlus, Settings, ShoppingCart, Truck, Users, Wallet, type LucideIcon } from "lucide-react";
+import { BarChart3, Boxes, Building2, Factory, FileText, LayoutDashboard, PackagePlus, Settings, ShoppingCart, Truck, Users, Wallet, type LucideIcon } from "lucide-react";
 import { puede, type Permiso } from "@/domain/permisos";
 import { REPORTES } from "@/components/modulos/reportes/catalogo";
 
@@ -33,7 +33,13 @@ export const MODULOS: Modulo[] = [
     nombre: "General",
     icono: LayoutDashboard,
     descripcion: "Resumen del negocio y lo que requiere atención",
-    paginas: [p("tablero", "Tablero", "/tablero", "tablero.ver"), p("alertas", "Alertas", "/alertas", "tablero.ver"), p("pendientes-entrega", "Pendientes de entrega", "/pendientes-entrega", "ventas.ver")],
+    paginas: [
+      p("tablero", "Tablero", "/tablero", "tablero.ver"),
+      p("posicion-general", "Posición financiera", "/tesoreria/posicion", "caja.ver"),
+      p("vencimientos-general", "Calendario de vencimientos", "/tesoreria/vencimientos", "caja.ver"),
+      p("alertas", "Alertas", "/alertas", "tablero.ver"),
+      p("pendientes-entrega", "Pendientes de entrega", "/pendientes-entrega", "ventas.ver"),
+    ],
   },
   {
     id: "clientes",
@@ -69,10 +75,19 @@ export const MODULOS: Modulo[] = [
   },
   {
     id: "caja",
-    nombre: "Caja chica",
+    nombre: "Tesorería",
     icono: Wallet,
-    descripcion: "Efectivo de cada caja, ingresos, egresos y arqueos",
-    paginas: [p("caja", "Caja chica", "/caja", "caja.ver")],
+    descripcion: "Posición financiera, vencimientos, bancos, préstamos, cajas chicas y conciliación",
+    paginas: [
+      p("posicion", "Posición financiera", "/tesoreria/posicion", "caja.ver"),
+      p("vencimientos", "Calendario de vencimientos", "/tesoreria/vencimientos", "caja.ver"),
+      p("tesoreria", "Bancos y cajas", "/tesoreria", "caja.ver"),
+      p("fondos", "Movimientos de fondos", "/tesoreria/fondos", "caja.ver"),
+      p("movimientos-banco", "Movimientos de bancos", "/tesoreria/movimientos", "caja.ver"),
+      p("prestamos", "Préstamos", "/tesoreria/prestamos", "caja.ver"),
+      p("conciliacion", "Conciliación bancaria", "/tesoreria/conciliacion", "caja.ver"),
+      p("caja", "Caja chica", "/caja", "caja.ver"),
+    ],
   },
   {
     id: "proveedores",
@@ -99,6 +114,13 @@ export const MODULOS: Modulo[] = [
     ],
   },
   {
+    id: "sucursales",
+    nombre: "Sucursales",
+    icono: Building2,
+    descripcion: "Cada sucursal con sus depósitos, stock, ingresos y egresos, ventas y facturación",
+    paginas: [p("sucursales", "Sucursales", "/sucursales", "stock.ver")],
+  },
+  {
     id: "stock",
     nombre: "Stock",
     icono: Boxes,
@@ -109,6 +131,7 @@ export const MODULOS: Modulo[] = [
       p("movimientos", "Movimientos de stock", "/stock/movimientos", "stock.ver"),
       p("transferencias", "Transferencias", "/stock/transferencias", "stock.ver"),
       p("ajustes", "Ajustes e inventarios", "/stock/ajustes", "stock.ver"),
+      p("sueltos", "Materiales sueltos (bolsones y granel)", "/stock/sueltos", "stock.ver"),
     ],
   },
   {
@@ -151,6 +174,7 @@ export const MODULOS: Modulo[] = [
     paginas: [
       p("empresa", "Empresa", "/configuracion?tab=empresa", "config.ver"),
       p("sucursales", "Sucursales y depósitos", "/configuracion?tab=sucursales", "config.ver"),
+      p("empresas", "Razones sociales y bancos", "/configuracion?tab=empresas", "config.ver"),
       p("unidades", "Unidades de negocio", "/configuracion?tab=unidades", "config.ver"),
       p("usuarios", "Usuarios y roles", "/configuracion?tab=usuarios", "config.ver"),
       p("parametros", "Parámetros", "/configuracion?tab=parametros", "config.ver"),

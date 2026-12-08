@@ -4,7 +4,8 @@ import { createPortal } from "react-dom";
 import { Printer } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { useEmpresa } from "@/store/selectors";
+import { useDb, useEmpresa } from "@/store/selectors";
+import { formatearCUIT } from "@/domain/cuit";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { LogoEmpresa } from "./logo-empresa";
@@ -22,6 +23,7 @@ export function PrintLayout({
   children,
   pie,
   className,
+  razonSocialId,
 }: {
   titulo: string;
   numero?: string;
@@ -32,8 +34,12 @@ export function PrintLayout({
   children: React.ReactNode;
   pie?: React.ReactNode;
   className?: string;
+  /** Multiempresa: el documento sale a nombre de esta razón social (nombre, CUIT y dirección). */
+  razonSocialId?: string;
 }) {
-  const e = useEmpresa();
+  const empresa = useEmpresa();
+  const rs = useDb().razonesSociales?.find((r) => r.id === razonSocialId);
+  const e = rs ? { ...empresa, razonSocial: rs.nombre, cuit: rs.cuit ? formatearCUIT(rs.cuit) : empresa.cuit, direccion: rs.direccion || empresa.direccion } : empresa;
   return (
     <div className={cn("print-area mx-auto w-full max-w-[210mm] bg-white p-8 text-[12px] leading-snug text-ink", className)}>
       <header className="flex items-start justify-between gap-6 border-b-2 border-ink pb-4">

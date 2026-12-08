@@ -84,23 +84,49 @@ function llamar(nombre: NombreExpuesto, args: unknown[]): Promise<RespuestaAccio
 
 const accionesNegocio = Object.fromEntries(NOMBRES_EXPUESTOS.map((n) => [n, (...args: unknown[]) => llamar(n, args)])) as unknown as AccionesCliente;
 
+/**
+ * Sucursal y unidad activas de ESTA pestaña (sessionStorage): se puede trabajar en dos pestañas a la
+ * vez, cada una con su sucursal, sin que una le cambie la selección a la otra al recargar.
+ */
+const CLAVE_PESTANA = "aceros-rnf-pestana";
+type SeleccionPestana = { sucursalActivaId?: string | null; unidadNegocioId?: string | null };
+function leerPestana(): SeleccionPestana {
+  try {
+    return JSON.parse(sessionStorage.getItem(CLAVE_PESTANA) ?? "{}") as SeleccionPestana;
+  } catch {
+    return {};
+  }
+}
+function guardarPestana(cambio: SeleccionPestana) {
+  try {
+    sessionStorage.setItem(CLAVE_PESTANA, JSON.stringify({ ...leerPestana(), ...cambio }));
+  } catch {}
+}
+
 function crearAcciones(set: SetUI, get: () => EstadoInterfaz) {
   return {
     // ── sesión visible en la interfaz (la sesión real es la cookie del servidor) ──
     login: (usuarioId: string) => {
       const u = obtenerDb().usuarios.find((x) => x.id === usuarioId);
-      set((s) => ({ ui: { ...s.ui, usuarioId, sucursalActivaId: u?.sucursalId ?? s.ui.sucursalActivaId } }));
+      const pestana = leerPestana();
+      set((s) => ({ ui: { ...s.ui, usuarioId, sucursalActivaId: "sucursalActivaId" in pestana ? (pestana.sucursalActivaId ?? null) : (u?.sucursalId ?? s.ui.sucursalActivaId) } }));
     },
     logout: async () => {
       await salir();
       set((s) => ({ ui: { ...s.ui, usuarioId: null, tourAbierto: false } }));
     },
-    setSucursalActiva: (sucursalActivaId: string | null) => set((s) => ({ ui: { ...s.ui, sucursalActivaId } })),
+    setSucursalActiva: (sucursalActivaId: string | null) => {
+      guardarPestana({ sucursalActivaId });
+      set((s) => ({ ui: { ...s.ui, sucursalActivaId } }));
+    },
     /** Recuerda el último rubro/proveedor usados en un alta de artículo. */
     recordarCargaArticulo: (rubroId: string, proveedorId?: string) => set((s) => ({ ui: { ...s.ui, cargaArticulos: { ...s.ui.cargaArticulos, ultimoRubroId: rubroId, ultimoProveedorId: proveedorId } } })),
     setCamposSiempre: (campos: CampoDuplicar[]) =>
       set((s) => ({ ui: { ...s.ui, cargaArticulos: { ...s.ui.cargaArticulos, camposSiempre: { ...(s.ui.cargaArticulos?.camposSiempre ?? {}), [s.ui.usuarioId ?? ""]: campos } } } })),
-    setUnidadNegocio: (unidadNegocioId: string | null) => set((s) => ({ ui: { ...s.ui, unidadNegocioId } })),
+    setUnidadNegocio: (unidadNegocioId: string | null) => {
+      guardarPestana({ unidadNegocioId });
+      set((s) => ({ ui: { ...s.ui, unidadNegocioId } }));
+    },
     setModuloActivo: (moduloActivo: string | null) => set((s) => (s.ui.moduloActivo === moduloActivo ? {} : { ui: { ...s.ui, moduloActivo } })),
     toggleFavoritoModulo: (moduloId: string) =>
       set((s) => {
@@ -168,7 +194,9 @@ export async function hidratarStore() {
     localStorage.removeItem("aceros-rnf-v1");
   } catch {}
   await useStore.persist.rehydrate();
-  useStore.setState({ hidratado: true });
+  // Lo que eligió esta pestaña manda sobre lo último guardado por cualquier otra.
+  const pestana = leerPestana();
+  useStore.setState((s) => ({ hidratado: true, ui: { ...s.ui, ...pestana } }));
   hidratando = false;
 }
 

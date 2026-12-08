@@ -24,6 +24,7 @@ import { diaLocal } from "@/lib/periodos";
 import { cn } from "@/lib/utils";
 import { medir } from "@/capacitacion";
 import { ReciboDocumento } from "./documentos";
+import { SelectorRazonSocial } from "@/components/shared/multiempresa";
 import { MediosEditor, mediosParaEnviar, nuevoMedio, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
 import { Checkbox } from "@/components/ui/checkbox";
 import { obtenerDb } from "@/lib/datos/almacen";
@@ -65,6 +66,7 @@ export function CobranzaDialog({
   const [obs, setObs] = React.useState("");
   const [recibo, setRecibo] = React.useState<string | null>(null);
   const [saldoInicial, setSaldoInicial] = React.useState(false);
+  const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>();
   const veC2 = useVeCircuito2();
   const puedeCobrar = usePuede("ctacte.cobrar");
   const faltan = prerequisitos("recibos", db);
@@ -82,6 +84,8 @@ export function CobranzaDialog({
     setObs("");
     const c = comprobanteId ? db.comprobantes.find((x) => x.id === comprobanteId) : undefined;
     setCircuito(c?.circuito ?? db.clientes.find((x) => x.id === cli)?.circuitoHabitual ?? 1);
+    // Cobrando una factura puntual se sugiere la razón social que la emitió (se puede cambiar).
+    setRazonSocialId(c?.razonSocialId);
     const imp = importeSugerido ?? c?.saldoPendiente ?? 0;
     setMedios([nuevoMedio("EFECTIVO", imp)]);
     setImput(c ? { [c.id]: Math.round(Math.min(imp, c.saldoPendiente) * 100) / 100 } : {});
@@ -117,6 +121,7 @@ export function CobranzaDialog({
       medios: mediosParaEnviar(medios),
       imputaciones: Object.entries(imput).map(([comprobanteId, importe]) => ({ comprobanteId, importe })),
       observaciones: obs || undefined,
+      razonSocialId,
     }));
     if (!r.ok) return toast.error(r.error);
     toast.success(`Recibo ${r.data.numero} registrado`, { description: `${formatMoney(total)} de ${cliente?.razonSocial}` });
@@ -175,11 +180,12 @@ export function CobranzaDialog({
                   options={[1, 2].map((c) => ({ value: String(c), label: CIRCUITO_LABEL[c as Circuito] }))}
                 />
               </FormField>
+              <SelectorRazonSocial label="Cobra la razón social" value={razonSocialId} onChange={setRazonSocialId} />
             </div>
 
             <div>
               <h4 className="mb-2 text-[13px] font-semibold">¿Cómo paga?</h4>
-              <MediosEditor medios={medios} onChange={setMedios} sucursalId={cliente?.sucursalPreferidaId} />
+              <MediosEditor medios={medios} onChange={setMedios} sucursalId={cliente?.sucursalPreferidaId} razonSocialId={razonSocialId} />
             </div>
 
             <div>

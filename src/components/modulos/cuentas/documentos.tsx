@@ -8,6 +8,7 @@ import { round2 } from "@/lib/utils";
 import { urlQrArca } from "@/lib/arca-qr";
 import { QrArca } from "@/components/shared/qr-arca";
 import { PrintLayout, PrintTable } from "@/components/shared/print-layout";
+import { nombreBanco } from "@/components/shared/multiempresa";
 import { CONDICION_IVA_LABEL, CONDICION_PAGO_LABEL, MEDIO_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
 
@@ -33,11 +34,12 @@ function DatosCliente({ clienteId, comprador }: { clienteId?: string; comprador?
 }
 
 function Medios({ medios }: { medios: Cobranza["medios"] }) {
+  const db = useDb();
   return (
     <PrintTable
       head={["Medio", "Detalle", "Importe"]}
       rows={medios.map((m) => [
-        m.moneda === "USD" ? "Efectivo en dólares" : MEDIO_PAGO_LABEL[m.medio],
+        [m.moneda === "USD" ? "Efectivo en dólares" : MEDIO_PAGO_LABEL[m.medio], nombreBanco(db, m.bancoId)].filter(Boolean).join(" · "),
         m.medio === "CHEQUE" || m.medio === "ECHEQ" ? `${m.banco ?? ""} Nº ${m.numeroCheque ?? ""} · cobro ${formatDate(m.fechaCobro)}` : m.moneda === "USD" ? `US$ ${formatNumber(m.importeME ?? 0, 2)} × $ ${formatNumber(m.tipoCambio ?? 0, 2)}` : m.referencia ?? "",
         formatMoney(m.importe),
       ])}
@@ -57,7 +59,7 @@ export function ReciboDocumento({ cobranza }: { cobranza: Cobranza }) {
   const sinAplicar = Math.round((cobranza.total - aplicaciones.reduce((a, x) => a + x.importe, 0)) * 100) / 100;
   const pv = db.sucursales.find((s) => s.id === cobranza.sucursalId)?.puntoVenta ?? "0001";
   return (
-    <PrintLayout titulo="Recibo" numero={cobranza.numero || `${pv}`} fecha={formatDate(cobranza.fecha)} subtitulo={<DatosCliente clienteId={cobranza.clienteId} />} leyenda={cobranza.anulado ? "ANULADO" : "Recibo de pago"} pie="Firma y aclaración ______________________">
+    <PrintLayout titulo="Recibo" razonSocialId={cobranza.razonSocialId} numero={cobranza.numero || `${pv}`} fecha={formatDate(cobranza.fecha)} subtitulo={<DatosCliente clienteId={cobranza.clienteId} />} leyenda={cobranza.anulado ? "ANULADO" : "Recibo de pago"} pie="Firma y aclaración ______________________">
       <p className="mb-3">
         Recibimos la suma de <b>{formatMoney(cobranza.total)}</b> {aplicaciones.length ? <>en pago de {aplicaciones.length === 1 ? "la factura" : "las facturas"} {aplicaciones.map((a) => a.numero).join(", ")}</> : <>en concepto de pago a cuenta</>}, según el siguiente detalle:
       </p>
@@ -87,6 +89,7 @@ export function OrdenPagoDocumento({ pago }: { pago: PagoProveedor }) {
     <PrintLayout
       titulo="Orden de pago"
       numero={pago.numero}
+      razonSocialId={pago.razonSocialId}
       fecha={formatDate(pago.fecha)}
       subtitulo={
         <div>
@@ -133,6 +136,7 @@ export function ComprobanteDocumento({ comprobante: c }: { comprobante: Comproba
     <PrintLayout
       titulo={`${TIPO_COMPROBANTE_LABEL[c.tipo]}${c.letra ? ` ${c.letra}` : ""}`}
       numero={c.numero}
+      razonSocialId={c.razonSocialId}
       fecha={formatDate(c.fecha)}
       leyenda={leyenda}
       subtitulo={

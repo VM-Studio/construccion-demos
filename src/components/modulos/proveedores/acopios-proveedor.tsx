@@ -1,9 +1,10 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Ban, Boxes, CalendarClock, Download, Factory, Lightbulb, PackageOpen, Plus, ShoppingCart, Wallet } from "lucide-react";
+import { Ban, Boxes, CalendarClock, Download, Factory, Lightbulb, PackageOpen, Plus, ShoppingCart, Wallet } from "lucide-react";
 import { useStore } from "@/store";
 import { useAcopiosProveedorResumen, useDb, usePosiciones, usePuede, type AcopioProveedorResumen } from "@/store/selectors";
 import type { AcopioProveedor, Circuito, FormaPagoAcopio, Moneda, Producto } from "@/domain/types";
@@ -11,6 +12,7 @@ import { pendienteRetirar, resumenArticulos } from "@/domain/acopiosProveedor";
 import { MEDIO_PAGO_LABEL } from "@/domain/estados";
 import { documentoAcopioProveedor } from "@/lib/desacopio/datos";
 import { PageHeader } from "@/components/shared/page-header";
+import { SelectorRazonSocial } from "@/components/shared/multiempresa";
 import { DataTable, type Column } from "@/components/shared/data-table";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -52,7 +54,6 @@ const aIso = (v: string, h = 11) => {
 /** Tabla de acopios con proveedores (listado y tab de la ficha del proveedor). */
 export function AcopiosProveedorTabla({ filtro, vacio }: { filtro?: (a: AcopioProveedorResumen) => boolean; /** Estado vacío cuando no hay ningún acopio (sin filtro de búsqueda). */ vacio?: React.ReactElement }) {
   const db = useDb();
-  const router = useRouter();
   const filas = useAcopiosProveedorResumen().filter((a) => !filtro || filtro(a));
   const prov = (id: string) => db.proveedores.find((p) => p.id === id)?.razonSocial;
   const t = filas.reduce((x, a) => ({ i: x.i + a.acopio.importe, r: x.r + a.retirado, s: x.s + a.saldo, p: x.p + a.pendientePesos, d: x.d + a.deuda }), { i: 0, r: 0, s: 0, p: 0, d: 0 });
@@ -75,7 +76,7 @@ export function AcopiosProveedorTabla({ filtro, vacio }: { filtro?: (a: AcopioPr
     { key: "fp", header: "Forma de pago", cell: (a) => (a.acopio.formaPago === "ANTICIPO" ? <Badge>Anticipo</Badge> : <Badge variant={a.deuda > 0 ? "warning" : "success"} className="whitespace-nowrap">Cta. cte. · pagado {formatPercent(a.pagadoPct, { decimals: 0 })}</Badge>) },
     { key: "e", header: "Estado", cell: (a) => <StatusBadge tipo="ACOPIO" estado={a.estado} /> },
   ];
-  return <DataTable rows={filas} columns={columnas} getRowId={(a) => a.acopio.id} onRowClick={(a) => router.push(`/proveedores/acopios/${a.acopio.id}`)} searchText={(a) => `${a.acopio.numero} ${prov(a.acopio.proveedorId)}`} initialSort={{ key: "v", dir: "asc" }} showFooter empty={filas.length ? { icono: Boxes, titulo: "No hay acopios para la búsqueda" } : (vacio ?? <VacioGuiado pagina="acopiosProveedor" icono={Boxes} />)} />;
+  return <DataTable rows={filas} columns={columnas} getRowId={(a) => a.acopio.id} rowHref={(a) => `/proveedores/acopios/${a.acopio.id}`} searchText={(a) => `${a.acopio.numero} ${prov(a.acopio.proveedorId)}`} initialSort={{ key: "v", dir: "asc" }} showFooter empty={filas.length ? { icono: Boxes, titulo: "No hay acopios para la búsqueda" } : (vacio ?? <VacioGuiado pagina="acopiosProveedor" icono={Boxes} />)} />;
 }
 
 export function AcopiosProveedorView() {
@@ -128,6 +129,7 @@ export function AcopioProveedorNuevo() {
   const fmt = (n: number) => (moneda === "USD" ? formatUSD(n) : formatMoney(n));
   const [cantidades, setCantidades] = React.useState<Record<string, number>>({});
   const [obs, setObs] = React.useState("");
+  const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>();
   const [archivo, setArchivo] = React.useState<File | null>(null);
   const [pago, setPago] = React.useState<string | null>(null);
   /** Artículos agregados a mano (no tienen a este proveedor como habitual). */
@@ -162,6 +164,7 @@ export function AcopioProveedorNuevo() {
       costos: Object.fromEntries(productos.map((p) => [p.id, costos[p.id] ?? costoInicial(p)])),
       observaciones: obs || undefined,
       moneda,
+      razonSocialId,
     }));
     if (!r.ok) return toast.error(r.error);
     if (archivo) {
@@ -184,6 +187,7 @@ export function AcopioProveedorNuevo() {
                 <SelectorProveedor aria-label="Proveedor" value={proveedorId} onChange={setProveedorId} />
               </FormField>
               <FormField label="Circuito"><Segmented value={String(circuito) as "1" | "2"} onChange={(v) => setCircuito(Number(v) as Circuito)} options={[{ value: "1", label: "AC1 · Fiscal" }, { value: "2", label: "AC2 · Interno" }]} /></FormField>
+              <SelectorRazonSocial label="Razón social" value={razonSocialId} onChange={setRazonSocialId} />
               <FormField label="Sucursal"><Select aria-label="Sucursal" value={sucursalId} onValueChange={(v) => { setSucursalId(v); setDeposito(db.sucursales.find((s) => s.id === v)?.depositoId ?? deposito); }} options={db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))} /></FormField>
               <FormField label="Depósito destino"><Select aria-label="Depósito destino" value={deposito} onValueChange={setDeposito} options={db.depositos.map((d) => ({ value: d.id, label: d.nombre }))} /></FormField>
               <FormField label="Fecha" htmlFor="acp-f"><Input id="acp-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
@@ -289,7 +293,7 @@ export function AcopioProveedorDetalle({ id }: { id: string }) {
   const prod = (pid: string) => db.productos.find((p) => p.id === pid);
   return (
     <div>
-      <Link href="/proveedores/acopios" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft className="size-4" /> Acopios con proveedores</Link>
+      <VolverLink href="/proveedores/acopios">Acopios con proveedores</VolverLink>
       <PageHeader
         titulo={<span>{a.numero} · <Link href={`/proveedores/${a.proveedorId}`} className="hover:underline">{prov?.razonSocial}</Link></span>}
         descripcion={

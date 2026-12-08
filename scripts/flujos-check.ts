@@ -20,6 +20,12 @@ import { prerequisitos } from "../src/domain/prerequisitos";
 import { saldoCaja, prestamosPendientes } from "../src/domain/caja";
 import { saldoCliente } from "../src/domain/cuentasCorrientes";
 import { extracto } from "../src/domain/extracto";
+const r2 = (n: number) => Math.round(n * 100) / 100;
+import { movimientosDeBanco, saldoBanco } from "../src/domain/tesoreria";
+import { movimientosMercaderia, resumenSucursal, stockSucursal } from "../src/domain/sucursales";
+import { estadoPrestamo } from "../src/domain/prestamos";
+import { calendarioVencimientos, proyeccionBancos } from "../src/domain/vencimientos";
+import { movimientosDeFondos, posicionFinanciera } from "../src/domain/posicion";
 
 const motor = crearMotorMemoria(crearSeed(new Date()));
 const s = () => motor;
@@ -465,14 +471,20 @@ console.log("\n12) Pedido de los dueños (12/2026): OC confirmada en un paso, mo
   check("Factura por 1 unidad más", !!mod2?.facturaId && Math.abs((m.db.comprobantes.find((c) => c.id === mod2.facturaId)?.total ?? 0) - 605) < 0.01);
   const np2 = m.db.notasPedido.find((n) => n.id === np0.id)!;
   const itemsDe = (f: (i: (typeof np2.items)[number]) => Partial<{ cantidad: number; precioUnitario: number }>) => np2.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precioUnitario, ...f(i) }));
-  rechaza("No se puede bajar lo entregado/facturado", m.modificarVenta(np0.id, { items: itemsDe((i) => (i.productoId === pa.id ? { cantidad: 1 } : {})) }));
   rechaza("No se cambia el precio de lo facturado", m.modificarVenta(np0.id, { items: itemsDe((i) => (i.productoId === pb.id ? { precioUnitario: 1 } : {})) }));
-  rechaza("No se quita una línea entregada", m.modificarVenta(np0.id, { items: itemsDe(() => ({})).filter((i) => i.productoId !== pa.id) }));
   // Lo agregado sin stock queda pendiente; con stock se puede llevar en el momento.
   const sinStock = m.db.productos.find((p) => p.activo && disp(p.id) <= 0 && p.id !== pa.id && p.id !== pb.id) ?? m.db.productos.find((p) => p.activo && p.id !== pa.id && p.id !== pb.id)!;
   const cant = Math.max(1, disp(sinStock.id) + 5);
   const mod3 = paso("Agregar algo sin stock y entregar ahora", m.modificarVenta(np0.id, { items: [...itemsDe(() => ({})), { productoId: sinStock.id, obraId: "obra_bencen_1", cantidad: cant, precioUnitario: 10 }] }, { entregarAhora: true }));
   check("Avisa sin stock y no lo entrega", (mod3?.sinStock?.length ?? 0) === 1 && m.db.notasPedido.find((n) => n.id === np0.id)!.items.find((i) => i.productoId === sinStock.id)?.entregados === 0);
+  // Bajar lo entregado (o quitar una línea entregada) registra la devolución sola (reunión 12/2026).
+  const itemsAhora = (f: (i: (typeof np2.items)[number]) => Partial<{ cantidad: number }> | null) =>
+    m.db.notasPedido.find((n) => n.id === np0.id)!.items.flatMap((i) => { const x = f(i); return x === null ? [] : [{ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad - (i.devueltos ?? 0), precioUnitario: i.precioUnitario, ...x }]; });
+  const devs0 = m.db.devoluciones.length;
+  paso("Bajar lo entregado devuelve la diferencia", m.modificarVenta(np0.id, { items: itemsAhora((i) => (i.productoId === pa.id ? { cantidad: 1 } : {})) }));
+  check("Queda una devolución de 1 unidad", m.db.devoluciones.length === devs0 + 1 && (m.db.notasPedido.find((n) => n.id === np0.id)!.items.find((i) => i.productoId === pa.id)?.devueltos ?? 0) === 1);
+  paso("Quitar la línea entregada devuelve el resto", m.modificarVenta(np0.id, { items: itemsAhora((i) => (i.productoId === pa.id ? null : {})) }));
+  check("Lo entregado de esa línea vuelve entero", (() => { const it = m.db.notasPedido.find((n) => n.id === np0.id)!.items.find((i) => i.productoId === pa.id); return !it || it.entregados - (it.devueltos ?? 0) <= 0; })());
   // Anular la venta modificada anula todas sus facturas.
   paso("Anular la venta modificada", m.anularVenta(np0.id, "Prueba"));
   check("Todas sus facturas anuladas", m.db.comprobantes.filter((c) => c.notaPedidoId === np0.id && c.tipo === "FACTURA").every((c) => c.estado === "ANULADO"));
@@ -488,6 +500,187 @@ console.log("\n12) Pedido de los dueños (12/2026): OC confirmada en un paso, mo
   check("Factura por el total de la venta", Math.abs((m.db.comprobantes.find((c) => c.id === f2?.id)?.total ?? 0) - n3.total) < 0.01);
   const integ = verificarIntegridad(m.db).chequeos;
   check("Integridad sin errores", integ.every((c) => c.ok), integ.filter((c) => !c.ok).map((c) => `${c.nombre}: ${c.errores.slice(0, 2).join("; ")}`).join(" | "));
+}
+
+console.log("\n13) Reunión de los dueños (07/12/2026): multiempresa, bancos y caja chica en dólares");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const sc = paso("Nueva razón social", m.guardarRazonSocial({ nombre: "Prueba S.A.", cuit: generarCUIT("30", 70111222), condicionIVA: "RI", activa: true }));
+  rechaza("CUIT inválido", m.guardarRazonSocial({ nombre: "Otra", cuit: "30-11111111-1", activa: true }));
+  const bco = paso("Nuevo banco", m.guardarBanco({ nombre: "Banco Prueba", saldoInicial: 0, activo: true }));
+  const cli = m.db.clientes.find((c) => c.activo && c.condicionIVA === "RI")!.id;
+  const prod = m.db.productos.find((p) => p.activo && p.unidad === "UN")!.id;
+  const v = paso("Venta de la razón social nueva, cobrada por transferencia a un banco", m.crearVenta({ clienteId: cli, sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "NUEVA", formaPago: "CONTADO", items: [{ productoId: prod, cantidad: 1, precioUnitario: 1000 }], descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA", razonSocialId: sc }, { forzarSinDisponible: true, excepcionCredito: true }, { retiraAhora: true, facturar: true, cobro: { medios: [{ medio: "TRANSFERENCIA", importe: 1000, bancoId: bco }] } }));
+  const fac = m.db.comprobantes.find((c) => c.id === v.facturaId);
+  const rc = m.db.cobranzas.find((c) => c.id === v.reciboId);
+  check("La factura y el recibo son de la razón social de la venta", fac?.razonSocialId === sc && rc?.razonSocialId === sc);
+  check("El medio queda con su banco y la razón social", rc?.medios[0].bancoId === bco && rc?.medios[0].razonSocialId === sc);
+  rechaza("Una razón social con documentos no se elimina", m.eliminarRazonSocial(sc));
+  rechaza("Un banco con movimientos no se elimina", m.eliminarBanco(bco));
+  paso("Darla de baja sí", m.guardarRazonSocial({ nombre: "Prueba S.A.", activa: false }, sc));
+  rechaza("Una razón social de baja no se elige", m.crearVenta({ clienteId: cli, sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "NUEVA", formaPago: "CONTADO", items: [{ productoId: prod, cantidad: 1, precioUnitario: 1000 }], descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA", razonSocialId: sc }, { forzarSinDisponible: true, excepcionCredito: true }, { retiraAhora: true }));
+  // Caja chica en dólares: 300 US$ × 1.660 cancelan $ 498.000 y los dólares van a la caja en dólares.
+  const cajaUsd = paso("Caja chica en dólares", m.guardarCaja({ nombre: "Caja USD", moneda: "USD", activa: true }));
+  const v2 = paso("Venta de $ 498.000 en cuenta corriente", m.crearVenta({ clienteId: cli, sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "NUEVA", formaPago: "CUENTA_CORRIENTE", items: [{ productoId: prod, cantidad: 1, precioUnitario: 498_000 }], descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA" }, { forzarSinDisponible: true, excepcionCredito: true }, { retiraAhora: true, facturar: true }));
+  paso("Cobra US$ 300 a $ 1.660", m.registrarCobranza({ clienteId: cli, circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 0, moneda: "USD", importeME: 300, tipoCambio: 1660, cajaId: cajaUsd }], imputaciones: [{ comprobanteId: v2.facturaId!, importe: 498_000 }] }));
+  check("La factura en pesos queda cancelada", m.db.comprobantes.find((c) => c.id === v2.facturaId)?.saldoPendiente === 0);
+  const movUsd = m.db.movimientosCaja.filter((x) => x.cajaId === cajaUsd);
+  check("Entran US$ 300 a la caja en dólares con su tipo de cambio", saldoCaja(cajaUsd, "USD", m.db.movimientosCaja) === 300 && movUsd[0]?.tipoCambio === 1660 && saldoCaja(cajaUsd, "ARS", m.db.movimientosCaja) === 0);
+  rechaza("Pesos a una caja en dólares no", m.registrarCobranza({ clienteId: cli, circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 1000, cajaId: cajaUsd }], imputaciones: [] }));
+  // Tesorería: el banco suma el cobro por transferencia; impuestos, depósitos de caja, cheques y conciliación.
+  const banco = () => m.db.bancos.find((b) => b.id === bco)!;
+  const movs = () => movimientosDeBanco(m.db, bco);
+  check("El banco suma el cobro por transferencia", saldoBanco(banco(), movs()) === 1000);
+  paso("Impuesto al cheque cargado a mano", m.registrarMovimientoBanco({ bancoId: bco, fecha: hoy, tipo: "EGRESO", importe: 6, concepto: "Ley 25413", categoria: "Impuesto a los débitos y créditos" }));
+  check("Baja el saldo del banco", saldoBanco(banco(), movs()) === 994);
+  const caja = m.db.cajas.find((c) => c.activa && c.moneda !== "USD")!.id;
+  paso("Entra efectivo a la caja", m.registrarMovimientoCaja({ cajaId: caja, fecha: hoy, tipo: "INGRESO", moneda: "ARS", importe: 5000, concepto: "Aporte" }));
+  const cajaAntes = saldoCaja(caja, "ARS", m.db.movimientosCaja);
+  const dep = paso("Depósito de caja en el banco", m.transferenciaTesoreria({ tipo: "DEPOSITO", fecha: hoy, importe: 2000, destinoBancoId: bco, cajaId: caja }));
+  check("Sale de la caja y entra al banco", saldoCaja(caja, "ARS", m.db.movimientosCaja) === cajaAntes - 2000 && saldoBanco(banco(), movs()) === 2994);
+  rechaza("No se deposita más de lo que hay en la caja", m.transferenciaTesoreria({ tipo: "DEPOSITO", fecha: hoy, importe: 1e9, destinoBancoId: bco, cajaId: caja }));
+  rechaza("El banco no mueve pesos con una caja en dólares", m.transferenciaTesoreria({ tipo: "EXTRACCION", fecha: hoy, importe: 10, origenBancoId: bco, cajaId: cajaUsd }));
+  const movDep = m.db.movimientosBanco.find((x) => x.grupoId === dep)!;
+  paso("Anular el depósito", m.anularMovimientoBanco(movDep.id, "Error"));
+  check("Se anulan las dos patas", saldoCaja(caja, "ARS", m.db.movimientosCaja) === cajaAntes && saldoBanco(banco(), movs()) === 994);
+  const ch = m.db.cheques.find((c) => c.estado === "EN_CARTERA");
+  if (ch) {
+    paso("Cheque de terceros depositado en el banco", m.cambiarEstadoCheque(ch.id, "DEPOSITADO", bco));
+    check("Entra al banco", saldoBanco(banco(), movimientosDeBanco(m.db, bco, "2099-01-01")) === r2(994 + ch.importe));
+    paso("Y después rechazado", m.cambiarEstadoCheque(ch.id, "RECHAZADO"));
+    check("Sale del banco", saldoBanco(banco(), movs()) === 994);
+  }
+  const conc = paso("Conciliar extracto", m.registrarConciliacion({ bancoId: bco, archivoNombre: "extracto.csv", lineas: [{ fecha: hoy, descripcion: "TRANSF RECIBIDA", importe: 1000 }, { fecha: hoy, descripcion: "IMP LEY 25413", importe: -6 }, { fecha: hoy, descripcion: "COMISION MANTENIMIENTO", importe: -3500 }], registrar: [{ indice: 2 }] }));
+  check("Coinciden 2 y queda 1 solo del banco", conc.coinciden === 2 && conc.soloBanco === 1 && conc.registrados === 1);
+  check("La comisión registrada baja el saldo", saldoBanco(banco(), movs()) === -2506 && m.db.conciliaciones.length === 1);
+  const res = verificarIntegridad(m.db);
+  check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
+}
+
+console.log("\n14) Sucursales: depósito de enfrente, stock e ingresos / egresos por sucursal");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const suc = m.db.sucursales.find((s) => s.id === "suc_central")!;
+  const dep = paso("Depósito nuevo en la sucursal (el de enfrente)", m.guardarDeposito({ sucursalId: suc.id, nombre: "Galpón enfrente", direccion: "Frente a Casa Central", posiciones: ["Playa"] }));
+  rechaza("No se repite el nombre", m.guardarDeposito({ sucursalId: suc.id, nombre: "galpón enfrente", direccion: "", posiciones: [] }));
+  const prod = m.db.stock.find((s) => s.depositoId === suc.depositoId && s.cantidadFisica >= 10)!.productoId;
+  const antes = stockSucursal(m.db, [suc.depositoId, dep]).find((x) => x.producto.id === prod)!.total;
+  const t = paso("Se llevan 6 al galpón de enfrente", m.crearTransferencia({ depositoOrigenId: suc.depositoId, depositoDestinoId: dep, items: [{ productoId: prod, cantidad: 6 }] }));
+  paso("Despacho", m.despacharTransferencia(t.id));
+  paso("Recepción", m.recibirTransferencia(t.id));
+  const st = stockSucursal(m.db, [suc.depositoId, dep]).find((x) => x.producto.id === prod)!;
+  check("El stock de la sucursal queda igual y el galpón tiene 6", st.total === antes && st.porDeposito[dep] === 6);
+  const movs = movimientosMercaderia(m.db, [dep]);
+  check("El galpón muestra la transferencia recibida", movs.some((x) => x.tipo === "TRANSFERENCIA_ENTRADA" && x.cantidad === 6));
+  const r = resumenSucursal(m.db, suc, "2000-01-01", "2100-01-01");
+  check("Resumen de la sucursal con dos depósitos y ventas", r.depositos === 2 && r.cantidadVentas > 0 && r.facturado > 0);
+}
+
+console.log("\n15) Préstamos, calendario de vencimientos, posición financiera, cheques rechazados y alta / baja de sucursales");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const base = new Date();
+  const dia = (d: number) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + d, 12).toISOString();
+  const rnf = paso("Razón social RNF", m.guardarRazonSocial({ nombre: "Aceros RNF", activa: true }));
+  const bco = paso("Banco con titular", m.guardarBanco({ nombre: "BAPRO", saldoInicial: 100_000, saldoInicialFecha: dia(-60), razonSocialId: rnf, activo: true }));
+  const banco = () => m.db.bancos.find((b) => b.id === bco)!;
+  const saldo = (hasta = dia(0)) => saldoBanco(banco(), movimientosDeBanco(m.db, bco, hasta), hasta);
+  check("El banco queda con su titular", banco().razonSocialId === rnf);
+
+  // Préstamo de 60.000 en 3 cuotas: la primera venció hace 5 días, las otras dos vienen.
+  rechaza("Sin capital no", m.guardarPrestamo({ bancoId: bco, descripcion: "X", capital: 0, tasaNominalAnual: 50, sistema: "FRANCES", cantidadCuotas: 3, fechaOtorgamiento: dia(-40), fechaPrimeraCuota: dia(-5), acreditar: true }));
+  const pre = paso("Préstamo 60K BAPRO, 3 cuotas, TNA 60 %", m.guardarPrestamo({ bancoId: bco, razonSocialId: rnf, descripcion: "Préstamo 60K BAPRO", capital: 60_000, tasaNominalAnual: 60, sistema: "FRANCES", cantidadCuotas: 3, fechaOtorgamiento: dia(-40), fechaPrimeraCuota: dia(-5), acreditar: true }));
+  const p = () => m.db.prestamos.find((x) => x.id === pre)!;
+  const cap = r2(p().cuotas.reduce((a, c) => a + c.capital, 0));
+  check("El cuadro devuelve exacto el capital, con cuota fija", cap === 60_000 && Math.abs(p().cuotas[0].importe - p().cuotas[1].importe) < 0.02, `capital ${cap}`);
+  check("Primera cuota francesa: interés = 60.000 × 5 %", p().cuotas[0].interes === 3000);
+  const c1 = p().cuotas[0].importe;
+  check("Entra la acreditación y sale la primera cuota (ya vencida)", saldo() === r2(100_000 + 60_000 - c1));
+  const cal = calendarioVencimientos(m.db, dia(0));
+  check("Las 3 cuotas están en el calendario; la primera pagada", cal.filter((i) => i.tipo === "CUOTA_PRESTAMO").length === 3 && cal.find((i) => i.clave === `PR:${pre}:1`)?.estado === "PAGADO");
+  check("Al banco solo bajan las cuotas vencidas; las que vienen están en el calendario", movimientosDeBanco(m.db, bco, dia(0)).filter((x) => x.origen === "PRESTAMO" && x.signo === -1).length === 1 && movimientosDeBanco(m.db, bco, dia(100)).filter((x) => x.origen === "PRESTAMO" && x.signo === -1).length === 3);
+  check("Estado del préstamo: 1 pagada, 2 restantes", estadoPrestamo(p(), dia(0)).pagadas === 1 && estadoPrestamo(p(), dia(0)).restantes === 2);
+  rechaza("No se cambia una cuota que ya debitó el banco", m.guardarPrestamo({ bancoId: bco, descripcion: "Préstamo 60K BAPRO", capital: 60_000, tasaNominalAnual: 60, sistema: "FRANCES", cantidadCuotas: 3, fechaOtorgamiento: dia(-40), fechaPrimeraCuota: dia(-5), cuotas: p().cuotas.map((c, i) => (i === 0 ? { ...c, importe: c.importe + 100 } : c)), acreditar: true }, pre));
+  paso("Corregir el importe de la cuota 3 (IVA sobre intereses)", m.guardarPrestamo({ bancoId: bco, descripcion: "Préstamo 60K BAPRO", capital: 60_000, tasaNominalAnual: 60, sistema: "FRANCES", cantidadCuotas: 3, fechaOtorgamiento: dia(-40), fechaPrimeraCuota: dia(-5), cuotas: p().cuotas.map((c, i) => (i === 2 ? { ...c, importe: r2(c.importe + 210) } : c)), acreditar: true }, pre));
+  check("La cuota 3 queda con el importe corregido", p().cuotas[2].importe === r2(p().cuotas[2].capital + p().cuotas[2].interes + 210));
+  rechaza("La acreditación del préstamo no se anula desde el banco", m.anularMovimientoBanco(p().acreditacionId!));
+
+  // Pagos programados: alquiler mensual (3 meses) y cargas sociales en efectivo.
+  const alq = paso("Alquiler todos los meses (3 veces) por BAPRO", m.guardarVencimiento({ fecha: dia(2), concepto: "Alquiler depósito", categoria: "Alquiler", importe: 20_000, medio: "BANCO", bancoId: bco, repetir: { cada: "MENSUAL", veces: 3 } }));
+  check("Se crean 3 vencimientos de la misma serie", m.db.vencimientos.filter((v) => v.serieId && v.serieId === m.db.vencimientos.find((x) => x.id === alq)!.serieId).length === 3);
+  rechaza("Sin banco no se programa un débito", m.guardarVencimiento({ fecha: dia(1), concepto: "X", categoria: "Otros", importe: 10, medio: "BANCO" }));
+  const proy = proyeccionBancos(m.db, dia(7), dia(0)).find((x) => x.banco.id === bco)!;
+  const cuota2 = p().cuotas[1];
+  const esperado = r2(saldo() - 20_000 - (cuota2.vencimiento <= dia(7) ? cuota2.importe : 0));
+  check("La proyección de 7 días descuenta el alquiler", proy.saldoFinal === esperado, `${proy.saldoFinal} vs ${esperado}`);
+  const antes = saldo(dia(3));
+  paso("Pagar el alquiler", m.pagarVencimiento(alq, { fecha: dia(2), importe: 20_000 }));
+  check("Sale del banco y queda pagado", saldo(dia(3)) === r2(antes - 20_000) && m.db.vencimientos.find((v) => v.id === alq)?.estado === "PAGADO");
+  rechaza("No se paga dos veces", m.pagarVencimiento(alq, { fecha: dia(2), importe: 20_000 }));
+  rechaza("El movimiento del pago no se anula desde el banco", m.anularMovimientoBanco(m.db.vencimientos.find((v) => v.id === alq)!.movimientoBancoId!));
+  paso("Anular el pago", m.anularPagoVencimiento(alq));
+  check("Vuelve a pendiente y el banco a como estaba", saldo(dia(3)) === antes && m.db.vencimientos.find((v) => v.id === alq)?.estado === "PENDIENTE");
+  const eliminados = paso("Eliminar el alquiler y los siguientes de la serie", m.eliminarVencimiento(alq, true));
+  check("Se eliminan los 3", eliminados === 3);
+  const caja = m.db.cajas.find((c) => c.activa && c.moneda !== "USD")!.id;
+  paso("Entra efectivo a la caja", m.registrarMovimientoCaja({ cajaId: caja, fecha: dia(0), tipo: "INGRESO", moneda: "ARS", importe: 50_000, concepto: "Aporte" }));
+  const efe = paso("Cargas sociales en efectivo", m.guardarVencimiento({ fecha: dia(-1), concepto: "Cargas sociales noviembre", categoria: "Cargas sociales", importe: 15_000, medio: "EFECTIVO", cajaId: caja }));
+  check("Vencido sin pagar figura como vencido", calendarioVencimientos(m.db, dia(0)).find((i) => i.vencimientoId === efe)?.estado === "VENCIDO");
+  const cajaAntes = saldoCaja(caja, "ARS", m.db.movimientosCaja);
+  rechaza("No se paga más efectivo del que hay", m.pagarVencimiento(efe, { fecha: dia(0), importe: 1e9, cajaId: caja }));
+  paso("Pagarlo de la caja", m.pagarVencimiento(efe, { fecha: dia(0), importe: 15_000, cajaId: caja }));
+  check("Sale de la caja", saldoCaja(caja, "ARS", m.db.movimientosCaja) === cajaAntes - 15_000);
+  check("Y aparece en los movimientos de fondos (efectivo)", movimientosDeFondos(m.db, dia(1)).some((x) => x.cuenta === "EFECTIVO" && x.signo === -1 && x.importe === 15_000));
+
+  // Cheque rechazado: nota de débito al cliente y pendiente de cobrar.
+  const cli = m.db.clientes.find((c) => c.activo && c.condicionIVA === "RI")!;
+  const saldoCli = saldoCliente(cli.id, m.db.comprobantes);
+  const rc = paso("Cobro con un cheque", m.registrarCobranza({ clienteId: cli.id, circuito: 2, fecha: dia(0), medios: [{ medio: "CHEQUE", importe: 8_000, banco: "Galicia", numeroCheque: "331", fechaCobro: dia(10) }], imputaciones: [] }));
+  const ch = m.db.cheques.find((c) => c.cobranzaId === rc.cobranzaId)!;
+  paso("Depositado en BAPRO", m.cambiarEstadoCheque(ch.id, "DEPOSITADO", bco));
+  paso("Rechazado", m.cambiarEstadoCheque(ch.id, "RECHAZADO"));
+  const chR = m.db.cheques.find((c) => c.id === ch.id)!;
+  const nd = m.db.comprobantes.find((c) => c.id === chR.notaDebitoId);
+  check("Se carga una nota de débito al cliente por el importe", nd?.tipo === "NOTA_DEBITO" && nd.total === 8_000 && nd.clienteId === cli.id && nd.numero.startsWith("ND2"));
+  check("La deuda vuelve a la cuenta del cliente", r2(saldoCliente(cli.id, m.db.comprobantes) - saldoCli) === 0, "el cheque a cuenta queda compensado por la ND");
+  const pos = posicionFinanciera(m.db, dia(0));
+  check("Figura en rechazados pendientes de cobrar", pos.rechazados.lista.some((r) => r.cheque.id === ch.id && r.pendiente === 8_000));
+  check("La posición agrupa el banco en su empresa", pos.empresas.some((g) => g.razonSocial?.id === rnf && g.bancos.some((b) => b.banco.id === bco)));
+  check("Y muestra el préstamo vigente", pos.prestamos.some((x) => x.prestamo.id === pre));
+  paso("Cobrar la nota de débito", m.registrarCobranza({ clienteId: cli.id, circuito: 2, fecha: dia(0), medios: [{ medio: "EFECTIVO", importe: 8_000, cajaId: caja }], imputaciones: [{ comprobanteId: nd!.id, importe: 8_000 }] }));
+  check("Ya no figura como pendiente", !posicionFinanciera(m.db, dia(0)).rechazados.lista.some((r) => r.cheque.id === ch.id));
+  rechaza("Con la ND cobrada el cheque no vuelve a la cartera", m.cambiarEstadoCheque(ch.id, "EN_CARTERA"));
+
+  // Precancelación y anulación del préstamo.
+  const antesPre = saldo(dia(100));
+  paso("Precancelar el préstamo hoy", m.precancelarPrestamo(pre, { fecha: dia(0), importe: 40_000 }));
+  check("Las cuotas que venían ya no se debitan y sale la precancelación", estadoPrestamo(p(), dia(100)).estado === "CANCELADO" && r2(saldo(dia(100)) - antesPre) === r2(-40_000 + p().cuotas.filter((c) => c.cancelada).reduce((a, c) => a + c.importe, 0)));
+  paso("Anular el préstamo", m.anularPrestamo(pre, "Cargado de prueba"));
+  check("El banco vuelve a su saldo inicial sin el préstamo", saldo(dia(100)) === r2(saldoBanco(banco(), movimientosDeBanco({ ...m.db, prestamos: [] }, bco, dia(100)), dia(100))));
+  rechaza("Un banco con préstamos no se elimina", m.eliminarBanco(bco));
+
+  // Sucursales: alta y baja desde el módulo.
+  const suc = paso("Nueva sucursal", m.guardarSucursal({ nombre: "Sucursal Boca", direccion: "", telefono: "", puntoVenta: "9", puntoVentaRemito: "90", depositoNombre: "", depositoDireccion: "", posiciones: [] }));
+  const depNuevo = m.db.sucursales.find((s) => s.id === suc)!.depositoId;
+  check("Se crea con su depósito (el stock se crea con el primer movimiento)", m.db.depositos.some((d) => d.id === depNuevo));
+  const extra = paso("Depósito adicional", m.guardarDeposito({ sucursalId: suc, nombre: "Galpón Boca", direccion: "", posiciones: [] }));
+  rechaza("El depósito principal no se borra solo", m.eliminarDeposito(depNuevo));
+  paso("Eliminar el depósito adicional sin uso", m.eliminarDeposito(extra));
+  const prod = m.db.stock.find((s) => s.depositoId === "dep_central" && s.cantidadFisica >= 5)!.productoId;
+  const t = paso("Transferencia a la sucursal nueva", m.crearTransferencia({ depositoOrigenId: "dep_central", depositoDestinoId: depNuevo, items: [{ productoId: prod, cantidad: 1 }] }));
+  rechaza("Con documentos no se elimina", m.eliminarSucursal(suc));
+  paso("Cancelar la transferencia", m.cancelarTransferencia(t.id));
+  rechaza("Tampoco con la transferencia cancelada (queda en la historia)", m.eliminarSucursal(suc));
+  const suc2 = paso("Otra sucursal sin uso", m.guardarSucursal({ nombre: "Prueba", direccion: "", telefono: "", puntoVenta: "8", puntoVentaRemito: "80", depositoNombre: "", depositoDireccion: "", posiciones: [] }));
+  const dep2 = m.db.sucursales.find((s) => s.id === suc2)!.depositoId;
+  paso("Eliminarla", m.eliminarSucursal(suc2));
+  check("Se van la sucursal, su depósito y su stock", !m.db.sucursales.some((s) => s.id === suc2) && !m.db.depositos.some((d) => d.id === dep2) && !m.db.stock.some((s) => s.depositoId === dep2));
+  rechaza("Casa Central (con ventas) no se elimina", m.eliminarSucursal("suc_central"));
+  const res = verificarIntegridad(m.db);
+  check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
 }
 
 if (fallas) {

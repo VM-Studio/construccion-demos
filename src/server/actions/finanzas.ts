@@ -50,3 +50,47 @@ export async function anularMovimientoCaja(...args: Parameters<AccionesNegocio["
 export async function registrarArqueo(...args: Parameters<AccionesNegocio["registrarArqueo"]>) {
   return correr("registrarArqueo", args);
 }
+
+export async function registrarMovimientoBanco(...args: Parameters<AccionesNegocio["registrarMovimientoBanco"]>) {
+  return correr("registrarMovimientoBanco", args);
+}
+
+export async function transferenciaTesoreria(...args: Parameters<AccionesNegocio["transferenciaTesoreria"]>) {
+  return correr("transferenciaTesoreria", args);
+}
+
+export async function anularMovimientoBanco(...args: Parameters<AccionesNegocio["anularMovimientoBanco"]>) {
+  return correr("anularMovimientoBanco", args);
+}
+
+export async function registrarConciliacion(...args: Parameters<AccionesNegocio["registrarConciliacion"]>) {
+  return correr("registrarConciliacion", args);
+}
+
+export async function guardarPrestamo(...args: Parameters<AccionesNegocio["guardarPrestamo"]>) {
+  return correr("guardarPrestamo", args);
+}
+
+export async function precancelarPrestamo(...args: Parameters<AccionesNegocio["precancelarPrestamo"]>) {
+  return correr("precancelarPrestamo", args);
+}
+
+export async function anularPrestamo(...args: Parameters<AccionesNegocio["anularPrestamo"]>) {
+  return correr("anularPrestamo", args);
+}
+
+export async function guardarVencimiento(...args: Parameters<AccionesNegocio["guardarVencimiento"]>) {
+  return correr("guardarVencimiento", args);
+}
+
+export async function pagarVencimiento(...args: Parameters<AccionesNegocio["pagarVencimiento"]>) {
+  return correr("pagarVencimiento", args);
+}
+
+export async function anularPagoVencimiento(...args: Parameters<AccionesNegocio["anularPagoVencimiento"]>) {
+  return correr("anularPagoVencimiento", args);
+}
+
+export async function eliminarVencimiento(...args: Parameters<AccionesNegocio["eliminarVencimiento"]>) {
+  return correr("eliminarVencimiento", args);
+}

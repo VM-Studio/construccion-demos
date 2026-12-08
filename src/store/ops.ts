@@ -5,7 +5,7 @@
 import { addDays, parseISO } from "date-fns";
 import type { Circuito, Cliente, Comprobante, CondicionIVA, ItemVenta, MedioCobro, MovimientoCaja, NotaPedido, Remito } from "@/domain/types";
 import { validarCUIT, buscarPorCuit } from "@/domain/cuit";
-import { cajaPorDefecto } from "@/domain/caja";
+import { aceptaMoneda, cajaPorDefecto } from "@/domain/caja";
 import { calcularDisponible, calcularPendienteEntrega, calcularReservado, lineasPendientes } from "@/domain/stock";
 import { estadoDerivado, pendienteLinea, saldoDisponible } from "@/domain/acopios";
 import { diasCondicionPago, letraFacturaPara } from "@/domain/ventas";
@@ -197,9 +197,12 @@ export function crearFacturaVenta(
     vencimientoDias?: number;
     observaciones?: string;
     datosFactura?: Pick<Comprobante, "ventaML" | "compradorNombre" | "compradorDoc">;
+    razonSocialId?: string;
   },
 ): Comprobante {
   const c = tx.must("clientes", o.clienteId);
+  // La factura va a nombre de la razón social de la venta (o del acopio) que factura.
+  const razonSocialId = o.razonSocialId ?? (o.npId ? tx.find("notasPedido", o.npId)?.razonSocialId : undefined) ?? (o.acopioId ? tx.find("acopios", o.acopioId)?.razonSocialId : undefined);
   const fecha = o.fecha ?? tx.ahora;
   const subtotal = o.neto ?? (o.circuito === 1 ? r2(o.total / (1 + tx.config.ivaPct / 100)) : r2(o.total));
   const cmp: Comprobante = {
@@ -212,6 +215,7 @@ export function crearFacturaVenta(
     notaPedidoId: o.npId,
     acopioId: o.acopioId,
     sucursalId: o.sucursalId,
+    ...(razonSocialId ? { razonSocialId } : {}),
     fecha,
     vencimiento: addDays(parseISO(fecha), o.vencimientoDias ?? diasCondicionPago(c.condicionPago)).toISOString(),
     subtotal: r2(subtotal),
@@ -336,11 +340,12 @@ export function crearClienteDesdeVenta(tx: Tx, d: DatosClienteVenta): Cliente {
 /** Movimiento de caja de un medio en efectivo (cobro: entra; pago: sale). */
 export function movimientoCajaDeMedio(tx: Tx, m: MedioCobro, o: { signo: 1 | -1; fecha: string; concepto: string; referenciaTipo: "RECIBO" | "ORDEN_PAGO"; referenciaId: string; sucursalId?: string }) {
   if (m.medio !== "EFECTIVO") return;
-  const caja = m.cajaId ? tx.find("cajas", m.cajaId) : cajaPorDefecto(tx.get("cajas"), o.sucursalId);
+  const usd = m.moneda === "USD";
+  const caja = m.cajaId ? tx.find("cajas", m.cajaId) : cajaPorDefecto(tx.get("cajas"), o.sucursalId, usd ? "USD" : "ARS");
   if (!caja) return;
   if (!caja.activa) throw new ErrorNegocio(`La caja ${caja.nombre} está desactivada.`);
+  if (!aceptaMoneda(caja, usd ? "USD" : "ARS")) throw new ErrorNegocio(`${caja.nombre} es una caja en ${caja.moneda === "USD" ? "dólares" : "pesos"}: elegí otra caja para el efectivo en ${usd ? "dólares" : "pesos"}.`);
   m.cajaId = caja.id;
-  const usd = m.moneda === "USD";
   const mov: MovimientoCaja = {
     id: newId("mcj"),
     cajaId: caja.id,
@@ -349,6 +354,7 @@ export function movimientoCajaDeMedio(tx: Tx, m: MedioCobro, o: { signo: 1 | -1;
     signo: o.signo,
     moneda: usd ? "USD" : "ARS",
     importe: usd ? r2(m.importeME ?? 0) : r2(m.importe),
+    ...(usd && m.tipoCambio ? { tipoCambio: m.tipoCambio } : {}),
     concepto: o.concepto,
     referenciaTipo: o.referenciaTipo,
     referenciaId: o.referenciaId,
@@ -385,6 +391,33 @@ export function normalizarMedios(medios: MedioCobro[], validarCheques = true): M
       if ((m.medio === "CHEQUE" || m.medio === "ECHEQ") && !m.chequeId && (!m.banco || !m.numeroCheque || !m.fechaCobro))
       throw new ErrorNegocio("Para cheques completá banco, número y fecha de cobro.");
   return out;
+}
+
+/**
+ * Multiempresa: valida la razón social elegida a mano para un documento (si se eligió) y el banco y
+ * la razón social de cada medio. Nada se completa solo: el banco no arrastra una sociedad.
+ * Los medios sin razón social propia toman la del documento.
+ */
+export function validarRazonSocial(tx: Tx, razonSocialId: string | undefined): string | undefined {
+  if (!razonSocialId) return undefined;
+  const rs = tx.find("razonesSociales", razonSocialId);
+  if (!rs) throw new ErrorNegocio("La razón social elegida no existe.");
+  if (!rs.activa) throw new ErrorNegocio(`${rs.nombre} está dada de baja: elegí otra razón social.`);
+  return rs.id;
+}
+
+export function mediosMultiempresa(tx: Tx, medios: MedioCobro[], razonSocialId: string | undefined): MedioCobro[] {
+  return medios.map((m) => {
+    const out: MedioCobro = { ...m, razonSocialId: validarRazonSocial(tx, m.razonSocialId) ?? razonSocialId };
+    if (!out.razonSocialId) delete out.razonSocialId;
+    if (m.bancoId) {
+      const b = tx.find("bancos", m.bancoId);
+      if (!b) throw new ErrorNegocio("El banco elegido no existe.");
+      if (!b.activo) throw new ErrorNegocio(`${b.nombre} está dado de baja: elegí otro banco.`);
+      if (m.medio === "EFECTIVO") delete out.bancoId;
+    } else delete out.bancoId;
+    return out;
+  });
 }
 
 /** Cliente genérico de las ventas por Mercado Libre (el comprador real va en la factura). */

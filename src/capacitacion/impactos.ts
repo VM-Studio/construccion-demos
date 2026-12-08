@@ -70,6 +70,16 @@ const P = {
   numeracion: ["Configuración", "Numeración", "/configuracion?tab=numeracion"],
   inicio: ["General", "Inicio", "/inicio"],
   usuarios: ["Configuración", "Usuarios y roles", "/configuracion?tab=usuarios"],
+  empresas: ["Configuración", "Razones sociales y bancos", "/configuracion?tab=empresas"],
+  tesoreria: ["Tesorería", "Bancos y cajas", "/tesoreria"],
+  movBancos: ["Tesorería", "Movimientos de bancos", "/tesoreria/movimientos"],
+  conciliacion: ["Tesorería", "Conciliación bancaria", "/tesoreria/conciliacion"],
+  sucursalesMod: ["Sucursales", "Resumen por sucursal", "/sucursales"],
+  posicion: ["Tesorería", "Posición financiera", "/tesoreria/posicion"],
+  vencimientos: ["Tesorería", "Calendario de vencimientos", "/tesoreria/vencimientos"],
+  fondos: ["Tesorería", "Movimientos de fondos", "/tesoreria/fondos"],
+  prestamos: ["Tesorería", "Préstamos", "/tesoreria/prestamos"],
+  caja: ["Caja", "Caja chica", "/caja"],
 } as const satisfies Record<string, readonly [string, string, string]>;
 
 type ClaveP = keyof typeof P;
@@ -299,6 +309,17 @@ export const IMPACTOS: Record<string, Impacto> = {
     porQue: "El borrador sirve para armar el pedido tranquilo; recién al confirmarla el sistema la tiene en cuenta.",
     requiere: ["proveedor", "articulo"],
   },
+  modificarOrdenCompra: {
+    titulo: "Modificar orden de compra",
+    resumen: "Corrige una orden ya confirmada o recibida en parte: lo pendiente cambia; lo recibido se mantiene.",
+    efectos: [
+      e("stock", "En tránsito cambia por las nuevas cantidades pendientes", "cambia"),
+      e("ccProveedores", "si se corrige el costo de lo recibido, cambia la factura del proveedor", "cambia"),
+      e("fichaProveedorPendiente", "la OC queda con los cambios y en el historial", "cambia"),
+    ],
+    porQue: "Si se cargó algo mal o faltó un artículo, se corrige sobre la misma orden sin volver a armarla.",
+    requiere: ["proveedor", "articulo"],
+  },
   confirmarOrdenCompra: {
     titulo: "Confirmar orden de compra",
     resumen: "Al confirmar, el sistema sabe que viene mercadería.",
@@ -409,6 +430,175 @@ export const IMPACTOS: Record<string, Impacto> = {
       e("repValorizacion", "el inventario valorizado sube", "sube"),
     ],
     porQue: "Es la forma correcta de arrancar: el stock sale del kardex, nunca de un número cargado a mano.",
+    requiere: ["articulo"],
+  },
+  cambiarFechaComprobante: {
+    titulo: "Cambiar la fecha de una factura",
+    resumen: "Corrige el día de la factura (y de lo que se cargó con ella ese día).",
+    efectos: [
+      e("comprobantes", "la factura y su vencimiento pasan a la fecha nueva", "cambia"),
+      e("notas", "la venta, sus remitos y los recibos del mismo día se mueven con ella", "cambia"),
+    ],
+    porQue: "Las ventas cargadas con atraso o con el día equivocado tienen que quedar en el día en que se hicieron para los reportes y la cuenta corriente.",
+    requiere: ["cliente"],
+  },
+  cambiarFechaVenta: {
+    titulo: "Cambiar la fecha de una venta",
+    resumen: "Corrige el día de la venta (y de su factura, remitos y recibos de ese día).",
+    efectos: [e("notas", "la venta y lo cargado con ella ese día pasan a la fecha nueva", "cambia")],
+    porQue: "Para que las ventas cargadas con atraso queden en el día real.",
+    requiere: ["cliente"],
+  },
+  guardarRazonSocial: {
+    titulo: "Razón social",
+    resumen: "Queda disponible para elegirla a mano en ventas, compras, cobros y pagos.",
+    efectos: [
+      e("empresas", "aparece en la lista de razones sociales", "crea"),
+      e("tesoreria", "los saldos y reportes se pueden ver por razón social", "cambia"),
+    ],
+    porQue: "Aceros RNF y San Cayetano trabajan en el mismo sistema: cada documento dice de qué sociedad es.",
+  },
+  guardarBanco: {
+    titulo: "Banco o billetera",
+    resumen: "Queda disponible para elegirlo a mano al cobrar y pagar con transferencia, cheque, e-cheq o Mercado Pago.",
+    efectos: [
+      e("empresas", "aparece en la lista de bancos", "crea"),
+      e("tesoreria", "suma una cuenta con su saldo esperado", "crea"),
+    ],
+    porQue: "El banco no queda atado a una sociedad: en cada cobro o pago se elige banco y razón social.",
+  },
+  guardarDeposito: {
+    titulo: "Depósito de la sucursal",
+    resumen: "Agrega un depósito (ej. el galpón de enfrente) a la sucursal, con sus posiciones de carga.",
+    efectos: [
+      e("sucursalesMod", "la sucursal muestra el stock de cada uno de sus depósitos", "crea"),
+      e("stock", "se puede ingresar, transferir y vender desde ese depósito", "cambia"),
+    ],
+    porQue: "Así se sabe cuánto hay en cada lugar sin tener que preguntar.",
+  },
+  movimientoBanco: {
+    titulo: "Movimiento de banco",
+    resumen: "Suma o resta en el saldo del banco (gastos, impuestos bancarios, ingresos sin documento).",
+    efectos: [
+      e("tesoreria", "cambia el saldo del banco y el disponible esperado", "cambia"),
+      e("movBancos", "queda el movimiento con su categoría", "crea"),
+    ],
+    porQue: "Así el saldo del sistema coincide con el del banco.",
+  },
+  transferenciaTesoreria: {
+    titulo: "Transferencia, depósito o extracción",
+    resumen: "Mueve plata entre bancos, o entre la caja chica y un banco, sin cambiar el total.",
+    efectos: [
+      e("tesoreria", "baja en un lado y sube en el otro", "cambia"),
+      e("caja", "si hay caja, queda el ingreso o egreso del efectivo", "crea"),
+    ],
+    porQue: "El efectivo que se deposita sale de la caja y entra al banco el mismo día.",
+  },
+  anularMovimientoBanco: {
+    titulo: "Anular movimiento de banco",
+    resumen: "El movimiento (y su otra pata) deja de contar en los saldos.",
+    efectos: [e("tesoreria", "el saldo vuelve a como estaba", "cambia")],
+    porQue: "Queda anulado y visible, con el motivo.",
+  },
+  guardarSucursal: {
+    titulo: "Sucursal",
+    resumen: "Crea la sucursal con su punto de venta y su depósito principal (con stock en 0 para cada artículo).",
+    efectos: [
+      e("sucursalesMod", "aparece la sucursal con su resumen", "crea"),
+      e("stock", "se puede ingresar, transferir y vender desde su depósito", "crea"),
+      e("numeracion", "sus documentos se numeran con su propio punto de venta", "cambia"),
+    ],
+    porQue: "Cada sucursal factura y entrega con su numeración y su stock.",
+  },
+  eliminarSucursal: {
+    titulo: "Eliminar sucursal",
+    resumen: "Solo se puede si nunca se usó: sin ventas, remitos, compras, cajas, usuarios ni stock.",
+    efectos: [e("sucursalesMod", "la sucursal y su depósito dejan de aparecer", "cambia")],
+    porQue: "Lo que ya tiene documentos no se borra, para no perder la historia.",
+  },
+  eliminarDeposito: {
+    titulo: "Eliminar depósito",
+    resumen: "Solo un depósito adicional que nunca se usó y sin mercadería.",
+    efectos: [e("sucursalesMod", "deja de aparecer en la sucursal", "cambia")],
+    porQue: "Lo que ya tiene movimientos no se borra.",
+  },
+  guardarPrestamo: {
+    titulo: "Préstamo bancario",
+    resumen: "Registra el préstamo con su banco, tasa y cuadro de cuotas. Cada cuota la debita el banco el día que vence.",
+    efectos: [
+      e("prestamos", "queda el préstamo con su saldo y sus cuotas", "crea"),
+      e("movBancos", "la acreditación entra al banco elegido", "crea"),
+      e("vencimientos", "cada cuota aparece en el calendario de vencimientos", "crea"),
+      e("tesoreria", "cada cuota baja el saldo del banco el día que vence", "cambia"),
+      e("posicion", "suma a la deuda por préstamos", "cambia"),
+    ],
+    porQue: "Así ninguna cuota agarra al banco sin fondos.",
+  },
+  precancelarPrestamo: {
+    titulo: "Precancelar préstamo",
+    resumen: "Se paga lo que falta y las cuotas siguientes dejan de debitarse.",
+    efectos: [
+      e("movBancos", "el pago sale del banco del préstamo", "crea"),
+      e("vencimientos", "las cuotas siguientes salen del calendario", "cambia"),
+    ],
+    porQue: "El saldo del banco y el calendario quedan al día.",
+  },
+  anularPrestamo: {
+    titulo: "Anular préstamo",
+    resumen: "Para un préstamo cargado por error: dejan de contar la acreditación y todas las cuotas.",
+    efectos: [e("tesoreria", "el saldo del banco vuelve a como estaba", "cambia"), e("vencimientos", "las cuotas salen del calendario", "cambia")],
+    porQue: "Queda anulado y visible, con el motivo.",
+  },
+  guardarVencimiento: {
+    titulo: "Pago programado",
+    resumen: "Agrega un vencimiento al calendario (alquiler, sueldos, aguinaldo, cargas sociales, VEP…), una vez o todos los meses.",
+    efectos: [
+      e("vencimientos", "aparece en el día que vence, con el banco del que sale", "crea"),
+      e("posicion", "se descuenta de la proyección del banco", "cambia"),
+    ],
+    porQue: "El calendario es la lista de todo lo que hay que cubrir cada día.",
+  },
+  pagarVencimiento: {
+    titulo: "Pagar vencimiento",
+    resumen: "Marca el vencimiento como pagado y registra la salida de la plata.",
+    efectos: [
+      e("movBancos", "sale del banco (débito, transferencia, VEP o cheque)", "crea"),
+      e("caja", "o sale de la caja si se paga en efectivo", "crea"),
+      e("vencimientos", "queda en verde como pagado", "cambia"),
+      e("fondos", "aparece en los movimientos de fondos", "crea"),
+    ],
+    porQue: "Lo pagado baja el saldo real y ya no figura como pendiente.",
+  },
+  anularPagoVencimiento: {
+    titulo: "Anular pago",
+    resumen: "El vencimiento vuelve a pendiente y el movimiento de banco o caja deja de contar.",
+    efectos: [e("vencimientos", "vuelve a figurar como pendiente", "cambia"), e("tesoreria", "el saldo vuelve a como estaba", "cambia")],
+    porQue: "Para corregir un pago marcado por error.",
+  },
+  eliminarVencimiento: {
+    titulo: "Eliminar vencimiento",
+    resumen: "Saca del calendario un pago programado (o ese y los siguientes de la serie).",
+    efectos: [e("vencimientos", "deja de aparecer", "cambia")],
+    porQue: "Lo pagado no se elimina: primero se anula el pago.",
+  },
+  conciliacionBancaria: {
+    titulo: "Conciliar extracto",
+    resumen: "Compara el extracto del banco con el sistema y registra lo que falta (impuestos, comisiones, diferencias).",
+    efectos: [
+      e("conciliacion", "queda guardada la conciliación con cada línea", "crea"),
+      e("movBancos", "lo elegido se registra como movimiento del banco", "crea"),
+      e("tesoreria", "el saldo del banco se acerca al del extracto", "cambia"),
+    ],
+    porQue: "Todo lo que pasa por el banco tiene que estar en el sistema, conectado a su venta o compra.",
+  },
+  armarPresentaciones: {
+    titulo: "Armar bolsones y bolsitas",
+    resumen: "Baja del granel lo que contienen y suma las presentaciones al stock.",
+    efectos: [
+      e("stock", "el material a granel baja (en su unidad) y suben los bolsones / bolsitas armados", "cambia"),
+      e("movimientos", "quedan los movimientos de armado en el kardex", "crea"),
+    ],
+    porQue: "La arena, la piedra o el cascote llegan a granel: así el sistema sabe cuánto queda suelto y cuánto armado para vender.",
     requiere: ["articulo"],
   },
   crearAjuste: {
@@ -824,7 +1014,8 @@ export const IMPACTOS: Record<string, Impacto> = {
     resumen: "El cheque deja la cartera (depositado o rechazado).",
     efectos: [
       e("cheques", "sale de En cartera y ya no se puede entregar a un proveedor", "cambia"),
-      e("ccClientes", "si fue rechazado, hay que volver a cobrarle al cliente", "cambia"),
+      e("ccClientes", "si fue rechazado, se genera una nota de débito al cliente por el importe del cheque (la deuda vuelve a su cuenta)", "crea"),
+      e("posicion", "figura en «cheques rechazados pendientes de cobrar» hasta que se cobre la nota de débito", "cambia"),
     ],
     porQue: "La cartera muestra solo los cheques que todavía se pueden usar.",
   },
@@ -913,6 +1104,14 @@ export const CAMPOS: Record<string, string> = {
 /** Una entrada por ruta: de dónde se alimenta la pantalla y a qué alimenta. */
 export const PAGINAS: Record<string, { seAlimentaDe: string; alimentaA: string }> = {
   "/inicio": { seAlimentaDe: "todos los módulos", alimentaA: "los accesos a cada página y la guía de carga inicial" },
+  "/tesoreria": { seAlimentaDe: "los bancos elegidos en recibos y órdenes de pago, los cheques depositados, los movimientos de banco y las cajas chicas", alimentaA: "el saldo esperado de cada banco y lo cobrado y pagado por razón social" },
+  "/tesoreria/movimientos": { seAlimentaDe: "los cobros y pagos con ese banco, los cheques depositados y lo cargado a mano o desde la conciliación", alimentaA: "el saldo del banco y la conciliación" },
+  "/tesoreria/conciliacion": { seAlimentaDe: "el extracto del banco (Excel o CSV) y los movimientos de ese banco en el sistema", alimentaA: "los movimientos de banco (impuestos, comisiones, diferencias) y el saldo" },
+  "/tesoreria/posicion": { seAlimentaDe: "los saldos de bancos y cajas, la cartera de cheques, las cuentas corrientes de clientes y proveedores, los acopios con proveedores, los préstamos y el calendario de vencimientos", alimentaA: "la mirada diaria de los dueños: cuánta plata hay, cuánto hay que cubrir y quién debe" },
+  "/tesoreria/vencimientos": { seAlimentaDe: "los cheques y eCheqs propios emitidos en órdenes de pago, las cuotas de préstamos, los pagos programados y las facturas de proveedores", alimentaA: "la proyección del saldo de cada banco y las alertas de la semana" },
+  "/tesoreria/fondos": { seAlimentaDe: "recibos, órdenes de pago, cajas, bancos, cheques depositados o endosados, préstamos y vencimientos pagados", alimentaA: "el control de entradas y salidas por cuenta, como la planilla de movimientos" },
+  "/tesoreria/prestamos": { seAlimentaDe: "los préstamos cargados con su banco, tasa y cuotas", alimentaA: "el saldo del banco, el calendario de vencimientos y la posición financiera" },
+  "/sucursales": { seAlimentaDe: "las ventas, facturas, recibos, remitos, ingresos de mercadería, transferencias, ajustes y cajas de cada sucursal", alimentaA: "el control diario de cada sucursal y depósito" },
   "/tablero": { seAlimentaDe: "las facturas, las notas de pedido, los acopios, los acopios con proveedores y el stock", alimentaA: "las decisiones del día: qué cobrar, qué reponer y qué despachar" },
   "/alertas": { seAlimentaDe: "el stock mínimo, los vencimientos de acopios y facturas, las OC atrasadas y las entregas sin programar", alimentaA: "la campana del encabezado y el tablero" },
   "/pendientes-entrega": { seAlimentaDe: "las notas de pedido confirmadas menos los remitos hechos", alimentaA: "el disponible de stock, los despachos y la ficha de cada cliente" },
@@ -941,6 +1140,7 @@ export const PAGINAS: Record<string, { seAlimentaDe: string; alimentaA: string }
   "/compras/ordenes-pago": { seAlimentaDe: "las facturas de compra pendientes y la cartera de cheques", alimentaA: "la cuenta corriente con proveedores y el pagado del mes" },
   "/productos": { seAlimentaDe: "el alta o la importación de artículos y los costos de cada ingreso", alimentaA: "el stock, las listas de precios, las compras, las ventas y los acopios" },
   "/stock": { seAlimentaDe: "ingresos de mercadería, remitos, transferencias y ajustes", alimentaA: "el disponible que valida cada venta, la valorización y las alertas de reposición" },
+  "/stock/sueltos": { seAlimentaDe: "el stock a granel, los bolsones y bolsitas armados y las notas de pedido", alimentaA: "el armado de presentaciones (baja el granel y sube el stock de cada bolsón)" },
   "/stock/movimientos": { seAlimentaDe: "cada ingreso, remito hecho, transferencia y ajuste", alimentaA: "el stock físico de cada depósito y la trazabilidad de cada bolsa" },
   "/stock/transferencias": { seAlimentaDe: "el stock físico de cada depósito", alimentaA: "el stock de origen y destino y el kardex" },
   "/stock/ajustes": { seAlimentaDe: "los conteos, roturas y el inventario inicial", alimentaA: "el stock físico, el kardex y la valorización" },

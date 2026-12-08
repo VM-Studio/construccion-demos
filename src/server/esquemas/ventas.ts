@@ -32,6 +32,7 @@ const notaPedidoInput = z.object({
   observaciones: texto.optional(),
   cotizacionId: ref.optional(),
   moneda: moneda.optional(),
+  razonSocialId: ref.optional(),
 });
 
 const opcionesConfirmacion = z.object({
@@ -52,7 +53,7 @@ const cotizacionInput = z.object({
   circuito,
   fecha,
   validezDias: z.number().int().nonnegative().max(3650),
-  items: lista(itemVenta),
+  items: lista(itemVenta.extend({ observacion: z.string().trim().max(60, "La observación de cada artículo es de hasta 60 caracteres.").optional() })),
   descuentoPct: porcentaje,
   observaciones: texto.optional(),
   moneda: moneda.optional(),
@@ -73,7 +74,7 @@ export const anularNotaPedido = z.tuple([id, texto]);
 export const facturarNotaPedido = z.tuple([id]);
 export const modificarVenta = z.tuple([
   id,
-  z.object({ items: lista(itemNPInput), descuentoPct: porcentaje.optional(), observaciones: texto.optional() }),
+  z.object({ items: lista(itemNPInput), descuentoPct: porcentaje.optional(), observaciones: texto.optional(), motivoDevolucion: texto.optional() }),
   z.object({ facturar: z.boolean().optional(), entregarAhora: z.boolean().optional() }).optional(),
 ]);
 export const registrarDevolucion = z.tuple([devolucionInput]);
@@ -114,13 +115,16 @@ const aceptacion = z.object({
   cobro: cobroVenta.optional(),
   observaciones: texto.optional(),
   opciones: opcionesConfirmacion.optional(),
+  razonSocialId: ref.optional(),
 });
 
 
 export const crearVenta = z.tuple([notaPedidoInput, opcionesConfirmacion.optional(), extrasVenta, id.optional()]);
-export const anularVenta = z.tuple([id, texto]);
+export const anularVenta = z.tuple([id, texto.optional()]);
 export const recuperarVenta = z.tuple([id]);
-export const anularFactura = z.tuple([id, texto]);
+export const anularFactura = z.tuple([id, texto.optional()]);
+export const cambiarFechaComprobante = z.tuple([id, z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Elegí la fecha."), z.boolean().optional()]);
+export const cambiarFechaVenta = z.tuple([id, z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Elegí la fecha."), z.boolean().optional()]);
 export const aceptarCotizacion = z.tuple([id, aceptacion]);
 export const rechazarCotizacion = z.tuple([id, texto.optional()]);
 export const recuperarCotizacion = z.tuple([id]);

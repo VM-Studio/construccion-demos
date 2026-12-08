@@ -1,4 +1,5 @@
 "use client";
+import { FiltroRazonSocial, coincideRazonSocial } from "@/components/shared/multiempresa";
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Download, Plus, ShoppingCart } from "lucide-react";
@@ -39,6 +40,7 @@ export function NotasPedidoView() {
   const [circuito, setCircuito] = React.useState("");
   const [estado, setEstado] = React.useState("");
   const [vendedor, setVendedor] = React.useState("");
+  const [razon, setRazon] = React.useState("");
 
   const cli = React.useMemo(() => new Map(db.clientes.map((c) => [c.id, c])), [db.clientes]);
   const pendPorNP = React.useMemo(() => {
@@ -56,7 +58,8 @@ export function NotasPedidoView() {
       (!forma || n.formaPago === forma) &&
       (!circuito || String(n.circuito) === circuito) &&
       (!estado || n.estado === estado) &&
-      (!vendedor || n.vendedorId === vendedor),
+      (!vendedor || n.vendedorId === vendedor) &&
+      coincideRazonSocial(razon, n.razonSocialId),
   );
   const mes = new Date();
   mes.setDate(1);
@@ -125,7 +128,7 @@ export function NotasPedidoView() {
         rows={filas}
         columns={columnas}
         getRowId={(n) => n.id}
-        onRowClick={(n) => router.push(`/ventas/notas-pedido/${n.id}`)}
+        rowHref={(n) => `/ventas/notas-pedido/${n.id}`}
         searchText={(n) => `${n.numero} ${cotizacion(n)?.numero ?? ""} ${cli.get(n.clienteId)?.razonSocial} ${cli.get(n.clienteId)?.nombreFantasia ?? ""} ${obras(n)} ${db.acopios.find((a) => a.id === n.acopioId)?.numero ?? ""}`}
         searchPlaceholder="Buscar por número, cliente, obra o acopio…"
         initialSort={{ key: "f", dir: "desc" }}
@@ -140,6 +143,7 @@ export function NotasPedidoView() {
             <div className="w-[130px]"><Select size="sm" aria-label="Circuito" value={circuito} onValueChange={setCircuito} options={[{ value: "", label: "AC1 y AC2" }, { value: "1", label: "AC1 · Fiscal" }, ...(veC2 ? [{ value: "2", label: "AC2 · Interno" }] : [])]} /></div>
             <div className="w-[150px]"><Select size="sm" aria-label="Estado" value={estado} onValueChange={setEstado} options={[{ value: "", label: "Todos los estados" }, { value: "BORRADOR", label: "Borrador" }, { value: "PENDIENTE", label: "Pendiente" }, { value: "ENTREGADA_PARCIAL", label: "Entregada parcial" }, { value: "ENTREGADA", label: "Entregada" }, { value: "ANULADA", label: "Anulada" }]} /></div>
             <div className="w-[150px]"><Select size="sm" aria-label="Vendedor" value={vendedor} onValueChange={setVendedor} options={[{ value: "", label: "Todos los vendedores" }, ...db.usuarios.filter((u) => u.rol === "VENTAS").map((u) => ({ value: u.id, label: u.nombre }))]} /></div>
+            <FiltroRazonSocial value={razon} onChange={setRazon} />
           </>
         }
       />

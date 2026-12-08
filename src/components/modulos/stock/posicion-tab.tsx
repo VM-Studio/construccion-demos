@@ -1,5 +1,5 @@
 "use client";
-import { tieneAlternativa } from "@/domain/unidades";
+import { equivalenteAlternativa, unidadEquivalente } from "@/domain/unidades";
 
 import * as React from "react";
 import Link from "next/link";
@@ -143,7 +143,7 @@ export function PosicionTab({ filtroInicial }: { filtroInicial?: string | null }
     { key: "f", header: "Físico", align: "right", sortable: true, sortValue: (p) => pos(p).fisico, cell: (p) => (
         <span className="tnum">
           {n(pos(p).fisico)}
-          {tieneAlternativa(p.producto) && <span className="block text-[11px] text-muted">{formatQty(Math.round((pos(p).fisico / p.producto.factorAlternativa) * 1000) / 1000, p.producto.unidadAlternativa)}</span>}
+          {unidadEquivalente(p.producto) && <span className="block text-[11px] text-muted">{formatQty(Math.round(equivalenteAlternativa(pos(p).fisico, p.producto)! * 1000) / 1000, unidadEquivalente(p.producto)!)}</span>}
         </span>
       ) },
     {
@@ -231,7 +231,7 @@ export function PosicionTab({ filtroInicial }: { filtroInicial?: string | null }
         getRowId={(p) => p.producto.id}
         searchText={(p) => `${p.producto.codigo} ${p.producto.nombre} ${p.producto.marca ?? ""}`}
         searchPlaceholder="Buscar artículo"
-        onRowClick={(p) => router.push(`/productos?id=${p.producto.id}`)}
+        rowHref={(p) => `/productos?id=${p.producto.id}`}
         initialSort={{ key: "producto", dir: "asc" }}
         showFooter={verCostos}
         rowClassName={(p) => (pos(p).disponible < 0 ? "bg-danger-soft/40" : undefined)}

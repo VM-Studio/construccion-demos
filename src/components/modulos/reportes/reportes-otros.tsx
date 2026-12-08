@@ -2,7 +2,6 @@
 
 import { useMovimientos, useAuditoria } from "@/lib/datos/hooks";
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import { useDb, useSaldosClientes, useSucursalActiva } from "@/store/selectors";
 import type { Auditoria } from "@/domain/types";
@@ -27,7 +26,6 @@ export function ReporteCompras() {
   const dbBase = useDb();
   const { movimientos } = useMovimientos(); // kardex leído del servidor
   const db = React.useMemo(() => ({ ...dbBase, movimientos }), [dbBase, movimientos]);
-  const router = useRouter();
   const suc = useSucursalActiva();
   const [periodo, setPeriodo] = usePeriodoReporte();
   const [rubro, setRubro] = React.useState("");
@@ -89,7 +87,7 @@ export function ReporteCompras() {
         foot: ["Total", t.n, Math.round(t.e), Math.round(t.r), Math.round(t.e - t.r), "", ""],
       })}
     >
-      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.prov.id} onRowClick={(f) => router.push(`/proveedores/${f.prov.id}`)} initialSort={{ key: "e", dir: "desc" }} showFooter empty={{ titulo: "Sin compras en el período", descripcion: "Sale de las órdenes de compra confirmadas y de los ingresos de mercadería. Probá con otro período o cargá la primera compra." }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.prov.id} rowHref={(f) => `/proveedores/${f.prov.id}`} initialSort={{ key: "e", dir: "desc" }} showFooter empty={{ titulo: "Sin compras en el período", descripcion: "Sale de las órdenes de compra confirmadas y de los ingresos de mercadería. Probá con otro período o cargá la primera compra." }} />
     </ReporteLayout>
   );
 }
@@ -98,7 +96,6 @@ export function ReporteCompras() {
 
 export function ReporteCobranzas() {
   const db = useDb();
-  const router = useRouter();
   const suc = useSucursalActiva();
   const saldos = useSaldosClientes();
   const [periodo, setPeriodo] = usePeriodoReporte("30D");
@@ -156,7 +153,7 @@ export function ReporteCobranzas() {
         foot: ["Total", Math.round(filas.reduce((a, f) => a + f.saldo, 0)), Math.round(totAnt.a), Math.round(totAnt.b), Math.round(totAnt.c), Math.round(totAnt.d), "", ""],
       })}
     >
-      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.c.id} onRowClick={(f) => router.push(`/cuentas-corrientes/clientes/${f.c.id}`)} initialSort={{ key: "s", dir: "desc" }} showFooter empty={{ titulo: "Sin deuda ni cobranzas", descripcion: "Sale de las facturas a clientes en cuenta corriente y de los recibos de cobro." }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.c.id} rowHref={(f) => `/cuentas-corrientes/clientes/${f.c.id}`} initialSort={{ key: "s", dir: "desc" }} showFooter empty={{ titulo: "Sin deuda ni cobranzas", descripcion: "Sale de las facturas a clientes en cuenta corriente y de los recibos de cobro." }} />
     </ReporteLayout>
   );
 }

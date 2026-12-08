@@ -1,11 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { History, Info, Landmark, Wallet } from "lucide-react";
 import { useStore } from "@/store";
-import { medir } from "@/capacitacion";
+import { Impacto, medir } from "@/capacitacion";
 import { useDb, usePuede, useSaldosClientes, useSaldosProveedores, useSucursalActiva } from "@/store/selectors";
 import type { Cheque, Cliente, Proveedor } from "@/domain/types";
 import { antiguedadDeuda } from "@/domain/cuentasCorrientes";
@@ -15,6 +15,8 @@ import { KpiCard } from "@/components/shared/kpi-card";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
+import { FormField } from "@/components/ui/form-field";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -57,7 +59,6 @@ export function CuentasView({ tab }: { tab: keyof typeof TITULOS_CC }) {
 
 function ClientesCC({ filtroInicial }: { filtroInicial?: string | null }) {
   const db = useDb();
-  const router = useRouter();
   const saldos = useSaldosClientes();
   const sucursalId = useSucursalActiva();
   const puedeCobrar = usePuede("ctacte.cobrar");
@@ -156,7 +157,7 @@ function ClientesCC({ filtroInicial }: { filtroInicial?: string | null }) {
         getRowId={(c) => c.id}
         searchText={(c) => `${c.razonSocial} ${c.nombreFantasia ?? ""} ${c.cuit}`}
         searchPlaceholder="Cliente o CUIT"
-        onRowClick={(c) => router.push(`/cuentas-corrientes/clientes/${c.id}`)}
+        rowHref={(c) => `/cuentas-corrientes/clientes/${c.id}`}
         initialSort={{ key: "saldo", dir: "desc" }}
         showFooter
         rowClassName={(c) => (excedido(c) ? "bg-danger-soft/40" : undefined)}
@@ -179,7 +180,6 @@ function ClientesCC({ filtroInicial }: { filtroInicial?: string | null }) {
 
 function ProveedoresCC() {
   const db = useDb();
-  const router = useRouter();
   const saldos = useSaldosProveedores();
   const puedePagar = usePuede("ctacte.pagar");
   const [saldoInicial, setSaldoInicial] = React.useState(false);
@@ -216,7 +216,7 @@ function ProveedoresCC() {
         columns={columnas}
         getRowId={(p) => p.id}
         searchText={(p) => `${p.razonSocial} ${p.cuit}`}
-        onRowClick={(p) => router.push(`/cuentas-corrientes/proveedores/${p.id}`)}
+        rowHref={(p) => `/cuentas-corrientes/proveedores/${p.id}`}
         initialSort={{ key: "saldo", dir: "desc" }}
         showFooter
         empty={db.proveedores.length === 0 ? <VacioGuiado pagina="cuentasProveedores" icono={Landmark} extra={botonSaldo} /> : { icono: Landmark, titulo: "No hay proveedores para la búsqueda" }}
@@ -230,6 +230,7 @@ function ProveedoresCC() {
 function Cheques() {
   const db = useDb();
   const puede = usePuede("ctacte.cobrar");
+  const [accion, setAccion] = React.useState<{ cheque: Cheque; tipo: "DEPOSITADO" | "RECHAZADO" | "EN_CARTERA" } | null>(null);
   const [estado, setEstado] = React.useState("EN_CARTERA");
   const filas = db.cheques.filter((c) => !estado || c.estado === estado);
   const enCartera = db.cheques.filter((c) => c.estado === "EN_CARTERA");
@@ -246,12 +247,13 @@ function Cheques() {
       key: "acc",
       header: "",
       cell: (c) =>
-        puede && c.estado === "EN_CARTERA" ? (
+        puede && c.estado !== "ENTREGADO" ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button size="sm" variant="ghost">Acciones</Button></DropdownMenuTrigger>
             <DropdownMenuContent>
-              <DropdownMenuItem onSelect={async () => { const r = await medir("cambiarEstadoCheque", { clienteId: c.clienteId }, () => useStore.getState().cambiarEstadoCheque(c.id, "DEPOSITADO")); if (r.ok) toast.success("Cheque depositado"); else toast.error(r.error); }}>Depositar</DropdownMenuItem>
-              <DropdownMenuItem danger onSelect={async () => { const r = await medir("cambiarEstadoCheque", { clienteId: c.clienteId }, () => useStore.getState().cambiarEstadoCheque(c.id, "RECHAZADO")); if (r.ok) toast.success("Cheque marcado como rechazado"); else toast.error(r.error); }}>Marcar rechazado</DropdownMenuItem>
+              {c.estado === "EN_CARTERA" && <DropdownMenuItem onSelect={() => setAccion({ cheque: c, tipo: "DEPOSITADO" })}>Depositar en un banco</DropdownMenuItem>}
+              {(c.estado === "EN_CARTERA" || c.estado === "DEPOSITADO") && <DropdownMenuItem danger onSelect={() => setAccion({ cheque: c, tipo: "RECHAZADO" })}>Marcar rechazado</DropdownMenuItem>}
+              {c.estado !== "EN_CARTERA" && <DropdownMenuItem onSelect={() => setAccion({ cheque: c, tipo: "EN_CARTERA" })}>Volver a la cartera</DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null,
@@ -274,6 +276,55 @@ function Cheques() {
         empty={db.cheques.length === 0 ? <VacioGuiado pagina="cheques" icono={Wallet} puedeAccion={puede} /> : { icono: Wallet, titulo: "No hay cheques en este estado" }}
         filters={<Select size="sm" className="w-[190px]" aria-label="Estado" value={estado} onValueChange={setEstado} options={[{ value: "", label: "Todos" }, { value: "EN_CARTERA", label: "En cartera" }, { value: "DEPOSITADO", label: "Depositados" }, { value: "ENTREGADO", label: "Entregados a proveedor" }, { value: "RECHAZADO", label: "Rechazados" }]} />}
       />
+      {accion && <ChequeEstadoDialog cheque={accion.cheque} estado={accion.tipo} onClose={() => setAccion(null)} />}
     </div>
+  );
+}
+
+/** Depositar (en qué banco entra), marcar rechazado (nota de débito al cliente) o volver a la cartera. */
+function ChequeEstadoDialog({ cheque: c, estado, onClose }: { cheque: Cheque; estado: "DEPOSITADO" | "RECHAZADO" | "EN_CARTERA"; onClose: () => void }) {
+  const db = useDb();
+  const bancos = (db.bancos ?? []).filter((b) => b.activo).sort((a, b) => a.orden - b.orden);
+  const [bancoId, setBancoId] = React.useState(bancos[0]?.id ?? "");
+  const [cargando, setCargando] = React.useState(false);
+  const cliente = db.clientes.find((x) => x.id === c.clienteId)?.razonSocial ?? "";
+  const nd = c.notaDebitoId ? db.comprobantes.find((x) => x.id === c.notaDebitoId) : undefined;
+  const guardar = async () => {
+    setCargando(true);
+    const r = await medir("cambiarEstadoCheque", { clienteId: c.clienteId }, () => useStore.getState().cambiarEstadoCheque(c.id, estado, estado === "DEPOSITADO" ? bancoId || undefined : undefined));
+    setCargando(false);
+    if (!r.ok) return toast.error(r.error);
+    toast.success(estado === "DEPOSITADO" ? `Cheque depositado${bancoId ? ` en ${bancos.find((b) => b.id === bancoId)?.nombre}` : ""}` : estado === "RECHAZADO" ? `Cheque rechazado: se cargó la nota de débito a ${cliente}` : "El cheque volvió a la cartera");
+    onClose();
+  };
+  const titulo = estado === "DEPOSITADO" ? "Depositar cheque" : estado === "RECHAZADO" ? "Marcar cheque rechazado" : "Volver a la cartera";
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        size="sm"
+        title={titulo}
+        description={`${c.tipo === "ECHEQ" ? "eCheq" : "Cheque"} ${c.banco} Nº ${c.numero} · ${formatMoney(c.importe)} · ${cliente}`}
+        footer={<><Impacto accion="cambiarEstadoCheque" /><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button variant={estado === "RECHAZADO" ? "danger" : "primary"} loading={cargando} disabled={estado === "DEPOSITADO" && bancos.length > 0 && !bancoId} onClick={guardar}>{titulo}</Button></>}
+      >
+        {estado === "DEPOSITADO" && (
+          bancos.length ? (
+            <FormField label="Banco donde se deposita" hint={`Entra al banco el ${formatDate(c.fechaCobro > new Date().toISOString() ? c.fechaCobro : new Date())}`}><Select aria-label="Banco donde se deposita" value={bancoId} onValueChange={setBancoId} options={bancos.map((b) => ({ value: b.id, label: b.nombre }))} /></FormField>
+          ) : (
+            <p className="text-[13px] text-muted">No hay bancos cargados: el cheque sale de la cartera pero no se suma a ningún banco. Cargalos en Configuración → Razones sociales y bancos.</p>
+          )
+        )}
+        {estado === "RECHAZADO" && (
+          <div className="space-y-2 text-[13px]">
+            <p>Se carga una <b>nota de débito</b> a {cliente} por {formatMoney(c.importe)}: la deuda vuelve a su cuenta corriente y figura en «cheques rechazados pendientes de cobrar» hasta que se cobre.</p>
+            {c.estado === "DEPOSITADO" && <p className="text-muted">Si estaba depositado, el depósito deja de sumar en el banco.</p>}
+          </div>
+        )}
+        {estado === "EN_CARTERA" && (
+          <p className="text-[13px]">
+            {c.estado === "RECHAZADO" ? `Se anula la nota de débito${nd ? ` ${nd.numero}` : ""} (solo si todavía no se cobró nada de ella).` : "El depósito deja de sumar en el banco."} El cheque vuelve a estar disponible en la cartera.
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

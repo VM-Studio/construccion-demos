@@ -185,7 +185,8 @@ function datosCrear(m: Modelo, obj: Record<string, unknown>, fk?: string): Recor
     let v = obj[f.name];
     if (f.name === "numero" && NUMERO_OPCIONAL.has(m.name) && v === "") v = undefined;
     if (v === undefined || v === null) {
-      if (!f.isRequired) data[f.name] = null;
+      // Un Json opcional vacío se guarda como NULL de la base (Prisma no acepta null plano).
+      if (!f.isRequired) data[f.name] = f.type === "Json" ? Prisma.DbNull : null;
       continue;
     }
     data[f.name] = valorABase(f, v);

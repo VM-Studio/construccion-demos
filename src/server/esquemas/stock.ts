@@ -19,3 +19,6 @@ export const despacharTransferencia = z.tuple([id]);
 export const recibirTransferencia = z.tuple([id]);
 export const cancelarTransferencia = z.tuple([id]);
 export const crearAjuste = z.tuple([z.object({ depositoId: ref, items: lista(itemAjuste), observacion: texto.optional() })]);
+export const armarPresentaciones = z.tuple([
+  z.object({ depositoId: ref, materialId: ref, items: lista(z.object({ productoId: ref, cantidad })), desarmar: z.boolean().optional(), observacion: texto.optional() }),
+]);

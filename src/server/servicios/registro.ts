@@ -109,6 +109,7 @@ export const REGISTRO: Registro = {
     },
   },
   cancelarTransferencia: { modulo: "stock", permiso: "stock.transferir", accionId: "cancelarTransferencia", rutas: R.stock },
+  armarPresentaciones: { modulo: "stock", permiso: "stock.ajustar", accionId: "armarPresentaciones", rutas: R.stock, bloqueos: ([d]) => stockDe([d.materialId, ...d.items.map((i) => i.productoId)], [d.depositoId]) },
   crearAjuste: { modulo: "stock", permiso: "stock.ajustar", accionId: "crearAjuste", rutas: R.stock, bloqueos: ([d]) => stockDe(d.items.map((i) => i.productoId), [d.depositoId]) },
   // ── Ventas ──
   guardarNotaPedido: { modulo: "ventas", permiso: "ventas.editar", accionId: "guardarBorradorNotaPedido", rutas: R.ventas },

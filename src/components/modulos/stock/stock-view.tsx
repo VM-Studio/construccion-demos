@@ -6,12 +6,14 @@ import { PosicionTab } from "./posicion-tab";
 import { MovimientosTab } from "./movimientos-tab";
 import { TransferenciasTab } from "./transferencias-tab";
 import { AjustesTab } from "./ajustes-tab";
+import { SueltosTab } from "./sueltos-tab";
 
 const TITULOS = {
   posicion: ["Listado de stock", "Físico, pendiente de entrega, reservado y disponible por depósito."],
   movimientos: ["Movimientos de stock", "Kardex con la trazabilidad completa de cada movimiento."],
   transferencias: ["Transferencias", "Movimientos de mercadería entre depósitos."],
   ajustes: ["Ajustes e inventarios", "Roturas, faltantes, sobrantes y conteos."],
+  sueltos: ["Materiales sueltos", "Arena, piedra, cascote, tierra y tosca: lo que queda a granel, los bolsones y bolsitas armados y cuánto se va en las ventas."],
 } as const;
 
 export function StockView({ tab }: { tab: keyof typeof TITULOS }) {
@@ -23,6 +25,7 @@ export function StockView({ tab }: { tab: keyof typeof TITULOS }) {
       {tab === "posicion" && <PosicionTab filtroInicial={params.get("filtro")} />}
       {tab === "movimientos" && <MovimientosTab />}
       {tab === "transferencias" && <TransferenciasTab abrirId={params.get("id")} nuevo={params.get("nuevo") === "1"} productoInicial={params.get("producto")} />}
+      {tab === "sueltos" && <SueltosTab />}
       {tab === "ajustes" && <AjustesTab abrirId={params.get("id")} nuevo={params.get("nuevo") === "1"} productoInicial={params.get("producto")} motivoInicial={params.get("motivo")} />}
     </>
   );

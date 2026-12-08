@@ -130,6 +130,10 @@ export const productoInput = z.object({
   costoUSD: montoNoNegativo.optional(),
   unidadAlternativa: unidad.optional(),
   factorAlternativa: z.number().finite().positive().max(1e7).optional(),
+  conversiones: z.array(z.object({ unidad, equivale: z.number().finite().positive().max(1e7) })).max(10).optional(),
+  presentacionDeId: ref.optional(),
+  presentacionCantidad: z.number().finite().positive().max(1e7).optional(),
+  presentacionUnidad: unidad.optional(),
 });
 
 export const proveedorInput = z.object({

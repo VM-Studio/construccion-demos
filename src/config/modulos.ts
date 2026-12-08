@@ -109,6 +109,7 @@ export const MODULOS: Modulo[] = [
       p("movimientos", "Movimientos de stock", "/stock/movimientos", "stock.ver"),
       p("transferencias", "Transferencias", "/stock/transferencias", "stock.ver"),
       p("ajustes", "Ajustes e inventarios", "/stock/ajustes", "stock.ver"),
+      p("sueltos", "Materiales sueltos (bolsones y granel)", "/stock/sueltos", "stock.ver"),
     ],
   },
   {

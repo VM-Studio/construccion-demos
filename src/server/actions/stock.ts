@@ -22,3 +22,7 @@ export async function cancelarTransferencia(...args: Parameters<AccionesNegocio[
 export async function crearAjuste(...args: Parameters<AccionesNegocio["crearAjuste"]>) {
   return correr("crearAjuste", args);
 }
+
+export async function armarPresentaciones(...args: Parameters<AccionesNegocio["armarPresentaciones"]>) {
+  return correr("armarPresentaciones", args);
+}

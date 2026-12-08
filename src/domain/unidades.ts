@@ -5,30 +5,72 @@
  */
 import type { Producto, Rubro, Unidad } from "./types";
 
-type ConAlternativa = Pick<Producto, "unidad" | "unidadAlternativa" | "factorAlternativa">;
+type ConAlternativa = Pick<Producto, "unidad" | "unidadAlternativa" | "factorAlternativa"> & Partial<Pick<Producto, "pesoKg" | "conversiones" | "nombre">>;
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** El artículo tiene unidad alternativa configurada. */
-export function tieneAlternativa(p: ConAlternativa | undefined): p is ConAlternativa & { unidadAlternativa: Unidad; factorAlternativa: number } {
-  return !!p?.unidadAlternativa && !!p.factorAlternativa && p.factorAlternativa > 0 && p.unidadAlternativa !== p.unidad;
+/** Unidades "a granel" en las que el peso define las toneladas y los kilos (arena en m³, piedra en TN…). */
+const UNIDADES_GRANEL: Unidad[] = ["M3", "TN", "KG"];
+
+/**
+ * Cuántas unidades base es 1 `unidad` del artículo (null si no hay forma de convertir):
+ * la unidad alternativa, las conversiones cargadas y, para materiales a granel, el peso
+ * (arena en m³ con 1.400 kg por m³ → 1 TN = 0,714 m³).
+ */
+export function factorUnidad(p: ConAlternativa | undefined, unidad?: Unidad): number | null {
+  if (!p || !unidad || unidad === p.unidad) return 1;
+  if (p.unidadAlternativa === unidad && (p.factorAlternativa ?? 0) > 0) return p.factorAlternativa!;
+  const c = p.conversiones?.find((x) => x.unidad === unidad && x.equivale > 0);
+  if (c) return c.equivale;
+  // Hierro que se vende por tonelada: también en barras (1 barra = 1/barras por tonelada).
+  if (unidad === "UN" && p.unidad === "TN" && p.nombre) {
+    const bpt = barrasDeHierroEnTN(p as ConAlternativa & Pick<Producto, "nombre">);
+    if (bpt) return 1 / bpt;
+  }
+  // Hierro que se vende por barra: también por tonelada (barras por tonelada según el diámetro).
+  if (unidad === "TN" && p.unidad === "UN" && p.nombre) {
+    const bpt = barrasDeHierroEnUN(p as ConAlternativa & Pick<Producto, "nombre">);
+    if (bpt) return bpt;
+  }
+  if (UNIDADES_GRANEL.includes(p.unidad) && (unidad === "KG" || unidad === "TN")) {
+    const kgBase = p.unidad === "KG" ? 1 : p.unidad === "TN" ? 1000 : (p.pesoKg ?? 0);
+    if (kgBase > 0) return unidad === "KG" ? 1 / kgBase : 1000 / kgBase;
+  }
+  return null;
 }
 
-/** ¿`unidad` es la alternativa del artículo? */
+/** Unidades en las que se puede cargar el artículo (la base primero). */
+export function unidadesDe(p: ConAlternativa | undefined): Unidad[] {
+  if (!p) return [];
+  const todas: Unidad[] = [p.unidad, ...(p.unidadAlternativa ? [p.unidadAlternativa] : []), ...(p.conversiones ?? []).map((c) => c.unidad), ...(UNIDADES_GRANEL.includes(p.unidad) ? (["TN", "KG"] as Unidad[]) : []), ...(p.unidad === "TN" ? (["UN"] as Unidad[]) : []), ...(p.unidad === "UN" ? (["TN"] as Unidad[]) : [])];
+  return [...new Set(todas)].filter((u) => factorUnidad(p, u) !== null);
+}
+
+/** El artículo se puede cargar en más de una unidad. */
+export function tieneAlternativa(p: ConAlternativa | undefined): boolean {
+  return unidadesDe(p).length > 1;
+}
+
+/** ¿`unidad` es una unidad distinta de la base (y convertible) para el artículo? */
 export function esAlternativa(p: ConAlternativa | undefined, unidad?: Unidad): boolean {
-  return !!unidad && tieneAlternativa(p) && unidad === p.unidadAlternativa;
+  return !!p && !!unidad && unidad !== p.unidad && factorUnidad(p, unidad) !== null;
+}
+
+/** Unidad que se muestra como equivalente (la alternativa configurada o la primera conversión). */
+export function unidadEquivalente(p: ConAlternativa | undefined): Unidad | undefined {
+  return unidadesDe(p).find((u) => u !== p?.unidad);
 }
 
 /** Cantidad en la unidad base a partir de lo cargado en `unidad`. */
 export function aBase(cantidad: number, p: ConAlternativa | undefined, unidad?: Unidad): number {
-  return esAlternativa(p, unidad) ? r3(cantidad * p!.factorAlternativa!) : cantidad;
+  return esAlternativa(p, unidad) ? r3(cantidad * factorUnidad(p, unidad)!) : cantidad;
 }
 
 /** Cantidad base expresada en `unidad`. En unidades enteras (barras) se redondea al entero. */
 export function deBase(cantidadBase: number, p: ConAlternativa | undefined, unidad?: Unidad): number {
   if (!esAlternativa(p, unidad)) return cantidadBase;
-  const v = cantidadBase / p!.factorAlternativa!;
+  const v = cantidadBase / factorUnidad(p, unidad)!;
   return unidad === "UN" ? Math.round(v * 10) / 10 : v;
 }
 
@@ -36,24 +78,25 @@ export function deBase(cantidadBase: number, p: ConAlternativa | undefined, unid
 export function baseDesdeBarras(barras: number, p: ConAlternativa & Pick<Producto, "nombre">): { cantidad: number; unidadVenta?: Unidad } {
   if (p.unidad === "UN") return { cantidad: barras };
   const bpt = barrasPorTonelada(p);
-  // En toneladas (la línea queda en TN y muestra el equivalente en barras).
-  if (p.unidad === "TN" && bpt) return { cantidad: r3(barras / bpt) };
+  // En toneladas: la cantidad se guarda en TN y la línea queda cargada en barras (precio por barra).
+  if (p.unidad === "TN" && bpt) return { cantidad: r3(barras / bpt), unidadVenta: "UN" };
   return { cantidad: barras };
 }
 
 /** Precio por unidad base → precio por `unidad`. */
 export function precioEn(precioBase: number, p: ConAlternativa | undefined, unidad?: Unidad): number {
-  return esAlternativa(p, unidad) ? r2(precioBase * p!.factorAlternativa!) : precioBase;
+  return esAlternativa(p, unidad) ? r2(precioBase * factorUnidad(p, unidad)!) : precioBase;
 }
 
 /** Precio por `unidad` → precio por unidad base (lo que se guarda). */
 export function precioABase(precio: number, p: ConAlternativa | undefined, unidad?: Unidad): number {
-  return esAlternativa(p, unidad) ? Math.round((precio / p!.factorAlternativa!) * 10000) / 10000 : precio;
+  return esAlternativa(p, unidad) ? Math.round((precio / factorUnidad(p, unidad)!) * 10000) / 10000 : precio;
 }
 
-/** Equivalente en la unidad alternativa (para reportes y stock), ej. 750 barras → 2 TN. */
+/** Equivalente en la unidad que se muestra al lado (para reportes y stock), ej. 750 barras → 2 TN. */
 export function equivalenteAlternativa(cantidadBase: number, p: ConAlternativa | undefined): number | null {
-  return tieneAlternativa(p) ? cantidadBase / p.factorAlternativa : null;
+  const u = unidadEquivalente(p);
+  return u ? cantidadBase / factorUnidad(p, u)! : null;
 }
 
 // ───────────────────────── Hierros (calculadora) ─────────────────────────
@@ -93,10 +136,11 @@ export function esBarraDeHierro(p: Pick<Producto, "nombre" | "unidad" | "rubroId
 
 /** Barras por tonelada del artículo: lo configurado o lo sugerido por su diámetro. */
 export function barrasPorTonelada(p: ConAlternativa & Pick<Producto, "nombre">): number | null {
-  if (tieneAlternativa(p) && p.unidadAlternativa === "TN" && p.unidad === "UN") return p.factorAlternativa;
-  if (tieneAlternativa(p) && p.unidadAlternativa === "UN" && p.unidad === "TN") {
+  const conFactor = (p.factorAlternativa ?? 0) > 0;
+  if (conFactor && p.unidadAlternativa === "TN" && p.unidad === "UN") return p.factorAlternativa!;
+  if (conFactor && p.unidadAlternativa === "UN" && p.unidad === "TN") {
     // Mal configurado (1 barra = N toneladas con N ≥ 1): se usa la tabla por diámetro.
-    const n = Math.round(1 / p.factorAlternativa);
+    const n = Math.round(1 / p.factorAlternativa!);
     if (n >= 2) return n;
   }
   return barrasPorToneladaDe(diametroDe(p.nombre));
@@ -108,8 +152,14 @@ export function barrasPorTonelada(p: ConAlternativa & Pick<Producto, "nombre">):
  */
 export function barrasDeHierroEnTN(p: (ConAlternativa & Pick<Producto, "nombre">) | undefined): number | null {
   if (!p || p.unidad !== "TN" || !/HIERRO/i.test(p.nombre) || /MALLA|ALAMBRE|CLAVO|ESTRIBO/i.test(p.nombre)) return null;
-  if (tieneAlternativa(p) && p.unidadAlternativa !== "UN") return null;
+  if (p.unidadAlternativa && (p.factorAlternativa ?? 0) > 0 && p.unidadAlternativa !== "UN") return null;
   return barrasPorTonelada(p);
+}
+
+/** Barra de hierro que se vende por unidad (sin otra unidad cargada): barras por tonelada por su diámetro. */
+export function barrasDeHierroEnUN(p: (ConAlternativa & Pick<Producto, "nombre">) | undefined): number | null {
+  if (!p || p.unidad !== "UN" || p.unidadAlternativa || !/HIERRO/i.test(p.nombre) || /MALLA|ALAMBRE|CLAVO|ESTRIBO|DULCE/i.test(p.nombre)) return null;
+  return barrasPorToneladaDe(diametroDe(p.nombre));
 }
 
 /**

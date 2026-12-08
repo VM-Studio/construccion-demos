@@ -3,10 +3,24 @@ import { formatQty } from "@/lib/format";
 import { newId } from "@/lib/utils";
 import { ErrorNegocio, ejecutar, exigir, r2 } from "../helpers";
 import { disponible, nombreProducto } from "../ops";
+import { contenidoEnBase } from "@/domain/sueltos";
 import type { GetFn, SetFn } from "../types";
 
 /** Motivo de ajuste para cargar lo que ya hay en el galpón al arrancar con el sistema. */
 export const INVENTARIO_INICIAL = "INVENTARIO_INICIAL";
+/** Motivo del ajuste que registra un armado (o desarme) de bolsones / bolsitas desde el granel. */
+export const ARMADO_PRESENTACIONES = "ARMADO_PRESENTACIONES";
+
+export interface ArmadoInput {
+  depositoId: string;
+  /** Material a granel (arena, piedra…). */
+  materialId: string;
+  /** Presentaciones a armar (o desarmar) y cuántas. */
+  items: { productoId: string; cantidad: number }[];
+  /** true: las presentaciones vuelven al granel. */
+  desarmar?: boolean;
+  observacion?: string;
+}
 
 /** Stock: transferencias entre depósitos y ajustes. Nunca se toca cantidadFisica directo. */
 export function crearSliceStock(set: SetFn, get: GetFn) {
@@ -132,6 +146,78 @@ export function crearSliceStock(set: SetFn, get: GetFn) {
         }
         tx.auditar(soloInventario ? "Cargó inventario inicial" : "Registró ajuste de stock", "AjusteStock", aj.id, `${aj.numero} · ${items.length} productos`);
         return aj;
+      }),
+
+    /**
+     * Armar bolsones / bolsitas desde el material a granel: baja del granel lo que contienen
+     * (convertido a su unidad) y suma las presentaciones a su stock, al costo del granel. Desarmar
+     * hace lo inverso. Queda como un ajuste (motivo armado) con sus movimientos de stock.
+     */
+    armarPresentaciones: (data: ArmadoInput) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "stock.ajustar");
+        const material = tx.must("productos", data.materialId);
+        const lineas = data.items.filter((i) => i.cantidad > 0);
+        if (!lineas.length) throw new ErrorNegocio("Indicá cuántas presentaciones armar.");
+        let consumo = 0;
+        const detalle: { productoId: string; cantidad: number; factor: number }[] = [];
+        for (const l of lineas) {
+          const pr = tx.must("productos", l.productoId);
+          if (pr.presentacionDeId !== material.id) throw new ErrorNegocio(`${pr.nombre} no es una presentación de ${material.nombre}.`);
+          const factor = contenidoEnBase(pr, material);
+          if (!factor) throw new ErrorNegocio(`No se puede convertir lo que contiene ${pr.nombre} a ${material.unidad} de ${material.nombre}: cargá el peso por ${material.unidad} del material.`);
+          if (pr.unidad !== "UN" && pr.unidad !== "BOLSA" && !Number.isInteger(l.cantidad)) throw new ErrorNegocio(`${pr.nombre}: la cantidad tiene que ser entera.`);
+          detalle.push({ productoId: pr.id, cantidad: l.cantidad, factor });
+          consumo += l.cantidad * factor;
+        }
+        consumo = Math.round(consumo * 1000) / 1000;
+        const signoMaterial = data.desarmar ? 1 : -1;
+        if (!data.desarmar && tx.fisico(material.id, data.depositoId) + 1e-6 < consumo)
+          throw new ErrorNegocio(`No alcanza ${material.nombre} a granel: hacen falta ${formatQty(consumo, material.unidad)} y hay ${formatQty(Math.max(0, tx.fisico(material.id, data.depositoId)), material.unidad)}. Si en el playón hay más, primero ajustá el stock.`);
+        if (data.desarmar)
+          for (const d of detalle)
+            if (tx.fisico(d.productoId, data.depositoId) + 1e-9 < d.cantidad) throw new ErrorNegocio(`${nombreProducto(tx, d.productoId)}: no hay ${d.cantidad} en stock para desarmar.`);
+        // Costo: el de lo que contiene cada presentación, al costo promedio del granel.
+        const costoBase = material.costoPromedio || material.costoUltimo;
+        const items: ItemAjuste[] = [
+          { productoId: material.id, cantidad: consumo, signo: signoMaterial as 1 | -1, motivo: ARMADO_PRESENTACIONES },
+          ...detalle.map((d) => ({ productoId: d.productoId, cantidad: d.cantidad, signo: (-signoMaterial) as 1 | -1, motivo: ARMADO_PRESENTACIONES, costoUnitario: r2(costoBase * d.factor) })),
+        ];
+        const texto = detalle.map((d) => `${d.cantidad} ${nombreProducto(tx, d.productoId)}`).join(", ");
+        const aj: AjusteStock = {
+          id: newId("aju"),
+          numero: tx.numero("AJU", null, "0001"),
+          depositoId: data.depositoId,
+          items,
+          usuarioId: tx.usuarioId,
+          fecha: tx.ahora,
+          observacion: data.observacion?.trim() || `${data.desarmar ? "Desarme" : "Armado"}: ${texto}`,
+          ...tx.meta(),
+        };
+        tx.insert("ajustes", aj);
+        for (const it of items) {
+          const esMaterial = it.productoId === material.id;
+          // La presentación que entra lo hace al costo del granel que contiene (costo promedio ponderado).
+          if (!esMaterial && it.signo === 1 && it.costoUnitario !== undefined) {
+            const p = tx.must("productos", it.productoId);
+            const previo = Math.max(0, tx.fisicoTotal(it.productoId));
+            const promedio = previo + it.cantidad > 0 ? (previo * p.costoPromedio + it.cantidad * it.costoUnitario) / (previo + it.cantidad) : it.costoUnitario;
+            tx.patch("productos", p.id, { costoPromedio: r2(previo > 0 && p.costoPromedio > 0 ? promedio : it.costoUnitario), ...(p.costoUltimo > 0 ? {} : { costoUltimo: it.costoUnitario, fechaUltimoCosto: tx.ahora }) });
+          }
+          tx.movimiento({
+            productoId: it.productoId,
+            depositoId: data.depositoId,
+            tipo: it.signo === 1 ? "FRACCIONAMIENTO_ENTRADA" : "FRACCIONAMIENTO_SALIDA",
+            cantidad: it.cantidad,
+            signo: it.signo,
+            costoUnitario: esMaterial ? costoBase : it.costoUnitario,
+            referenciaTipo: "AJUSTE",
+            referenciaId: aj.id,
+            observacion: `${data.desarmar ? "Desarme" : "Armado"} ${aj.numero}`,
+          });
+        }
+        tx.auditar(data.desarmar ? "Desarmó presentaciones" : "Armó presentaciones", "AjusteStock", aj.id, `${aj.numero} · ${material.nombre} ${data.desarmar ? "+" : "−"}${formatQty(consumo, material.unidad)} · ${texto}`);
+        return { id: aj.id, numero: aj.numero, consumo };
       }),
   };
 }

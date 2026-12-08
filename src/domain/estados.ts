@@ -49,6 +49,8 @@ export const ESTADOS: Record<string, { label: string; variant: BadgeVariant }> =
   "MOVIMIENTO.AJUSTE_NEGATIVO": { label: "Ajuste negativo", variant: "danger" },
   "MOVIMIENTO.DEVOLUCION_CLIENTE": { label: "Devolución de cliente", variant: "warning" },
   "MOVIMIENTO.DEVOLUCION_PROVEEDOR": { label: "Devolución a proveedor", variant: "warning" },
+  "MOVIMIENTO.FRACCIONAMIENTO_SALIDA": { label: "Sale para armar presentaciones", variant: "neutral" },
+  "MOVIMIENTO.FRACCIONAMIENTO_ENTRADA": { label: "Entra por armado", variant: "neutral" },
   // Transferencias
   "TRANSFERENCIA.PENDIENTE": { label: "Pendiente", variant: "neutral" },
   "TRANSFERENCIA.EN_TRANSITO": { label: "En tránsito", variant: "warning" },

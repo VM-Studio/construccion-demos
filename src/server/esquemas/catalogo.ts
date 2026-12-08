@@ -41,6 +41,12 @@ const duplicarProductoInput = z.object({
   costoUltimo: montoNoNegativo.optional(),
   stockMinimo: cantidad.optional(),
   activo: z.boolean().optional(),
+  unidadAlternativa: unidad.optional(),
+  factorAlternativa: z.number().finite().positive().max(1e7).optional(),
+  conversiones: z.array(z.object({ unidad, equivale: z.number().finite().positive().max(1e7) })).max(10).optional(),
+  presentacionDeId: ref.optional(),
+  presentacionCantidad: z.number().finite().positive().max(1e7).optional(),
+  presentacionUnidad: unidad.optional(),
   precios: preciosPorLista.optional(),
 });
 const filaSerieInput = z.object({ codigo: texto, nombre: texto, pesoKg: cantidad.optional(), costoUltimo: montoNoNegativo, stockMinimo: cantidad, precios: preciosPorLista.optional() });

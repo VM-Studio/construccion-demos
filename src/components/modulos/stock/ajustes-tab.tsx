@@ -35,7 +35,7 @@ export function AjustesTab({ abrirId, nuevo, productoInicial, motivoInicial }: {
   React.useEffect(() => setCreando(!!nuevo), [nuevo]);
   const valor = (a: AjusteStock) => a.items.reduce((s, i) => s + i.signo * i.cantidad * (db.productos.find((p) => p.id === i.productoId)?.costoPromedio ?? 0), 0);
   const filas = [...db.ajustes].sort((a, b) => b.fecha.localeCompare(a.fecha));
-  const motivo = (c: string) => db.config.motivosAjuste.find((m) => m.codigo === c)?.nombre ?? c;
+  const motivo = (c: string) => db.config.motivosAjuste.find((m) => m.codigo === c)?.nombre ?? (c === "ARMADO_PRESENTACIONES" ? "Armado de bolsones / bolsitas" : c);
 
   const columnas: Column<AjusteStock>[] = [
     { key: "numero", header: "Número", sortable: true, sortValue: (a) => a.numero, cell: (a) => <span className="whitespace-nowrap font-mono text-[12px]">{a.numero}</span> },
@@ -178,7 +178,7 @@ function DetalleAjuste({ id, onClose }: { id?: string | null; onClose: () => voi
   const [imprimir, setImprimir] = React.useState(false);
   if (!a) return null;
   const prod = (x: string) => db.productos.find((p) => p.id === x);
-  const motivo = (c: string) => db.config.motivosAjuste.find((m) => m.codigo === c)?.nombre ?? c;
+  const motivo = (c: string) => db.config.motivosAjuste.find((m) => m.codigo === c)?.nombre ?? (c === "ARMADO_PRESENTACIONES" ? "Armado de bolsones / bolsitas" : c);
   const dep = db.depositos.find((d) => d.id === a.depositoId)?.nombre;
   return (
     <>

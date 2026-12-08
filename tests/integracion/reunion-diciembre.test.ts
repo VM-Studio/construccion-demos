@@ -125,3 +125,65 @@ describe("3 · Saldo a favor de una devolución y devolución al modificar una v
     expect(m2.ok).toBe(false); // sin artículos: para eso está Anular
   });
 });
+
+describe("5 y 6 · Materiales sueltos y presentaciones", () => {
+  it("un bolsón de 900 kg arma desde la arena a granel: baja el granel y sube el bolsón; desarmar lo devuelve", async () => {
+    const { guardarProducto } = await import("@/server/servicios/catalogo");
+    const { armarPresentaciones, crearAjuste } = await import("@/server/servicios/stock");
+    const db = await estado();
+    const arena = db.productos.find((p) => p.id === "prod_10102")!;
+    const bolson = db.productos.find((p) => p.id === "prod_10127")!;
+    const sinMeta = (p: typeof arena) => {
+      const r: Partial<typeof arena> = { ...p };
+      delete r.id;
+      delete r.creadoEn;
+      delete r.actualizadoEn;
+      return r as Omit<typeof arena, "id" | "creadoEn" | "actualizadoEn">;
+    };
+    const datosArena = sinMeta(arena);
+    const datosBolson = sinMeta(bolson);
+    // Arena en m³ que pesa 1.400 kg y además se vende por "batea" (30 TN).
+    const g1 = await guardarProducto(dueno, { ...datosArena, pesoKg: 1400, conversiones: [{ unidad: "PALLET", equivale: 10 }] }, arena.id);
+    expect(g1.ok, g1.ok ? "" : g1.error).toBe(true);
+    // Una presentación de sí misma o sin contenido se rechaza.
+    expect((await guardarProducto(dueno, { ...datosBolson, presentacionDeId: bolson.id, presentacionCantidad: 900, presentacionUnidad: "KG" }, bolson.id)).ok).toBe(false);
+    expect((await guardarProducto(dueno, { ...datosBolson, presentacionDeId: arena.id }, bolson.id)).ok).toBe(false);
+    const g2 = await guardarProducto(dueno, { ...datosBolson, presentacionDeId: arena.id, presentacionCantidad: 900, presentacionUnidad: "KG" }, bolson.id);
+    expect(g2.ok, g2.ok ? "" : g2.error).toBe(true);
+    let db2 = await estado();
+    expect(db2.productos.find((p) => p.id === arena.id)!.conversiones).toEqual([{ unidad: "PALLET", equivale: 10 }]);
+    expect(db2.productos.find((p) => p.id === bolson.id)!.presentacionDeId).toBe(arena.id);
+
+    // Granel suficiente en el depósito central.
+    const fis = (d: typeof db2, id: string) => d.stock.find((s) => s.productoId === id && s.depositoId === "dep_central")?.cantidadFisica ?? 0;
+    if (fis(db2, arena.id) < 10)
+      await crearAjuste(dueno, { depositoId: "dep_central", items: [{ productoId: arena.id, cantidad: 20, signo: 1, motivo: "SOBRANTE" }], observacion: "test sueltos" });
+    db2 = await estado();
+    const granel0 = fis(db2, arena.id);
+    const bolsones0 = fis(db2, bolson.id);
+    const r = await armarPresentaciones(dueno, { depositoId: "dep_central", materialId: arena.id, items: [{ productoId: bolson.id, cantidad: 7 }] });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    let db3 = await estado();
+    // 7 × 900 kg = 6,3 t = 4,5 m³
+    expect(fis(db3, arena.id)).toBeCloseTo(granel0 - 4.5, 3);
+    expect(fis(db3, bolson.id)).toBeCloseTo(bolsones0 + 7, 3);
+    // No se arma más de lo que hay a granel.
+    const mucho = await armarPresentaciones(dueno, { depositoId: "dep_central", materialId: arena.id, items: [{ productoId: bolson.id, cantidad: 100000 }] });
+    expect(mucho.ok).toBe(false);
+    // Desarmar vuelve al granel.
+    const d = await armarPresentaciones(dueno, { depositoId: "dep_central", materialId: arena.id, items: [{ productoId: bolson.id, cantidad: 7 }], desarmar: true });
+    expect(d.ok, d.ok ? "" : d.error).toBe(true);
+    db3 = await estado();
+    expect(fis(db3, arena.id)).toBeCloseTo(granel0, 3);
+    expect(fis(db3, bolson.id)).toBeCloseTo(bolsones0, 3);
+
+    // Quitar la presentación y las conversiones deja los campos vacíos (Json NULL).
+    const g3 = await guardarProducto(dueno, { ...datosArena, conversiones: [] }, arena.id);
+    expect(g3.ok, g3.ok ? "" : g3.error).toBe(true);
+    const g4 = await guardarProducto(dueno, { ...datosBolson }, bolson.id);
+    expect(g4.ok, g4.ok ? "" : g4.error).toBe(true);
+    const db4 = await estado();
+    expect(db4.productos.find((p) => p.id === arena.id)!.conversiones).toBeUndefined();
+    expect(db4.productos.find((p) => p.id === bolson.id)!.presentacionDeId).toBeUndefined();
+  });
+});

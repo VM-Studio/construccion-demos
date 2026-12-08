@@ -9,8 +9,10 @@ import { calcularTotales } from "@/domain/ventas";
 import { formatMoney, formatNumber, formatQty, unidadCorta } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Producto, Unidad } from "@/domain/types";
-import { aBase, barrasDeHierroEnTN, deBase, esAlternativa, pareceBarrasEnTN, precioABase, precioEn, tieneAlternativa } from "@/domain/unidades";
+import { aBase, barrasDeHierroEnTN, deBase, equivalenteAlternativa, esAlternativa, pareceBarrasEnTN, precioABase, precioEn, tieneAlternativa, unidadEquivalente, unidadesDe } from "@/domain/unidades";
+import { opcionesCalculadora } from "@/domain/sueltos";
 import { ProductoPicker } from "./producto-picker";
+import { BotonCalculadora, CalculadoraUnidades, materialDe } from "./calculadora-unidades";
 
 export interface LineaBase {
   id: string;
@@ -86,13 +88,22 @@ export function ItemsGrid<T extends LineaBase>({
   const remove = (id: string) => onChange(items.filter((i) => i.id !== id));
   const usados = React.useMemo(() => new Set(items.map((i) => i.productoId)), [items]);
   // Hierro en toneladas: la cantidad también se puede cargar en barras (se guarda en TN).
-  const [enBarras, setEnBarras] = React.useState<Set<string>>(() => new Set());
+  // Se carga en barras cuando la línea tiene unidadVenta UN (el precio pasa a ser por barra).
+  const enBarras = { has: (id: string) => items.find((x) => x.id === id)?.unidadVenta === "UN" };
   const r3 = (n: number) => Math.round(n * 1000) / 1000;
   // Lo último tipeado en barras por línea (las toneladas se guardan con 3 decimales).
   const barrasTipeadas = React.useRef(new Map<string, number>());
   const barrasDe = (id: string, cantidad: number, bpt: number) => {
     const t = barrasTipeadas.current.get(id);
     return t !== undefined && r3(t / bpt) === cantidad ? t : Math.round(cantidad * bpt);
+  };
+
+  // Calculadora de unidades abierta para una línea.
+  const [calcDe, setCalcDe] = React.useState<string | null>(null);
+  const lineaCalc = calcDe ? items.find((i) => i.id === calcDe) : undefined;
+  const conCalculadora = (p: Producto) => {
+    const mat = materialDe(p, db.productos);
+    return !!mat && opcionesCalculadora(mat, db.productos).length > 1;
   };
 
   const subtotalLinea = (i: T) => i.cantidad * (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100);
@@ -171,7 +182,7 @@ export function ItemsGrid<T extends LineaBase>({
                           <select
                             aria-label={`Cargar ${p.nombre} en`}
                             value={enBarras.has(i.id) ? "BARRAS" : "TN"}
-                            onChange={(e) => setEnBarras((s) => { const n = new Set(s); if (e.target.value === "BARRAS") n.add(i.id); else n.delete(i.id); return n; })}
+                            onChange={(e) => update(i.id, { unidadVenta: e.target.value === "BARRAS" ? "UN" : undefined } as Partial<T>)}
                             className="h-8 w-16 shrink-0 rounded-control border border-border-strong bg-surface px-1 text-[11px]"
                           >
                             <option value="TN">tn</option>
@@ -180,16 +191,18 @@ export function ItemsGrid<T extends LineaBase>({
                         ) : tieneAlternativa(p) ? (
                           <select
                             aria-label={`Unidad de ${p.nombre}`}
-                            value={i.unidadVenta === p.unidadAlternativa ? p.unidadAlternativa : p.unidad}
+                            value={esAlternativa(p, i.unidadVenta) ? i.unidadVenta : p.unidad}
                             onChange={(e) => update(i.id, { unidadVenta: e.target.value === p.unidad ? undefined : (e.target.value as Unidad) } as Partial<T>)}
                             className="h-8 w-14 shrink-0 rounded-control border border-border-strong bg-surface px-1 text-[11px]"
                           >
-                            <option value={p.unidad}>{unidadCorta(p.unidad)}</option>
-                            <option value={p.unidadAlternativa}>{unidadCorta(p.unidadAlternativa)}</option>
+                            {unidadesDe(p).map((u) => (
+                              <option key={u} value={u}>{unidadCorta(u)}</option>
+                            ))}
                           </select>
                         ) : (
                           <span className="w-9 shrink-0 text-[11px] text-muted">{unidadCorta(p.unidad)}</span>
                         )}
+                        {conCalculadora(p) && <BotonCalculadora className="shrink-0" label={`Calculadora de unidades para ${p.nombre}`} onClick={() => setCalcDe(i.id)} />}
                       </div>
                     )}
                     {bpt && i.cantidad > 0 && (
@@ -205,17 +218,16 @@ export function ItemsGrid<T extends LineaBase>({
                           className="font-medium underline underline-offset-2"
                           onClick={() => {
                             barrasTipeadas.current.set(i.id, i.cantidad);
-                            update(i.id, { cantidad: r3(i.cantidad / bpt) } as Partial<T>);
-                            setEnBarras((s) => new Set(s).add(i.id));
+                            update(i.id, { cantidad: r3(i.cantidad / bpt), unidadVenta: "UN" } as Partial<T>);
                           }}
                         >
                           Pasar a {formatQty(r3(i.cantidad / bpt), "TN")}
                         </button>
                       </div>
                     )}
-                    {tieneAlternativa(p) && i.cantidad > 0 && (
+                    {!bpt && tieneAlternativa(p) && i.cantidad > 0 && (
                       <div className="mt-0.5 text-right text-[11px] text-muted tnum">
-                        = {esAlternativa(p, i.unidadVenta) ? formatQty(i.cantidad, p.unidad) : formatQty(Math.round((i.cantidad / p.factorAlternativa) * 1000) / 1000, p.unidadAlternativa)}
+                        = {esAlternativa(p, i.unidadVenta) ? formatQty(i.cantidad, p.unidad) : formatQty(Math.round(equivalenteAlternativa(i.cantidad, p)! * 1000) / 1000, unidadEquivalente(p)!)}
                       </div>
                     )}
                   </td>
@@ -309,6 +321,14 @@ export function ItemsGrid<T extends LineaBase>({
           </dl>
         )}
       </div>
+      <CalculadoraUnidades
+        open={!!lineaCalc}
+        onClose={() => setCalcDe(null)}
+        productoId={lineaCalc?.productoId}
+        cantidadInicial={lineaCalc?.cantidad}
+        unidadInicial={lineaCalc?.unidadVenta}
+        onUsar={readOnly || !lineaCalc ? undefined : (u) => update(lineaCalc.id, { cantidad: u.cantidad, unidadVenta: u.unidadVenta } as Partial<T>)}
+      />
     </div>
   );
 }

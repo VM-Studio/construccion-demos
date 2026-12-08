@@ -35,7 +35,8 @@ export function Select({
   const EMPTY = "__empty";
   return (
     <SelectPrimitive.Root
-      value={value === "" ? EMPTY : value}
+      // Sin opción vacía, "" muestra el placeholder.
+      value={value === "" ? (options.some((o) => o.value === "") ? EMPTY : "") : value}
       onValueChange={(v) => onValueChange(v === EMPTY ? "" : v)}
       disabled={disabled}
     >

@@ -422,6 +422,16 @@ export const IMPACTOS: Record<string, Impacto> = {
     porQue: "Es la forma correcta de arrancar: el stock sale del kardex, nunca de un número cargado a mano.",
     requiere: ["articulo"],
   },
+  armarPresentaciones: {
+    titulo: "Armar bolsones y bolsitas",
+    resumen: "Baja del granel lo que contienen y suma las presentaciones al stock.",
+    efectos: [
+      e("stock", "el material a granel baja (en su unidad) y suben los bolsones / bolsitas armados", "cambia"),
+      e("movimientos", "quedan los movimientos de armado en el kardex", "crea"),
+    ],
+    porQue: "La arena, la piedra o el cascote llegan a granel: así el sistema sabe cuánto queda suelto y cuánto armado para vender.",
+    requiere: ["articulo"],
+  },
   crearAjuste: {
     titulo: "Registrar ajuste de stock",
     resumen: "Al registrar, el stock físico cambia y queda la explicación en el kardex.",
@@ -952,6 +962,7 @@ export const PAGINAS: Record<string, { seAlimentaDe: string; alimentaA: string }
   "/compras/ordenes-pago": { seAlimentaDe: "las facturas de compra pendientes y la cartera de cheques", alimentaA: "la cuenta corriente con proveedores y el pagado del mes" },
   "/productos": { seAlimentaDe: "el alta o la importación de artículos y los costos de cada ingreso", alimentaA: "el stock, las listas de precios, las compras, las ventas y los acopios" },
   "/stock": { seAlimentaDe: "ingresos de mercadería, remitos, transferencias y ajustes", alimentaA: "el disponible que valida cada venta, la valorización y las alertas de reposición" },
+  "/stock/sueltos": { seAlimentaDe: "el stock a granel, los bolsones y bolsitas armados y las notas de pedido", alimentaA: "el armado de presentaciones (baja el granel y sube el stock de cada bolsón)" },
   "/stock/movimientos": { seAlimentaDe: "cada ingreso, remito hecho, transferencia y ajuste", alimentaA: "el stock físico de cada depósito y la trazabilidad de cada bolsa" },
   "/stock/transferencias": { seAlimentaDe: "el stock físico de cada depósito", alimentaA: "el stock de origen y destino y el kardex" },
   "/stock/ajustes": { seAlimentaDe: "los conteos, roturas y el inventario inicial", alimentaA: "el stock físico, el kardex y la valorización" },

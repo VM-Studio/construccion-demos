@@ -55,7 +55,10 @@ export type TipoMovimientoStock =
   | "AJUSTE_POSITIVO"
   | "AJUSTE_NEGATIVO"
   | "DEVOLUCION_CLIENTE"
-  | "DEVOLUCION_PROVEEDOR";
+  | "DEVOLUCION_PROVEEDOR"
+  /** Armado de bolsones / bolsitas desde el material a granel (y su desarme). */
+  | "FRACCIONAMIENTO_SALIDA"
+  | "FRACCIONAMIENTO_ENTRADA";
 
 /** FACTURA (F1 con letra A/B, o F2 interno), nota de crédito/débito, saldo a favor de un recibo y saldo inicial (migración, sin ítems). */
 export type TipoComprobante = "FACTURA" | "NOTA_CREDITO" | "NOTA_DEBITO" | "SALDO_A_FAVOR" | "SALDO_INICIAL";
@@ -202,6 +205,19 @@ export interface Producto extends Entidad {
   unidadAlternativa?: Unidad;
   /** 1 unidad alternativa = `factorAlternativa` unidades base (ej. 1 TN = 375 barras del 6). */
   factorAlternativa?: number;
+  /** Otras unidades de compra o venta: 1 `unidad` = `equivale` unidades base (ej. arena en m³: 1 TN = 0,714). */
+  conversiones?: ConversionUnidad[];
+  /** Presentación armada desde un material a granel (bolsón de arena → arena). */
+  presentacionDeId?: string;
+  /** Lo que contiene una presentación, en `presentacionUnidad` (ej. 900 KG, 1 M3). */
+  presentacionCantidad?: number;
+  presentacionUnidad?: Unidad;
+}
+
+export interface ConversionUnidad {
+  unidad: Unidad;
+  /** Cuántas unidades base son 1 `unidad`. */
+  equivale: number;
 }
 
 export interface ReglaRubro {

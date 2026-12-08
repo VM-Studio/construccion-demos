@@ -314,6 +314,7 @@ export function ConstanciaAcopio({ acopio }: { acopio: Acopio }) {
     <PrintLayout
       titulo="Constancia de acopio"
       numero={acopio.numero}
+      razonSocialId={acopio.razonSocialId}
       fecha={formatDate(acopio.fechaCreacion)}
       leyenda={acopio.circuito === 1 ? "Comprobante no fiscal · Demo" : "Documento interno"}
       subtitulo={

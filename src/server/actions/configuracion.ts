@@ -38,3 +38,23 @@ export async function registrarEvento(...args: Parameters<AccionesNegocio["regis
 export async function guardarTiposCliente(...args: Parameters<AccionesNegocio["guardarTiposCliente"]>) {
   return correr("guardarTiposCliente", args);
 }
+
+export async function guardarRazonSocial(...args: Parameters<AccionesNegocio["guardarRazonSocial"]>) {
+  return correr("guardarRazonSocial", args);
+}
+
+export async function eliminarRazonSocial(...args: Parameters<AccionesNegocio["eliminarRazonSocial"]>) {
+  return correr("eliminarRazonSocial", args);
+}
+
+export async function guardarBanco(...args: Parameters<AccionesNegocio["guardarBanco"]>) {
+  return correr("guardarBanco", args);
+}
+
+export async function eliminarBanco(...args: Parameters<AccionesNegocio["eliminarBanco"]>) {
+  return correr("eliminarBanco", args);
+}
+
+export async function guardarDeposito(...args: Parameters<AccionesNegocio["guardarDeposito"]>) {
+  return correr("guardarDeposito", args);
+}

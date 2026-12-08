@@ -10,6 +10,7 @@ import { ErrorNegocio, ejecutar, exigir, r2 } from "../helpers";
 import type { GetFn, SetFn } from "../types";
 import type { Tx } from "../tx";
 import { tipoCambioVigente } from "./catalogo";
+import { validarRazonSocial } from "../ops";
 
 export interface OCInput {
   proveedorId: string;
@@ -27,6 +28,8 @@ export interface OCInput {
    * (al vigente mientras es borrador y al tipo de cambio de la OC desde que se confirma).
    */
   moneda?: Moneda;
+  /** Razón social (multiempresa) elegida a mano. */
+  razonSocialId?: string;
 }
 
 export interface RecepcionInput {
@@ -65,6 +68,8 @@ export interface AcopioProveedorInput {
   observaciones?: string;
   /** USD: importe y costos llegan en dólares y se guardan en pesos al tipo de cambio de alta. */
   moneda?: Moneda;
+  /** Razón social (multiempresa) elegida a mano. */
+  razonSocialId?: string;
 }
 
 export function totalesOC(items: ItemOC[], ivaPct = 21) {
@@ -139,6 +144,8 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
         }
     }
     const tot = totalesOC(items, data.circuito === 1 ? tx.config.ivaPct : 0);
+    // Retiro de acopio: la razón social del acopio; si no, la elegida a mano.
+    data = { ...data, razonSocialId: (data.origen === "ACOPIO" && data.acopioProveedorId ? tx.find("acopiosProveedor", data.acopioProveedorId)?.razonSocialId : undefined) ?? validarRazonSocial(tx, data.razonSocialId) };
     if (id) {
       const oc = tx.must("ordenesCompra", id);
       if (oc.estado !== "BORRADOR" && !modificando) throw new ErrorNegocio("Sólo se pueden editar órdenes en borrador.");
@@ -382,6 +389,7 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
             circuito: oc.circuito,
             numero: data.facturaProveedor?.trim() || `FC ${oc.circuito === 1 ? "A" : "X"} ${recepcion.remitoProveedor.replace(/^\D+/, "").trim()}`,
             proveedorId: prov.id,
+            ...(oc.razonSocialId ? { razonSocialId: oc.razonSocialId } : {}),
             recepcionId: recepcion.id,
             fecha: data.fecha,
             vencimiento: addDays(parseISO(data.fecha), diasCondicionPago(prov.condicionPago)).toISOString(),
@@ -455,6 +463,7 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
           ordenPagoIds: [],
           estado: "VIGENTE",
           observaciones: data.observaciones,
+          ...(validarRazonSocial(tx, data.razonSocialId) ? { razonSocialId: data.razonSocialId } : {}),
           moneda: tcAlta ? "USD" : "ARS",
           tipoCambioAplicado: tcAlta?.valor,
           tipoCambioFecha: tcAlta?.fecha,
@@ -468,6 +477,7 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
           circuito: data.circuito,
           numero: `FC ${data.circuito === 1 ? "A" : "X"} ${String(Math.floor(Math.random() * 9) + 1).padStart(4, "0")}-${String(Date.now() % 100_000_000).padStart(8, "0")}`,
           proveedorId: prov.id,
+          ...(acp.razonSocialId ? { razonSocialId: acp.razonSocialId } : {}),
           acopioProveedorId: acp.id,
           fecha: data.fechaCreacion,
           vencimiento: addDays(parseISO(data.fechaCreacion), data.formaPago === "ANTICIPO" ? 0 : diasCondicionPago(prov.condicionPago)).toISOString(),

@@ -28,6 +28,7 @@ import { SelectorCliente } from "@/components/shared/alta-rapida";
 import { ObraSelect } from "@/components/shared/obra-select";
 import { ItemsGrid, type LineaBase } from "@/components/shared/items-grid";
 import { PrintLayout, PrintPreview, PrintTable } from "@/components/shared/print-layout";
+import { SelectorRazonSocial } from "@/components/shared/multiempresa";
 import { MediosEditor, mediosParaEnviar, nuevoMedio, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
 import { ComprobanteDocumento, ReciboDocumento } from "@/components/modulos/cuentas/documentos";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -711,6 +712,7 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
   const [direccion, setDireccion] = React.useState("");
   const [contacto, setContacto] = React.useState("");
   const [facturar, setFacturar] = React.useState(puedeFacturar);
+  const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>();
   const ivaPct = circuito === 1 ? db.config.ivaPct : 0;
   const t = calcularTotales(cot.items.map((i) => ({ cantidad: i.cantidad, precioUnitario: i.precioUnitario, descuentoPct: i.descuentoPct })), cot.descuentoPct, ivaPct);
   const [cobrar, setCobrar] = React.useState(puedeCobrar && puedeFacturar && formaPago === "CONTADO");
@@ -749,6 +751,7 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
       facturar,
       cobro: cobrar ? { medios: mediosParaEnviar(medios) } : undefined,
       observaciones: obs || undefined,
+      razonSocialId,
       // Nunca se bloquea por stock: lo que no hay queda pendiente de entrega hasta que ingrese.
       opciones,
     });
@@ -839,6 +842,7 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
             <FormField label="Forma de pago">
               <Segmented value={formaPago} onChange={(v) => { setFormaPago(v); setCobrar(v === "CONTADO" && puedeCobrar && facturar); }} options={[{ value: "CONTADO", label: "Contado" }, { value: "CUENTA_CORRIENTE", label: "Cuenta corriente" }]} />
             </FormField>
+            <SelectorRazonSocial className="sm:col-span-2" label="Vende la razón social" value={razonSocialId} onChange={setRazonSocialId} />
             <FormField label="Entrega" className="sm:col-span-2">
               <Segmented value={entrega} onChange={setEntrega} options={[{ value: "RETIRA_AHORA", label: "Se lo lleva ahora" }, { value: "RETIRA_DESPUES", label: "Retira después" }, { value: "ENVIO", label: "Envío" }]} />
             </FormField>
@@ -872,7 +876,7 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
               </label>
               {cobrar && (
                 <div className="mt-2">
-                  <MediosEditor medios={medios} onChange={setMedios} sucursalId={cot.sucursalId} />
+                  <MediosEditor medios={medios} onChange={setMedios} sucursalId={cot.sucursalId} razonSocialId={razonSocialId} />
                   <p className={cn("mt-1 text-right text-[12px]", Math.abs(cobrado - t.total) > 0.01 ? "text-warning" : "text-muted")}>
                     Cobrado {formatMoney(cobrado)} de {formatMoney(t.total)}
                     {cobrado < t.total - 0.01 ? ` · queda ${formatMoney(t.total - cobrado)} en cuenta corriente` : cobrado > t.total + 0.01 ? ` · ${formatMoney(cobrado - t.total)} a favor del cliente` : ""}

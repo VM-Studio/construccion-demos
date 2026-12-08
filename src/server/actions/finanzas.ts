@@ -50,3 +50,19 @@ export async function anularMovimientoCaja(...args: Parameters<AccionesNegocio["
 export async function registrarArqueo(...args: Parameters<AccionesNegocio["registrarArqueo"]>) {
   return correr("registrarArqueo", args);
 }
+
+export async function registrarMovimientoBanco(...args: Parameters<AccionesNegocio["registrarMovimientoBanco"]>) {
+  return correr("registrarMovimientoBanco", args);
+}
+
+export async function transferenciaTesoreria(...args: Parameters<AccionesNegocio["transferenciaTesoreria"]>) {
+  return correr("transferenciaTesoreria", args);
+}
+
+export async function anularMovimientoBanco(...args: Parameters<AccionesNegocio["anularMovimientoBanco"]>) {
+  return correr("anularMovimientoBanco", args);
+}
+
+export async function registrarConciliacion(...args: Parameters<AccionesNegocio["registrarConciliacion"]>) {
+  return correr("registrarConciliacion", args);
+}

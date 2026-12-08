@@ -1,8 +1,25 @@
-import type { Configuracion, DatosEmpresa, Sucursal, UnidadNegocio, Usuario } from "@/domain/types";
+import type { Banco, CondicionIVA, Configuracion, DatosEmpresa, RazonSocial, Sucursal, UnidadNegocio, Usuario } from "@/domain/types";
+import { validarCUIT } from "@/domain/cuit";
 import { newId } from "@/lib/utils";
 import { ErrorNegocio, ejecutar, exigir } from "../helpers";
 import { validarCambioUsuario } from "@/domain/usuarios";
 import type { GetFn, SetFn } from "../types";
+
+export interface RazonSocialInput {
+  nombre: string;
+  cuit?: string;
+  condicionIVA?: CondicionIVA;
+  direccion?: string;
+  activa: boolean;
+}
+
+export interface BancoInput {
+  nombre: string;
+  descripcion?: string;
+  saldoInicial: number;
+  saldoInicialFecha?: string;
+  activo: boolean;
+}
 
 /** Configuración, usuarios, sucursales y datos del demo. */
 export function crearSliceConfig(set: SetFn, get: GetFn) {
@@ -48,6 +65,31 @@ export function crearSliceConfig(set: SetFn, get: GetFn) {
         for (const p of tx.get("productos")) tx.insert("stock", { id: newId("stk"), productoId: p.id, depositoId: did, cantidadFisica: 0, ...tx.meta() });
         tx.auditar("Creó sucursal", "Sucursal", sid, `${data.nombre} · PV ${pv}`);
         return sid;
+      }),
+
+    /**
+     * Depósito adicional de una sucursal (ej. el galpón de enfrente para acopio de mercadería
+     * propia) o edición de uno existente. El stock se crea solo con el primer movimiento.
+     */
+    guardarDeposito: (data: { sucursalId: string; nombre: string; direccion: string; posiciones: string[] }, id?: string) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "config.ver");
+        const nombre = data.nombre.trim();
+        if (!nombre) throw new ErrorNegocio("El nombre es obligatorio.");
+        const suc = tx.must("sucursales", data.sucursalId);
+        if (tx.get("depositos").some((d) => d.id !== id && d.nombre.trim().toLowerCase() === nombre.toLowerCase())) throw new ErrorNegocio(`Ya hay un depósito llamado ${nombre}.`);
+        const posiciones = data.posiciones.map((p) => p.trim()).filter(Boolean);
+        if (id) {
+          const d = tx.must("depositos", id);
+          if (d.sucursalId !== suc.id && tx.get("sucursales").some((s) => s.depositoId === id)) throw new ErrorNegocio("Es el depósito principal de otra sucursal: no se puede pasar a esta.");
+          tx.patch("depositos", id, { nombre, sucursalId: suc.id, direccion: data.direccion, posiciones: posiciones.length ? posiciones : d.posiciones });
+          tx.auditar("Editó depósito", "Deposito", id, `${nombre} · ${suc.nombre}`);
+          return id;
+        }
+        const did = newId("dep");
+        tx.insert("depositos", { id: did, nombre, sucursalId: suc.id, direccion: data.direccion, posiciones: posiciones.length ? posiciones : ["Playa"], ...tx.meta() });
+        tx.auditar("Creó depósito", "Deposito", did, `${nombre} · ${suc.nombre}`);
+        return did;
       }),
 
     /** Edición de un usuario existente (el alta, con contraseña temporal, la hace el servicio de autenticación). */
@@ -124,6 +166,76 @@ export function crearSliceConfig(set: SetFn, get: GetFn) {
         if (borrado) throw new ErrorNegocio(`Hay clientes con el tipo "${borrado.nombre}": desactivalo en lugar de borrarlo.`);
         tx.setConfig({ tiposCliente: tipos.map((t) => ({ ...t, nombre: t.nombre.trim() })) });
         tx.auditar("Actualizó tipos de cliente", "Configuracion", "tiposCliente", tipos.map((t) => t.nombre).join(", "));
+      }),
+
+
+    // ── Multiempresa: razones sociales y bancos (se eligen a mano en cada documento) ──
+    guardarRazonSocial: (data: RazonSocialInput, id?: string) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "config.ver");
+        const nombre = data.nombre.trim();
+        if (!nombre) throw new ErrorNegocio("Poné el nombre de la razón social.");
+        if (tx.get("razonesSociales").some((r) => r.id !== id && r.nombre.toLowerCase() === nombre.toLowerCase())) throw new ErrorNegocio("Ya hay una razón social con ese nombre.");
+        const cuit = data.cuit?.replace(/\D/g, "") || undefined;
+        const errCuit = cuit ? validarCUIT(cuit) : null;
+        if (errCuit) throw new ErrorNegocio(errCuit);
+        const campos = { nombre, cuit, condicionIVA: data.condicionIVA, direccion: data.direccion?.trim() || undefined, activa: data.activa };
+        if (id) {
+          tx.must("razonesSociales", id);
+          tx.patch("razonesSociales", id, campos);
+          tx.auditar("Editó razón social", "RazonSocial", id, nombre);
+          return id;
+        }
+        const rs: RazonSocial = { id: newId("rs"), ...campos, orden: tx.get("razonesSociales").length, ...tx.meta() };
+        tx.insert("razonesSociales", rs);
+        tx.auditar("Creó razón social", "RazonSocial", rs.id, nombre);
+        return rs.id;
+      }),
+
+    /** Elimina una razón social sin documentos; si ya se usó, solo se puede dar de baja. */
+    eliminarRazonSocial: (id: string) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "config.ver");
+        const rs = tx.must("razonesSociales", id);
+        const usada =
+          (["notasPedido", "comprobantes", "cobranzas", "pagosProveedores", "ordenesCompra", "acopios", "acopiosProveedor", "movimientosBanco"] as const).some((k) => (tx.get(k) as { razonSocialId?: string }[]).some((d) => d.razonSocialId === id)) ||
+          [...tx.get("cobranzas"), ...tx.get("pagosProveedores")].some((d) => d.medios.some((m) => m.razonSocialId === id));
+        if (usada) throw new ErrorNegocio(`${rs.nombre} ya tiene documentos: dala de baja (desactivala) en lugar de eliminarla.`);
+        tx.remove("razonesSociales", id);
+        tx.auditar("Eliminó razón social", "RazonSocial", id, rs.nombre);
+      }),
+
+    guardarBanco: (data: BancoInput, id?: string) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "config.ver");
+        const nombre = data.nombre.trim();
+        if (!nombre) throw new ErrorNegocio("Poné el nombre del banco o la billetera.");
+        if (tx.get("bancos").some((b) => b.id !== id && b.nombre.toLowerCase() === nombre.toLowerCase())) throw new ErrorNegocio("Ya hay un banco con ese nombre.");
+        const campos = { nombre, descripcion: data.descripcion?.trim() || undefined, saldoInicial: Math.round((data.saldoInicial || 0) * 100) / 100, saldoInicialFecha: data.saldoInicialFecha, activo: data.activo };
+        if (id) {
+          tx.must("bancos", id);
+          tx.patch("bancos", id, campos);
+          tx.auditar("Editó banco", "Banco", id, nombre);
+          return id;
+        }
+        const b: Banco = { id: newId("bco"), ...campos, orden: tx.get("bancos").length, ...tx.meta() };
+        tx.insert("bancos", b);
+        tx.auditar("Creó banco", "Banco", b.id, nombre);
+        return b.id;
+      }),
+
+    /** Elimina un banco sin movimientos; si ya se usó, solo se puede dar de baja. */
+    eliminarBanco: (id: string) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "config.ver");
+        const b = tx.must("bancos", id);
+        const usado =
+          tx.get("movimientosBanco").some((m) => m.bancoId === id) ||
+          tx.get("conciliaciones").some((c) => c.bancoId === id) ||
+          [...tx.get("cobranzas"), ...tx.get("pagosProveedores")].some((d) => d.medios.some((m) => m.bancoId === id));
+        if (usado) throw new ErrorNegocio(`${b.nombre} ya tiene movimientos: dalo de baja (desactivalo) en lugar de eliminarlo.`);
+        tx.remove("bancos", id);
+        tx.auditar("Eliminó banco", "Banco", id, b.nombre);
       }),
 
   };

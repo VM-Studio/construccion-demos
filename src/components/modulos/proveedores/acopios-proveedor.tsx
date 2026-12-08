@@ -12,6 +12,7 @@ import { pendienteRetirar, resumenArticulos } from "@/domain/acopiosProveedor";
 import { MEDIO_PAGO_LABEL } from "@/domain/estados";
 import { documentoAcopioProveedor } from "@/lib/desacopio/datos";
 import { PageHeader } from "@/components/shared/page-header";
+import { SelectorRazonSocial } from "@/components/shared/multiempresa";
 import { DataTable, type Column } from "@/components/shared/data-table";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -128,6 +129,7 @@ export function AcopioProveedorNuevo() {
   const fmt = (n: number) => (moneda === "USD" ? formatUSD(n) : formatMoney(n));
   const [cantidades, setCantidades] = React.useState<Record<string, number>>({});
   const [obs, setObs] = React.useState("");
+  const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>();
   const [archivo, setArchivo] = React.useState<File | null>(null);
   const [pago, setPago] = React.useState<string | null>(null);
   /** Artículos agregados a mano (no tienen a este proveedor como habitual). */
@@ -162,6 +164,7 @@ export function AcopioProveedorNuevo() {
       costos: Object.fromEntries(productos.map((p) => [p.id, costos[p.id] ?? costoInicial(p)])),
       observaciones: obs || undefined,
       moneda,
+      razonSocialId,
     }));
     if (!r.ok) return toast.error(r.error);
     if (archivo) {
@@ -184,6 +187,7 @@ export function AcopioProveedorNuevo() {
                 <SelectorProveedor aria-label="Proveedor" value={proveedorId} onChange={setProveedorId} />
               </FormField>
               <FormField label="Circuito"><Segmented value={String(circuito) as "1" | "2"} onChange={(v) => setCircuito(Number(v) as Circuito)} options={[{ value: "1", label: "AC1 · Fiscal" }, { value: "2", label: "AC2 · Interno" }]} /></FormField>
+              <SelectorRazonSocial label="Razón social" value={razonSocialId} onChange={setRazonSocialId} />
               <FormField label="Sucursal"><Select aria-label="Sucursal" value={sucursalId} onValueChange={(v) => { setSucursalId(v); setDeposito(db.sucursales.find((s) => s.id === v)?.depositoId ?? deposito); }} options={db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))} /></FormField>
               <FormField label="Depósito destino"><Select aria-label="Depósito destino" value={deposito} onValueChange={setDeposito} options={db.depositos.map((d) => ({ value: d.id, label: d.nombre }))} /></FormField>
               <FormField label="Fecha" htmlFor="acp-f"><Input id="acp-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>

@@ -352,6 +352,8 @@ export interface PrecioCongelado {
 }
 
 export interface Acopio extends Entidad {
+  /** Razón social (multiempresa, elegida a mano). */
+  razonSocialId?: string;
   numero: string;
   circuito: Circuito;
   clienteId: string;
@@ -394,6 +396,8 @@ export interface ItemNP {
 
 /** Nota de pedido: retiro de acopio o venta nueva. Es la fuente de verdad de las ventas. */
 export interface NotaPedido extends Entidad, ConTipoCambio {
+  /** Razón social con la que se vende / compra / factura (multiempresa, elegida a mano). */
+  razonSocialId?: string;
   numero: string;
   circuito: Circuito;
   tipo: "RETIRO_ACOPIO" | "VENTA";
@@ -642,6 +646,8 @@ export interface ItemOC {
 }
 
 export interface OrdenCompra extends Entidad, ConTipoCambio {
+  /** Razón social con la que se vende / compra / factura (multiempresa, elegida a mano). */
+  razonSocialId?: string;
   numero: string;
   circuito: Circuito;
   origen: OrigenVenta;
@@ -694,6 +700,8 @@ export interface CostoCongelado {
 }
 
 export interface AcopioProveedor extends Entidad, ConTipoCambio {
+  /** Razón social (multiempresa, elegida a mano). */
+  razonSocialId?: string;
   numero: string;
   circuito: Circuito;
   proveedorId: string;
@@ -718,6 +726,8 @@ export interface AcopioProveedor extends Entidad, ConTipoCambio {
 // ───────────────────────── Finanzas ─────────────────────────
 
 export interface Comprobante extends Entidad {
+  /** Razón social con la que se vende / compra / factura (multiempresa, elegida a mano). */
+  razonSocialId?: string;
   tipo: TipoComprobante;
   letra?: LetraComprobante;
   circuito: Circuito;
@@ -769,6 +779,10 @@ export interface MedioCobro {
   tipoCambio?: number;
   /** Caja chica donde entra / de donde sale el efectivo. */
   cajaId?: string;
+  /** Banco / billetera propia donde entra o de donde sale la plata (elegido a mano). */
+  bancoId?: string;
+  /** Razón social con la que se cobra / paga (elegida a mano). */
+  razonSocialId?: string;
   referencia?: string;
   banco?: string;
   numeroCheque?: string;
@@ -784,6 +798,8 @@ export interface Imputacion {
 /** Recibo (entrada de fondos). */
 export interface Cobranza extends Entidad {
   numero: string;
+  /** Razón social que cobra / paga (multiempresa). */
+  razonSocialId?: string;
   circuito: Circuito;
   clienteId: string;
   sucursalId?: string;
@@ -801,6 +817,8 @@ export interface Cobranza extends Entidad {
 /** Orden de pago (salida de fondos). */
 export interface PagoProveedor extends Entidad {
   numero: string;
+  /** Razón social que cobra / paga (multiempresa). */
+  razonSocialId?: string;
   circuito: Circuito;
   proveedorId: string;
   fecha: string;
@@ -830,6 +848,8 @@ export interface Cheque extends Entidad {
 
 export interface Caja extends Entidad {
   nombre: string;
+  /** Caja de una sola moneda (ej. caja chica en dólares). Vacío = pesos y dólares. */
+  moneda?: Moneda;
   descripcion?: string;
   sucursalId?: string;
   activa: boolean;
@@ -837,7 +857,7 @@ export interface Caja extends Entidad {
 }
 
 export type TipoMovimientoCaja = "INGRESO" | "EGRESO" | "TRANSFERENCIA" | "PRESTAMO" | "DEVOLUCION_PRESTAMO" | "APERTURA" | "AJUSTE";
-export type ReferenciaCaja = "RECIBO" | "ORDEN_PAGO" | "MANUAL" | "ARQUEO";
+export type ReferenciaCaja = "RECIBO" | "ORDEN_PAGO" | "MANUAL" | "ARQUEO" | "BANCO";
 
 export interface MovimientoCaja extends Entidad {
   cajaId: string;
@@ -855,9 +875,85 @@ export interface MovimientoCaja extends Entidad {
   cajaRelacionadaId?: string;
   /** Une las dos patas de una transferencia o préstamo. */
   grupoId?: string;
+  /** Dólares: tipo de cambio cargado a mano ese día (pesos = importe × tipoCambio). */
+  tipoCambio?: number;
   usuarioId: string;
   anulado?: boolean;
   motivoAnulacion?: string;
+  observaciones?: string;
+}
+
+/** Razón social (sociedad) con la que se compra, factura, paga y cobra. */
+export interface RazonSocial extends Entidad {
+  nombre: string;
+  cuit?: string;
+  condicionIVA?: CondicionIVA;
+  direccion?: string;
+  activa: boolean;
+  orden: number;
+}
+
+/** Banco o billetera propia (Galicia, Provincia, Mercado Pago…). */
+export interface Banco extends Entidad {
+  nombre: string;
+  /** CBU, alias o número de cuenta. */
+  descripcion?: string;
+  saldoInicial: number;
+  saldoInicialFecha?: string;
+  activo: boolean;
+  orden: number;
+}
+
+export type TipoMovimientoBanco = "INGRESO" | "EGRESO" | "TRANSFERENCIA" | "DEPOSITO" | "EXTRACCION" | "AJUSTE";
+
+/** Movimiento de banco cargado a mano (gastos e impuestos bancarios, depósitos, transferencias…). */
+export interface MovimientoBanco extends Entidad {
+  bancoId: string;
+  razonSocialId?: string;
+  fecha: string;
+  tipo: TipoMovimientoBanco;
+  signo: 1 | -1;
+  importe: number;
+  concepto: string;
+  categoria?: string;
+  referenciaTipo?: "CONCILIACION" | "MANUAL" | "CHEQUE";
+  referenciaId?: string;
+  grupoId?: string;
+  cajaId?: string;
+  usuarioId: string;
+  anulado?: boolean;
+  motivoAnulacion?: string;
+  observaciones?: string;
+}
+
+export type EstadoLineaConciliacion = "OK" | "DIFERENCIA" | "SOLO_BANCO";
+
+export interface LineaConciliacion {
+  fecha: string;
+  descripcion: string;
+  /** Con signo: positivo entra, negativo sale. */
+  importe: number;
+  estado: EstadoLineaConciliacion;
+  /** Movimiento del sistema con el que coincide (clave de `movimientosDeBanco`). */
+  movimientoClave?: string;
+  /** Diferencia de importe contra el movimiento (DIFERENCIA). */
+  diferencia?: number;
+  /** Se registró en el sistema desde la conciliación (ej. impuesto al cheque). */
+  registradoId?: string;
+}
+
+/** Conciliación de un extracto bancario contra lo registrado en el sistema. */
+export interface ConciliacionBancaria extends Entidad {
+  bancoId: string;
+  desde: string;
+  hasta: string;
+  archivoNombre: string;
+  lineas: LineaConciliacion[];
+  sinExtracto: { clave: string; fecha: string; concepto: string; importe: number }[];
+  totalExtracto: number;
+  totalSistema: number;
+  usuarioId: string;
+  fecha: string;
   observaciones?: string;
 }
 
@@ -972,6 +1068,10 @@ export interface EstadoInicial {
   cajas: Caja[];
   movimientosCaja: MovimientoCaja[];
   arqueosCaja: ArqueoCaja[];
+  razonesSociales: RazonSocial[];
+  bancos: Banco[];
+  movimientosBanco: MovimientoBanco[];
+  conciliaciones: ConciliacionBancaria[];
   auditoria: Auditoria[];
   config: Configuracion;
   numeradores: Numeradores;

@@ -24,9 +24,9 @@ export function StockView({ tab }: { tab: keyof typeof TITULOS }) {
       <PageHeader titulo={titulo} descripcion={descripcion} />
       {tab === "posicion" && <PosicionTab filtroInicial={params.get("filtro")} />}
       {tab === "movimientos" && <MovimientosTab />}
-      {tab === "transferencias" && <TransferenciasTab abrirId={params.get("id")} nuevo={params.get("nuevo") === "1"} productoInicial={params.get("producto")} />}
+      {tab === "transferencias" && <TransferenciasTab abrirId={params.get("id")} nuevo={params.get("nuevo") === "1"} productoInicial={params.get("producto")} origenInicial={params.get("origen")} destinoInicial={params.get("destino")} />}
       {tab === "sueltos" && <SueltosTab />}
-      {tab === "ajustes" && <AjustesTab abrirId={params.get("id")} nuevo={params.get("nuevo") === "1"} productoInicial={params.get("producto")} motivoInicial={params.get("motivo")} />}
+      {tab === "ajustes" && <AjustesTab abrirId={params.get("id")} nuevo={params.get("nuevo") === "1"} productoInicial={params.get("producto")} motivoInicial={params.get("motivo")} depositoInicial={params.get("deposito")} />}
     </>
   );
 }

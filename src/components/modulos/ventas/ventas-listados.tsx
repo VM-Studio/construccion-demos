@@ -12,6 +12,7 @@ import { MEDIO_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
 import { PageHeader } from "@/components/shared/page-header";
 import { DataTable, type Column } from "@/components/shared/data-table";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { FiltroRazonSocial, coincideRazonSocial, nombreBanco, useColumnaRazonSocial } from "@/components/shared/multiempresa";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { Combobox } from "@/components/shared/combobox";
@@ -54,7 +55,9 @@ export function ComprobantesView() {
   const [periodo, setPeriodo] = React.useState<Periodo>(() => periodoDesdePreset("90D"));
   const [circuito, setCircuito] = React.useState("");
   const [tipo, setTipo] = React.useState("");
-  const filas = db.comprobantes.filter((c) => c.clienteId && c.tipo !== "SALDO_A_FAVOR" && (veC2 || c.circuito !== 2) && (!sucursal || c.sucursalId === sucursal) && c.fecha >= periodo.desde && c.fecha <= periodo.hasta && (!circuito || String(c.circuito) === circuito) && (!tipo || c.tipo === tipo));
+  const [razon, setRazon] = React.useState("");
+  const colRazon = useColumnaRazonSocial<Comprobante>();
+  const filas = db.comprobantes.filter((c) => c.clienteId && c.tipo !== "SALDO_A_FAVOR" && (veC2 || c.circuito !== 2) && (!sucursal || c.sucursalId === sucursal) && c.fecha >= periodo.desde && c.fecha <= periodo.hasta && (!circuito || String(c.circuito) === circuito) && (!tipo || c.tipo === tipo) && coincideRazonSocial(razon, c.razonSocialId));
   const tot = filas.reduce((a, c) => ({ f: a.f + (c.tipo === "NOTA_CREDITO" ? -c.total : c.total), s: a.s + c.saldoPendiente }), { f: 0, s: 0 });
   const columnas: Column<Comprobante>[] = [
     { key: "t", header: "Tipo", cell: (c) => <span className="whitespace-nowrap">{TIPO_COMPROBANTE_LABEL[c.tipo]}{c.letra ? ` ${c.letra}` : ""}</span> },
@@ -62,6 +65,7 @@ export function ComprobantesView() {
     { key: "ci", header: "Circuito", cell: (c) => <CircuitoBadge circuito={c.circuito} corto /> },
     { key: "f", header: "Fecha", sortable: true, sortValue: (c) => c.fecha, cell: (c) => <span className="text-muted">{formatDate(c.fecha)}</span> },
     { key: "c", header: "Cliente", cell: (c) => <span className="block min-w-[150px]">{cliente(c.clienteId)?.nombreFantasia ?? cliente(c.clienteId)?.razonSocial}</span> },
+    ...colRazon,
     { key: "r", header: "Referencia", cell: (c) => <span className="whitespace-nowrap font-mono text-[11px] text-muted">{db.notasPedido.find((n) => n.id === c.notaPedidoId)?.numero ?? db.acopios.find((a) => a.id === c.acopioId)?.numero ?? "—"}</span> },
     { key: "to", header: "Total", align: "right", sortable: true, sortValue: (c) => c.total, footer: <span className="tnum">{formatMoney(tot.f, { decimals: false })}</span>, cell: (c) => <span className={cn("tnum", c.tipo === "NOTA_CREDITO" && "text-success")}>{c.tipo === "NOTA_CREDITO" ? "− " : ""}{formatMoney(c.total, { decimals: false })}</span> },
     { key: "s", header: "Saldo", align: "right", footer: <span className="tnum">{formatMoney(tot.s, { decimals: false })}</span>, cell: (c) => <span className="tnum">{formatMoney(c.saldoPendiente, { decimals: false })}</span> },
@@ -91,6 +95,7 @@ export function ComprobantesView() {
             <DateRangePicker value={periodo} onChange={setPeriodo} presets={PRESETS_LISTADO} />
             <div className="w-[130px]"><Select size="sm" aria-label="Circuito" value={circuito} onValueChange={setCircuito} options={circuitoOpts(veC2)} /></div>
             <div className="w-[150px]"><Select size="sm" aria-label="Tipo" value={tipo} onValueChange={setTipo} options={[{ value: "", label: "Todos los tipos" }, { value: "FACTURA", label: "Facturas" }, { value: "NOTA_CREDITO", label: "Notas de crédito" }]} /></div>
+            <FiltroRazonSocial value={razon} onChange={setRazon} />
           </>
         }
       />
@@ -236,7 +241,9 @@ export function RecibosView() {
   const setVer = (c: Cobranza | null) => setVerId(c?.id ?? null);
   const [periodo, setPeriodo] = React.useState<Periodo>(() => periodoDesdePreset("90D"));
   const [circuito, setCircuito] = React.useState("");
-  const filas = db.cobranzas.filter((c) => (veC2 || c.circuito !== 2) && (!sucursal || c.sucursalId === sucursal) && c.fecha >= periodo.desde && c.fecha <= periodo.hasta && (!circuito || String(c.circuito) === circuito));
+  const [razon, setRazon] = React.useState("");
+  const colRazon = useColumnaRazonSocial<Cobranza>();
+  const filas = db.cobranzas.filter((c) => (veC2 || c.circuito !== 2) && (!sucursal || c.sucursalId === sucursal) && c.fecha >= periodo.desde && c.fecha <= periodo.hasta && (!circuito || String(c.circuito) === circuito) && coincideRazonSocial(razon, c.razonSocialId));
   const vigentes = filas.filter((c) => !c.anulado);
   const total = vigentes.reduce((a, c) => a + c.total, 0);
   const imputadoA = (c: Cobranza) =>
@@ -252,7 +259,8 @@ export function RecibosView() {
     { key: "ci", header: "Circuito", cell: (c) => <CircuitoBadge circuito={c.circuito} corto /> },
     { key: "f", header: "Fecha", sortable: true, sortValue: (c) => c.fecha, cell: (c) => <span className="text-muted">{formatDate(c.fecha)}</span> },
     { key: "c", header: "Cliente", cell: (c) => <span className="block min-w-[150px]">{cliente(c.clienteId)?.nombreFantasia ?? cliente(c.clienteId)?.razonSocial}</span> },
-    { key: "m", header: "Medios", cell: (c) => <span className="text-[12px] text-muted">{c.medios.map((m) => MEDIO_PAGO_LABEL[m.medio]).join(", ")}</span> },
+    ...colRazon,
+    { key: "m", header: "Medios", cell: (c) => <span className="text-[12px] text-muted">{c.medios.map((m) => [MEDIO_PAGO_LABEL[m.medio], nombreBanco(db, m.bancoId)].filter(Boolean).join(" ")).join(", ")}</span> },
     { key: "i", header: "Imputado a", cell: (c) => <span className="block max-w-[260px] truncate font-mono text-[11px] text-muted" title={imputadoA(c)}>{imputadoA(c) || "—"}</span> },
     { key: "t", header: "Total", align: "right", sortable: true, sortValue: (c) => c.total, footer: <span className="tnum">{formatMoney(total, { decimals: false })}</span>, cell: (c) => <span className={cn("tnum", c.anulado && "text-muted line-through")}>{formatMoney(c.total, { decimals: false })}</span> },
     { key: "af", header: "A favor", align: "right", cell: (c) => (c.saldoAFavor ? <span className="tnum text-success">{formatMoney(c.saldoAFavor, { decimals: false })}</span> : <span className="text-disabled">—</span>) },
@@ -278,6 +286,7 @@ export function RecibosView() {
           <>
             <DateRangePicker value={periodo} onChange={setPeriodo} presets={PRESETS_LISTADO} />
             <div className="w-[130px]"><Select size="sm" aria-label="Circuito" value={circuito} onValueChange={setCircuito} options={circuitoOpts(veC2)} /></div>
+            <FiltroRazonSocial value={razon} onChange={setRazon} />
           </>
         }
       />

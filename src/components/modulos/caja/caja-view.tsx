@@ -24,7 +24,7 @@ import { Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from "@/component
 import { Switch } from "@/components/ui/switch";
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import { PRESETS_LISTADO, diaLocal, periodoDesdePreset, type Periodo } from "@/lib/periodos";
 import { formatUSD } from "@/lib/tipo-cambio";
 import { cn } from "@/lib/utils";
@@ -36,6 +36,8 @@ const deInput = (v: string) => {
   return new Date(y, mo - 1, d, n.getHours(), n.getMinutes()).toISOString();
 };
 
+const MONEDAS_CAJA = [{ value: "", label: "Pesos y dólares" }, { value: "ARS", label: "Solo pesos" }, { value: "USD", label: "Solo dólares" }];
+
 export function CajaView() {
   const db = useDb();
   const puedeOperar = usePuede("caja.operar");
@@ -43,7 +45,9 @@ export function CajaView() {
   const cajas = db.cajas.filter((c) => c.activa).sort((a, b) => a.orden - b.orden);
   const [cajaId, setCajaId] = React.useState<string>(cajas[0]?.id ?? "");
   const caja = db.cajas.find((c) => c.id === cajaId) ?? cajas[0];
-  const [moneda, setMoneda] = React.useState<Moneda>("ARS");
+  const [monedaSel, setMoneda] = React.useState<Moneda>("ARS");
+  // Una caja de una sola moneda (caja chica en dólares) se muestra siempre en esa moneda.
+  const moneda: Moneda = caja?.moneda ?? monedaSel;
   const [periodo, setPeriodo] = React.useState<Periodo>(() => periodoDesdePreset("30D"));
   const [dialogo, setDialogo] = React.useState<"INGRESO" | "EGRESO" | "ENTRE" | "ARQUEO" | "CAJAS" | null>(null);
   const [anular, setAnular] = React.useState<MovimientoCaja | null>(null);
@@ -85,6 +89,7 @@ export function CajaView() {
     { key: "i", header: "Ingreso", align: "right", cell: (m) => (m.signo === 1 ? <span className={cn("tnum text-success", m.anulado && "text-muted line-through")}>{m$(m.importe, m.moneda)}</span> : null) },
     { key: "e", header: "Egreso", align: "right", cell: (m) => (m.signo === -1 ? <span className={cn("tnum", m.anulado && "text-muted line-through")}>{m$(m.importe, m.moneda)}</span> : null) },
     { key: "s", header: "Saldo", align: "right", cell: (m) => <span className="font-medium tnum">{m$(m.saldo, m.moneda)}</span> },
+    ...(moneda === "USD" ? [{ key: "tc", header: "Cambio", align: "right" as const, hideOnMobile: true, cell: (m: MovimientoCaja & { saldo: number }) => (m.tipoCambio ? <span className="text-[12px] text-muted tnum" title={`${formatMoney(m.importe * m.tipoCambio)} en pesos`}>$ {formatNumber(m.tipoCambio, 2)}<span className="block">{formatMoney(m.importe * m.tipoCambio, { decimals: false })}</span></span> : <span className="text-disabled">—</span>) }] : []),
     {
       key: "a",
       header: "",
@@ -122,8 +127,17 @@ export function CajaView() {
         {cajas.map((c) => (
           <button key={c.id} onClick={() => setCajaId(c.id)} className={cn("rounded-card border bg-surface p-3 text-left transition-colors", c.id === caja.id ? "border-ink" : "border-border hover:border-border-strong")}>
             <div className="flex items-center gap-2 text-[13px] font-medium"><Wallet className="size-4 text-muted" /> {c.nombre}</div>
-            <div className="mt-1 text-[20px] font-semibold tnum">{formatMoney(saldoCaja(c.id, "ARS", db.movimientosCaja))}</div>
-            <div className="text-[12px] text-muted tnum">{formatUSD(saldoCaja(c.id, "USD", db.movimientosCaja))}</div>
+            {c.moneda === "USD" ? (
+              <>
+                <div className="mt-1 text-[20px] font-semibold tnum">{formatUSD(saldoCaja(c.id, "USD", db.movimientosCaja))}</div>
+                <div className="text-[12px] text-muted">Caja en dólares</div>
+              </>
+            ) : (
+              <>
+                <div className="mt-1 text-[20px] font-semibold tnum">{formatMoney(saldoCaja(c.id, "ARS", db.movimientosCaja))}</div>
+                {c.moneda !== "ARS" && <div className="text-[12px] text-muted tnum">{formatUSD(saldoCaja(c.id, "USD", db.movimientosCaja))}</div>}
+              </>
+            )}
           </button>
         ))}
       </div>
@@ -159,7 +173,7 @@ export function CajaView() {
             empty={{ icono: Wallet, titulo: "Sin movimientos en el período" }}
             filters={
               <>
-                <Segmented value={moneda} onChange={setMoneda} options={[{ value: "ARS", label: "Pesos" }, { value: "USD", label: "Dólares" }]} />
+                {!caja?.moneda && <Segmented value={moneda} onChange={setMoneda} options={[{ value: "ARS", label: "Pesos" }, { value: "USD", label: "Dólares" }]} />}
                 <DateRangePicker value={periodo} onChange={setPeriodo} presets={PRESETS_LISTADO} />
               </>
             }
@@ -199,23 +213,30 @@ export function CajaView() {
 
 function MovimientoDialog({ tipo, cajaId, onClose }: { tipo: "INGRESO" | "EGRESO"; cajaId: string; onClose: () => void }) {
   const db = useDb();
-  const [d, setD] = React.useState({ cajaId, fecha: diaLocal(new Date()), moneda: "ARS" as Moneda, importe: 0, concepto: "", categoria: "", apertura: false });
+  const [d, setD] = React.useState({ cajaId, fecha: diaLocal(new Date()), moneda: (db.cajas.find((c) => c.id === cajaId)?.moneda ?? "ARS") as Moneda, importe: 0, tipoCambio: 0, concepto: "", categoria: "", apertura: false });
   const [cargando, setCargando] = React.useState(false);
+  const cajaSel = db.cajas.find((c) => c.id === d.cajaId);
   const guardar = async () => {
     setCargando(true);
-    const r = await useStore.getState().registrarMovimientoCaja({ cajaId: d.cajaId, fecha: deInput(d.fecha), tipo: d.apertura ? "APERTURA" : tipo, moneda: d.moneda, importe: d.importe, concepto: d.concepto || (d.apertura ? "Saldo inicial" : ""), categoria: d.categoria || undefined });
+    const r = await useStore.getState().registrarMovimientoCaja({ cajaId: d.cajaId, fecha: deInput(d.fecha), tipo: d.apertura ? "APERTURA" : tipo, moneda: d.moneda, importe: d.importe, tipoCambio: d.moneda === "USD" && d.tipoCambio > 0 ? d.tipoCambio : undefined, concepto: d.concepto || (d.apertura ? "Saldo inicial" : ""), categoria: d.categoria || undefined });
     setCargando(false);
     if (!r.ok) return toast.error(r.error);
+    toast.success(d.apertura ? "Saldo inicial registrado" : tipo === "INGRESO" ? "Ingreso registrado" : "Egreso registrado");
     onClose();
   };
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent size="md" title={tipo === "INGRESO" ? "Ingreso de caja" : "Egreso de caja"} footer={<><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button loading={cargando} onClick={guardar}>Guardar</Button></>}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <FormField label="Caja"><Select value={d.cajaId} onValueChange={(v) => setD({ ...d, cajaId: v })} options={db.cajas.filter((c) => c.activa).map((c) => ({ value: c.id, label: c.nombre }))} /></FormField>
+          <FormField label="Caja"><Select value={d.cajaId} onValueChange={(v) => { const c = db.cajas.find((x) => x.id === v); setD({ ...d, cajaId: v, moneda: c?.moneda ?? d.moneda }); }} options={db.cajas.filter((c) => c.activa).map((c) => ({ value: c.id, label: c.nombre }))} /></FormField>
           <FormField label="Fecha" htmlFor="mc-f"><Input id="mc-f" type="date" value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></FormField>
-          <FormField label="Moneda"><Segmented value={d.moneda} onChange={(v) => setD({ ...d, moneda: v })} options={[{ value: "ARS", label: "Pesos" }, { value: "USD", label: "Dólares" }]} /></FormField>
-          <FormField label="Importe" htmlFor="mc-i"><NumberInput id="mc-i" value={d.importe} min={0} onValueChange={(v) => setD({ ...d, importe: v })} /></FormField>
+          <FormField label="Moneda">{cajaSel?.moneda ? <div className="flex h-9 items-center text-[13px]">{cajaSel.moneda === "USD" ? "Dólares" : "Pesos"}</div> : <Segmented value={d.moneda} onChange={(v) => setD({ ...d, moneda: v })} options={[{ value: "ARS", label: "Pesos" }, { value: "USD", label: "Dólares" }]} />}</FormField>
+          <FormField label={d.moneda === "USD" ? "Dólares" : "Importe"} htmlFor="mc-i"><NumberInput id="mc-i" value={d.importe} min={0} onValueChange={(v) => setD({ ...d, importe: v })} /></FormField>
+          {d.moneda === "USD" && (
+            <FormField label="Tipo de cambio del día" htmlFor="mc-tc" hint={d.tipoCambio > 0 && d.importe > 0 ? `= ${formatMoney(d.importe * d.tipoCambio)}` : "Ej. dólar blue promedio"} className="sm:col-span-2">
+              <NumberInput id="mc-tc" value={d.tipoCambio} min={0} onValueChange={(v) => setD({ ...d, tipoCambio: v })} />
+            </FormField>
+          )}
           <FormField label="Concepto" required className="sm:col-span-2" htmlFor="mc-c"><Input id="mc-c" autoFocus value={d.concepto} onChange={(e) => setD({ ...d, concepto: e.target.value })} placeholder={tipo === "EGRESO" ? "Ej. Pago Gabriel flete" : "Ej. Aporte de socios"} /></FormField>
           <FormField label="Categoría" className="sm:col-span-2"><Select value={d.categoria} onValueChange={(v) => setD({ ...d, categoria: v })} options={[{ value: "", label: "Sin categoría" }, ...CATEGORIAS_CAJA.map((c) => ({ value: c, label: c }))]} /></FormField>
           {tipo === "INGRESO" && <label className="flex items-center gap-2 text-[13px] sm:col-span-2"><Switch checked={d.apertura} onCheckedChange={(v) => setD({ ...d, apertura: v })} /> Es el saldo inicial de la caja</label>}
@@ -228,7 +249,7 @@ function MovimientoDialog({ tipo, cajaId, onClose }: { tipo: "INGRESO" | "EGRESO
 function EntreCajasDialog({ origenId, onClose }: { origenId: string; onClose: () => void }) {
   const db = useDb();
   const cajas = db.cajas.filter((c) => c.activa);
-  const [d, setD] = React.useState({ origenId, destinoId: cajas.find((c) => c.id !== origenId)?.id ?? "", tipo: "TRANSFERENCIA" as "TRANSFERENCIA" | "PRESTAMO" | "DEVOLUCION_PRESTAMO", moneda: "ARS" as Moneda, importe: 0, concepto: "" });
+  const [d, setD] = React.useState({ origenId, destinoId: cajas.find((c) => c.id !== origenId)?.id ?? "", tipo: "TRANSFERENCIA" as "TRANSFERENCIA" | "PRESTAMO" | "DEVOLUCION_PRESTAMO", moneda: (cajas.find((c) => c.id === origenId)?.moneda ?? "ARS") as Moneda, importe: 0, concepto: "" });
   const [cargando, setCargando] = React.useState(false);
   const deuda = prestamosPendientes(db.movimientosCaja).find((p) => p.deudorId === d.origenId && p.acreedorId === d.destinoId && p.moneda === d.moneda)?.saldo ?? 0;
   const guardar = async () => {
@@ -258,7 +279,7 @@ function EntreCajasDialog({ origenId, onClose }: { origenId: string; onClose: ()
 function ArqueoDialog({ caja, onClose }: { caja: Caja; onClose: () => void }) {
   const db = useDb();
   const puedeAjustar = usePuede("caja.administrar");
-  const [moneda, setMoneda] = React.useState<Moneda>("ARS");
+  const [moneda, setMoneda] = React.useState<Moneda>(caja.moneda ?? "ARS");
   const [billetes, setBilletes] = React.useState<Record<number, number>>({});
   const [obs, setObs] = React.useState("");
   const [ajustar, setAjustar] = React.useState(false);
@@ -278,7 +299,7 @@ function ArqueoDialog({ caja, onClose }: { caja: Caja; onClose: () => void }) {
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent size="md" title={`Arqueo · ${caja.nombre}`} footer={<><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button loading={cargando} onClick={guardar}>Guardar arqueo</Button></>}>
         <div className="space-y-3">
-          <Segmented value={moneda} onChange={(v) => { setMoneda(v); setBilletes({}); }} options={[{ value: "ARS", label: "Pesos" }, { value: "USD", label: "Dólares" }]} />
+          {!caja.moneda && <Segmented value={moneda} onChange={(v) => { setMoneda(v); setBilletes({}); }} options={[{ value: "ARS", label: "Pesos" }, { value: "USD", label: "Dólares" }]} />}
           <table className="w-full text-table">
             <thead className="text-[12px] text-muted"><tr><th className="h-8 text-left font-medium">Billete</th><th className="h-8 w-[120px] text-right font-medium">Cantidad</th><th className="h-8 text-right font-medium">Subtotal</th></tr></thead>
             <tbody>
@@ -307,7 +328,8 @@ function ArqueoDialog({ caja, onClose }: { caja: Caja; onClose: () => void }) {
 function CajasDialog({ onClose }: { onClose: () => void }) {
   const db = useDb();
   const [nueva, setNueva] = React.useState("");
-  const guardar = async (data: { nombre: string; activa: boolean; sucursalId?: string; descripcion?: string }, id?: string) => {
+  const [monedaNueva, setMonedaNueva] = React.useState<"" | Moneda>("");
+  const guardar = async (data: { nombre: string; activa: boolean; sucursalId?: string; descripcion?: string; moneda?: Moneda }, id?: string) => {
     const r = await useStore.getState().guardarCaja(data, id);
     if (!r.ok) toast.error(r.error);
     return r.ok;
@@ -318,15 +340,17 @@ function CajasDialog({ onClose }: { onClose: () => void }) {
         <ul className="divide-y divide-border rounded-control border border-border">
           {[...db.cajas].sort((a, b) => a.orden - b.orden).map((c) => (
             <li key={c.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
-              <Input defaultValue={c.nombre} className="h-8 flex-1" aria-label="Nombre de la caja" onBlur={(e) => e.target.value.trim() !== c.nombre && void guardar({ nombre: e.target.value, activa: c.activa, sucursalId: c.sucursalId, descripcion: c.descripcion }, c.id)} />
-              <div className="w-[150px]"><Select size="sm" aria-label="Sucursal" value={c.sucursalId ?? ""} onValueChange={(v) => void guardar({ nombre: c.nombre, activa: c.activa, sucursalId: v || undefined, descripcion: c.descripcion }, c.id)} options={[{ value: "", label: "Todas" }, ...db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))]} /></div>
-              <label className="flex items-center gap-1.5 text-[12px] text-muted"><Switch checked={c.activa} onCheckedChange={(v) => void guardar({ nombre: c.nombre, activa: v, sucursalId: c.sucursalId, descripcion: c.descripcion }, c.id)} /> Activa</label>
+              <Input defaultValue={c.nombre} className="h-8 flex-1" aria-label="Nombre de la caja" onBlur={(e) => e.target.value.trim() !== c.nombre && void guardar({ nombre: e.target.value, activa: c.activa, sucursalId: c.sucursalId, descripcion: c.descripcion, moneda: c.moneda }, c.id)} />
+              <div className="w-[130px]"><Select size="sm" aria-label="Moneda de la caja" value={c.moneda ?? ""} onValueChange={(v) => void guardar({ nombre: c.nombre, activa: c.activa, sucursalId: c.sucursalId, descripcion: c.descripcion, moneda: (v || undefined) as Moneda | undefined }, c.id)} options={MONEDAS_CAJA} /></div>
+              <div className="w-[150px]"><Select size="sm" aria-label="Sucursal" value={c.sucursalId ?? ""} onValueChange={(v) => void guardar({ nombre: c.nombre, activa: c.activa, sucursalId: v || undefined, descripcion: c.descripcion, moneda: c.moneda }, c.id)} options={[{ value: "", label: "Todas" }, ...db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))]} /></div>
+              <label className="flex items-center gap-1.5 text-[12px] text-muted"><Switch checked={c.activa} onCheckedChange={(v) => void guardar({ nombre: c.nombre, activa: v, sucursalId: c.sucursalId, descripcion: c.descripcion, moneda: c.moneda }, c.id)} /> Activa</label>
             </li>
           ))}
         </ul>
         <div className="mt-3 flex gap-2">
-          <Input value={nueva} onChange={(e) => setNueva(e.target.value)} placeholder="Nombre de la nueva caja (ej. Caja Sucursal 2)" />
-          <Button disabled={!nueva.trim()} onClick={async () => { if (await guardar({ nombre: nueva, activa: true })) setNueva(""); }}><Plus /> Crear</Button>
+          <Input value={nueva} onChange={(e) => setNueva(e.target.value)} placeholder="Nombre de la nueva caja (ej. Caja chica en dólares)" />
+          <div className="w-[150px] shrink-0"><Select aria-label="Moneda de la caja nueva" value={monedaNueva} onValueChange={(v) => setMonedaNueva(v as "" | Moneda)} options={MONEDAS_CAJA} /></div>
+          <Button disabled={!nueva.trim()} onClick={async () => { if (await guardar({ nombre: nueva, activa: true, moneda: monedaNueva || undefined })) { toast.success(`Caja ${nueva.trim()} creada`); setNueva(""); setMonedaNueva(""); } }}><Plus /> Crear</Button>
         </div>
       </DialogContent>
     </Dialog>

@@ -45,6 +45,11 @@ async function autorizar(db: EstadoInicial, c: Comprobante): Promise<ResultadoAr
   const tipo = tipoCbteArca(c.tipo, c.letra);
   if (!tipo) return { ok: false, error: "Este tipo de comprobante no se autoriza en ARCA." };
 
+  // Multiempresa: el certificado es de un solo CUIT. Una factura de otra razón social no se pide con él.
+  const rs = c.razonSocialId ? db.razonesSociales.find((x) => x.id === c.razonSocialId) : undefined;
+  if (rs?.cuit && rs.cuit.replace(/\D/g, "") !== String(cfg.cuit).replace(/\D/g, ""))
+    return { ok: false, error: `La factura es de ${rs.nombre} (CUIT ${rs.cuit}) y el certificado de ARCA cargado es de otro CUIT: autorizala desde el sistema de ${rs.nombre} o cargá su certificado.` };
+
   const cliente = c.clienteId ? db.clientes.find((x) => x.id === c.clienteId) : undefined;
   const { docTipo, docNro } = documentoReceptor(c.compradorDoc?.trim() || cliente?.cuit);
   // Condición del cliente solo si el documento es su CUIT; si no, consumidor final.

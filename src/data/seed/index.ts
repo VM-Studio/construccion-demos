@@ -1,4 +1,5 @@
-import type { AjusteStock, EstadoInicial, PrecioProducto, Producto } from "@/domain/types";
+import type { AjusteStock, Banco, Cobranza, EstadoInicial, PagoProveedor, PrecioProducto, Producto, RazonSocial } from "@/domain/types";
+import { generarCUIT } from "@/domain/cuit";
 import { configInicial } from "./config";
 import { calcularPendienteEntrega, calcularReservado } from "@/domain/stock";
 import { calcularPrecioDesdeMarkup } from "@/domain/precios";
@@ -58,6 +59,10 @@ export function seedBase(hoyParam: Date = new Date(), ts = hoyParam.toISOString(
     cajas: [{ id: "caja_principal", nombre: "Caja chica", descripcion: "Efectivo del mostrador", activa: true, orden: 0, creadoEn: ts, actualizadoEn: ts }],
     movimientosCaja: [],
     arqueosCaja: [],
+    razonesSociales: [],
+    bancos: [],
+    movimientosBanco: [],
+    conciliaciones: [],
     auditoria: [],
     config: configInicial(),
     numeradores: {},
@@ -261,11 +266,46 @@ export function seedEjemplo(hoyParam: Date = new Date()): EstadoInicial {
     choferes: org.choferes,
     despachos: ops.despachos,
     hojasRuta: ops.hojasRuta,
-    cobranzas: ops.cobranzas,
-    pagosProveedores: ops.pagosProveedores,
     cheques: ops.cheques,
+    ...multiempresaEjemplo(ts0, base.config.empresa.cuit, ops.cobranzas, ops.pagosProveedores),
     auditoria: ops.auditoria,
     numeradores,
+  };
+}
+
+/**
+ * Ejemplo de multiempresa: Aceros RNF y San Cayetano, sus bancos y billeteras (sin atarlos a una
+ * razón social), una caja chica en dólares y las transferencias / Mercado Pago históricas
+ * repartidas entre los bancos para que Tesorería tenga movimientos.
+ */
+function multiempresaEjemplo(ts: string, cuitRnf: string, cobranzas: Cobranza[], pagos: PagoProveedor[]) {
+  const base = { creadoEn: ts, actualizadoEn: ts };
+  const razonesSociales: RazonSocial[] = [
+    { id: "rs_rnf", nombre: "Aceros RNF S.A.", cuit: cuitRnf.replace(/\D/g, ""), condicionIVA: "RI", activa: true, orden: 0, ...base },
+    { id: "rs_sancayetano", nombre: "San Cayetano S.R.L.", cuit: generarCUIT("30", 71654321).replace(/\D/g, ""), condicionIVA: "RI", activa: true, orden: 1, ...base },
+  ];
+  const bancos: Banco[] = [
+    { id: "bco_galicia", nombre: "Banco Galicia", descripcion: "Cta. Cte. 4012-5 · alias RNF.GALICIA", saldoInicial: 12_500_000, saldoInicialFecha: ts, activo: true, orden: 0, ...base },
+    { id: "bco_provincia", nombre: "Banco Provincia", descripcion: "Cta. Cte. 5021/3", saldoInicial: 6_800_000, saldoInicialFecha: ts, activo: true, orden: 1, ...base },
+    { id: "bco_santander", nombre: "Banco Santander", descripcion: "Cta. Cte. 077-1234", saldoInicial: 4_200_000, saldoInicialFecha: ts, activo: true, orden: 2, ...base },
+    { id: "bco_frances", nombre: "BBVA Francés", descripcion: "Cta. Cte. 311-99", saldoInicial: 2_100_000, saldoInicialFecha: ts, activo: true, orden: 3, ...base },
+    { id: "bco_mp", nombre: "Mercado Pago", descripcion: "alias SANCAYETANO.MP", saldoInicial: 950_000, saldoInicialFecha: ts, activo: true, orden: 4, ...base },
+  ];
+  const rotar = ["bco_galicia", "bco_provincia", "bco_galicia", "bco_santander", "bco_frances"];
+  let i = 0;
+  const conBanco = <T extends { medios: Cobranza["medios"] }>(d: T): T => ({
+    ...d,
+    medios: d.medios.map((m) => (m.medio === "MERCADOPAGO" ? { ...m, bancoId: "bco_mp" } : m.medio === "TRANSFERENCIA" || m.medio === "TARJETA" ? { ...m, bancoId: rotar[i++ % rotar.length] } : m)),
+  });
+  return {
+    cobranzas: cobranzas.map(conBanco),
+    pagosProveedores: pagos.map(conBanco),
+    razonesSociales,
+    bancos,
+    cajas: [
+      { id: "caja_principal", nombre: "Caja chica", descripcion: "Efectivo del mostrador", activa: true, orden: 0, ...base },
+      { id: "caja_usd", nombre: "Caja chica en dólares", descripcion: "Dólares recibidos (tipo de cambio cargado a mano)", moneda: "USD" as const, activa: true, orden: 1, ...base },
+    ],
   };
 }
 

@@ -32,6 +32,7 @@ const notaPedidoInput = z.object({
   observaciones: texto.optional(),
   cotizacionId: ref.optional(),
   moneda: moneda.optional(),
+  razonSocialId: ref.optional(),
 });
 
 const opcionesConfirmacion = z.object({
@@ -114,6 +115,7 @@ const aceptacion = z.object({
   cobro: cobroVenta.optional(),
   observaciones: texto.optional(),
   opciones: opcionesConfirmacion.optional(),
+  razonSocialId: ref.optional(),
 });
 
 

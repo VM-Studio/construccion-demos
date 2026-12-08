@@ -19,6 +19,7 @@ const acopioInput = z.object({
   ajustesPrecio: z.record(z.string().max(100), montoNoNegativo).refine((r) => Object.keys(r).length <= MAX_ITEMS * 20, { message: "Demasiados ajustes" }).optional(),
   observaciones: texto.optional(),
   medios: lista(medioCobro, 50).optional(),
+  razonSocialId: ref.optional(),
 });
 
 export const crearAcopio = z.tuple([acopioInput]);

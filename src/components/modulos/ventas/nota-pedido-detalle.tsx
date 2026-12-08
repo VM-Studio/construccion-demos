@@ -13,6 +13,7 @@ import { pendienteLinea, movimientosAcopio } from "@/domain/acopios";
 import { FORMA_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
 import { lineasPorFacturar, porcentajeEntregado } from "@/domain/ventas";
 import { PageHeader } from "@/components/shared/page-header";
+import { nombreRazonSocial } from "@/components/shared/multiempresa";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
 import { AdjuntosPanel, ClipContador, useAdjuntos } from "@/components/shared/adjuntos-panel";
@@ -122,6 +123,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
             <CircuitoBadge circuito={np.circuito} />
             {np.origen === "ACOPIO" ? <Badge variant="accent">Retiro de acopio</Badge> : <Badge>Venta nueva</Badge>}
             <span>· {FORMA_PAGO_LABEL[np.formaPago]}</span>
+            {np.razonSocialId && <span>· {nombreRazonSocial(db, np.razonSocialId)}</span>}
             {np.pendienteEntrega && <Badge variant="warning">Pendiente de entrega</Badge>}
             <ClipContador cantidad={adjuntos.length} onClick={() => setTab("adjuntos")} />
           </span>
@@ -457,6 +459,7 @@ export function NotaPedidoDocumento({ np }: { np: NotaPedido }) {
     <PrintLayout
       titulo="Nota de pedido"
       numero={np.numero}
+      razonSocialId={np.razonSocialId}
       fecha={formatDate(np.fecha)}
       leyenda={np.circuito === 1 ? "Documento no válido como factura" : "Documento interno"}
       subtitulo={

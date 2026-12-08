@@ -23,6 +23,7 @@ import {
   pendienteSinRemito,
   puntoVentaDe,
   saldoAcopio,
+  validarRazonSocial,
 } from "../ops";
 import type { Tx } from "../tx";
 import type { GetFn, SetFn } from "../types";
@@ -73,6 +74,8 @@ export interface NotaPedidoInput {
   cotizacionId?: string;
   /** USD: la NP se presenta en dólares (importes en pesos; ver `monedaDocumento`). */
   moneda?: Moneda;
+  /** Razón social (multiempresa) elegida a mano. */
+  razonSocialId?: string;
 }
 
 /** Modificación de una venta confirmada: las líneas como quedan (con su id las que ya estaban). */
@@ -151,6 +154,8 @@ export interface AceptacionCotizacion {
   cobro?: { medios: MedioCobro[] };
   observaciones?: string;
   opciones?: OpcionesConfirmacion;
+  /** Razón social (multiempresa) elegida a mano. */
+  razonSocialId?: string;
 }
 
 export interface CotizacionInput {
@@ -247,6 +252,8 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       contactoEntrega: data.contactoEntrega?.trim() || undefined,
       observaciones: data.observaciones,
       moneda: monedaDocumento(c, data.moneda, data.origen === "ACOPIO"),
+      // Retiro de acopio: la razón social del acopio; si no, la elegida a mano.
+      razonSocialId: acopio?.razonSocialId ?? validarRazonSocial(tx, data.razonSocialId),
       tipoCambioAplicado: undefined,
       tipoCambioFecha: undefined,
     };
@@ -571,6 +578,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         circuito: np.circuito,
         fecha: tx.ahora,
         sucursalId: np.sucursalId,
+        razonSocialId: np.razonSocialId,
         medios,
         imputaciones: fac ? [{ comprobanteId: fac.id, importe: r2(Math.min(recibido, fac.saldoPendiente)) }] : [],
       });
@@ -614,6 +622,17 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     const ncs = tx.get("comprobantes").filter((c) => c.tipo === "NOTA_CREDITO" && c.comprobanteOrigenId === f.id && c.estado !== "ANULADO");
     if (f.arcaEstado === "AUTORIZADO") {
       // Las NC de devoluciones siguen valiendo fiscalmente: su crédito libre se aplica a la factura.
+      // Si ese crédito ya se había descontado de otras deudas, vuelve a esta venta (se anula entera):
+      // las otras deudas recuperan su saldo y el cliente queda como antes de la venta.
+      for (const nc of ncs) {
+        const otras = (nc.aplicadoA ?? []).filter((ap) => ap.comprobanteId !== f.id);
+        if (otras.length) {
+          for (const ap of otras) desaplicarDeComprobante(tx, ap.comprobanteId, ap.importe);
+          const devuelto = r2(otras.reduce((a, x) => a + x.importe, 0));
+          const act = tx.must("comprobantes", nc.id);
+          tx.patch("comprobantes", nc.id, { aplicadoA: (act.aplicadoA ?? []).filter((ap) => ap.comprobanteId === f.id), saldoPendiente: r2(act.saldoPendiente - devuelto), estado: "PENDIENTE" });
+        }
+      }
       for (const nc of ncs) {
         const libre = r2(-tx.must("comprobantes", nc.id).saldoPendiente);
         const imp = Math.min(libre, tx.must("comprobantes", f.id).saldoPendiente);
@@ -1235,6 +1254,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
             observaciones: [cot.observaciones, a.observaciones?.trim()].filter(Boolean).join(" · ") || undefined,
             cotizacionId: cot.id,
             moneda: cot.moneda,
+            razonSocialId: a.razonSocialId,
           }).id,
           a.opciones,
           info,

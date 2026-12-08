@@ -68,9 +68,17 @@ export function prestamosPendientes(movimientos: MovimientoCaja[]): PrestamoEntr
 }
 
 /** Caja por defecto para un cobro/pago en efectivo: la de la sucursal o la primera activa. */
-export function cajaPorDefecto(cajas: Caja[], sucursalId?: string): Caja | undefined {
-  const activas = [...cajas].filter((c) => c.activa).sort((a, b) => a.orden - b.orden);
-  return activas.find((c) => c.sucursalId && c.sucursalId === sucursalId) ?? activas.find((c) => !c.sucursalId) ?? activas[0];
+export function cajaPorDefecto(cajas: Caja[], sucursalId?: string, moneda: Moneda = "ARS"): Caja | undefined {
+  const activas = [...cajas].filter((c) => c.activa && aceptaMoneda(c, moneda)).sort((a, b) => a.orden - b.orden);
+  // Dólares: primero las cajas exclusivas en dólares (caja chica en dólares).
+  const pref = moneda === "USD" ? activas.filter((c) => c.moneda === "USD") : activas.filter((c) => c.moneda === "ARS" || !c.moneda);
+  const lista = pref.length ? pref : activas;
+  return lista.find((c) => c.sucursalId && c.sucursalId === sucursalId) ?? lista.find((c) => !c.sucursalId) ?? lista[0];
+}
+
+/** ¿La caja guarda esta moneda? (sin moneda propia guarda pesos y dólares). */
+export function aceptaMoneda(caja: Pick<Caja, "moneda">, moneda: Moneda): boolean {
+  return !caja.moneda || caja.moneda === moneda;
 }
 
 /** Billetes para el arqueo (calculadora de billetes). */

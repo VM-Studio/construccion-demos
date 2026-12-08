@@ -20,6 +20,9 @@ import { prerequisitos } from "../src/domain/prerequisitos";
 import { saldoCaja, prestamosPendientes } from "../src/domain/caja";
 import { saldoCliente } from "../src/domain/cuentasCorrientes";
 import { extracto } from "../src/domain/extracto";
+const r2 = (n: number) => Math.round(n * 100) / 100;
+import { movimientosDeBanco, saldoBanco } from "../src/domain/tesoreria";
+import { movimientosMercaderia, resumenSucursal, stockSucursal } from "../src/domain/sucursales";
 
 const motor = crearMotorMemoria(crearSeed(new Date()));
 const s = () => motor;
@@ -465,14 +468,20 @@ console.log("\n12) Pedido de los dueños (12/2026): OC confirmada en un paso, mo
   check("Factura por 1 unidad más", !!mod2?.facturaId && Math.abs((m.db.comprobantes.find((c) => c.id === mod2.facturaId)?.total ?? 0) - 605) < 0.01);
   const np2 = m.db.notasPedido.find((n) => n.id === np0.id)!;
   const itemsDe = (f: (i: (typeof np2.items)[number]) => Partial<{ cantidad: number; precioUnitario: number }>) => np2.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precioUnitario, ...f(i) }));
-  rechaza("No se puede bajar lo entregado/facturado", m.modificarVenta(np0.id, { items: itemsDe((i) => (i.productoId === pa.id ? { cantidad: 1 } : {})) }));
   rechaza("No se cambia el precio de lo facturado", m.modificarVenta(np0.id, { items: itemsDe((i) => (i.productoId === pb.id ? { precioUnitario: 1 } : {})) }));
-  rechaza("No se quita una línea entregada", m.modificarVenta(np0.id, { items: itemsDe(() => ({})).filter((i) => i.productoId !== pa.id) }));
   // Lo agregado sin stock queda pendiente; con stock se puede llevar en el momento.
   const sinStock = m.db.productos.find((p) => p.activo && disp(p.id) <= 0 && p.id !== pa.id && p.id !== pb.id) ?? m.db.productos.find((p) => p.activo && p.id !== pa.id && p.id !== pb.id)!;
   const cant = Math.max(1, disp(sinStock.id) + 5);
   const mod3 = paso("Agregar algo sin stock y entregar ahora", m.modificarVenta(np0.id, { items: [...itemsDe(() => ({})), { productoId: sinStock.id, obraId: "obra_bencen_1", cantidad: cant, precioUnitario: 10 }] }, { entregarAhora: true }));
   check("Avisa sin stock y no lo entrega", (mod3?.sinStock?.length ?? 0) === 1 && m.db.notasPedido.find((n) => n.id === np0.id)!.items.find((i) => i.productoId === sinStock.id)?.entregados === 0);
+  // Bajar lo entregado (o quitar una línea entregada) registra la devolución sola (reunión 12/2026).
+  const itemsAhora = (f: (i: (typeof np2.items)[number]) => Partial<{ cantidad: number }> | null) =>
+    m.db.notasPedido.find((n) => n.id === np0.id)!.items.flatMap((i) => { const x = f(i); return x === null ? [] : [{ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad - (i.devueltos ?? 0), precioUnitario: i.precioUnitario, ...x }]; });
+  const devs0 = m.db.devoluciones.length;
+  paso("Bajar lo entregado devuelve la diferencia", m.modificarVenta(np0.id, { items: itemsAhora((i) => (i.productoId === pa.id ? { cantidad: 1 } : {})) }));
+  check("Queda una devolución de 1 unidad", m.db.devoluciones.length === devs0 + 1 && (m.db.notasPedido.find((n) => n.id === np0.id)!.items.find((i) => i.productoId === pa.id)?.devueltos ?? 0) === 1);
+  paso("Quitar la línea entregada devuelve el resto", m.modificarVenta(np0.id, { items: itemsAhora((i) => (i.productoId === pa.id ? null : {})) }));
+  check("Lo entregado de esa línea vuelve entero", (() => { const it = m.db.notasPedido.find((n) => n.id === np0.id)!.items.find((i) => i.productoId === pa.id); return !it || it.entregados - (it.devueltos ?? 0) <= 0; })());
   // Anular la venta modificada anula todas sus facturas.
   paso("Anular la venta modificada", m.anularVenta(np0.id, "Prueba"));
   check("Todas sus facturas anuladas", m.db.comprobantes.filter((c) => c.notaPedidoId === np0.id && c.tipo === "FACTURA").every((c) => c.estado === "ANULADO"));
@@ -488,6 +497,82 @@ console.log("\n12) Pedido de los dueños (12/2026): OC confirmada en un paso, mo
   check("Factura por el total de la venta", Math.abs((m.db.comprobantes.find((c) => c.id === f2?.id)?.total ?? 0) - n3.total) < 0.01);
   const integ = verificarIntegridad(m.db).chequeos;
   check("Integridad sin errores", integ.every((c) => c.ok), integ.filter((c) => !c.ok).map((c) => `${c.nombre}: ${c.errores.slice(0, 2).join("; ")}`).join(" | "));
+}
+
+console.log("\n13) Reunión de los dueños (07/12/2026): multiempresa, bancos y caja chica en dólares");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const sc = paso("Nueva razón social", m.guardarRazonSocial({ nombre: "Prueba S.A.", cuit: generarCUIT("30", 70111222), condicionIVA: "RI", activa: true }));
+  rechaza("CUIT inválido", m.guardarRazonSocial({ nombre: "Otra", cuit: "30-11111111-1", activa: true }));
+  const bco = paso("Nuevo banco", m.guardarBanco({ nombre: "Banco Prueba", saldoInicial: 0, activo: true }));
+  const cli = m.db.clientes.find((c) => c.activo && c.condicionIVA === "RI")!.id;
+  const prod = m.db.productos.find((p) => p.activo && p.unidad === "UN")!.id;
+  const v = paso("Venta de la razón social nueva, cobrada por transferencia a un banco", m.crearVenta({ clienteId: cli, sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "NUEVA", formaPago: "CONTADO", items: [{ productoId: prod, cantidad: 1, precioUnitario: 1000 }], descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA", razonSocialId: sc }, { forzarSinDisponible: true, excepcionCredito: true }, { retiraAhora: true, facturar: true, cobro: { medios: [{ medio: "TRANSFERENCIA", importe: 1000, bancoId: bco }] } }));
+  const fac = m.db.comprobantes.find((c) => c.id === v.facturaId);
+  const rc = m.db.cobranzas.find((c) => c.id === v.reciboId);
+  check("La factura y el recibo son de la razón social de la venta", fac?.razonSocialId === sc && rc?.razonSocialId === sc);
+  check("El medio queda con su banco y la razón social", rc?.medios[0].bancoId === bco && rc?.medios[0].razonSocialId === sc);
+  rechaza("Una razón social con documentos no se elimina", m.eliminarRazonSocial(sc));
+  rechaza("Un banco con movimientos no se elimina", m.eliminarBanco(bco));
+  paso("Darla de baja sí", m.guardarRazonSocial({ nombre: "Prueba S.A.", activa: false }, sc));
+  rechaza("Una razón social de baja no se elige", m.crearVenta({ clienteId: cli, sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "NUEVA", formaPago: "CONTADO", items: [{ productoId: prod, cantidad: 1, precioUnitario: 1000 }], descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA", razonSocialId: sc }, { forzarSinDisponible: true, excepcionCredito: true }, { retiraAhora: true }));
+  // Caja chica en dólares: 300 US$ × 1.660 cancelan $ 498.000 y los dólares van a la caja en dólares.
+  const cajaUsd = paso("Caja chica en dólares", m.guardarCaja({ nombre: "Caja USD", moneda: "USD", activa: true }));
+  const v2 = paso("Venta de $ 498.000 en cuenta corriente", m.crearVenta({ clienteId: cli, sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "NUEVA", formaPago: "CUENTA_CORRIENTE", items: [{ productoId: prod, cantidad: 1, precioUnitario: 498_000 }], descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA" }, { forzarSinDisponible: true, excepcionCredito: true }, { retiraAhora: true, facturar: true }));
+  paso("Cobra US$ 300 a $ 1.660", m.registrarCobranza({ clienteId: cli, circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 0, moneda: "USD", importeME: 300, tipoCambio: 1660, cajaId: cajaUsd }], imputaciones: [{ comprobanteId: v2.facturaId!, importe: 498_000 }] }));
+  check("La factura en pesos queda cancelada", m.db.comprobantes.find((c) => c.id === v2.facturaId)?.saldoPendiente === 0);
+  const movUsd = m.db.movimientosCaja.filter((x) => x.cajaId === cajaUsd);
+  check("Entran US$ 300 a la caja en dólares con su tipo de cambio", saldoCaja(cajaUsd, "USD", m.db.movimientosCaja) === 300 && movUsd[0]?.tipoCambio === 1660 && saldoCaja(cajaUsd, "ARS", m.db.movimientosCaja) === 0);
+  rechaza("Pesos a una caja en dólares no", m.registrarCobranza({ clienteId: cli, circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 1000, cajaId: cajaUsd }], imputaciones: [] }));
+  // Tesorería: el banco suma el cobro por transferencia; impuestos, depósitos de caja, cheques y conciliación.
+  const banco = () => m.db.bancos.find((b) => b.id === bco)!;
+  const movs = () => movimientosDeBanco(m.db, bco);
+  check("El banco suma el cobro por transferencia", saldoBanco(banco(), movs()) === 1000);
+  paso("Impuesto al cheque cargado a mano", m.registrarMovimientoBanco({ bancoId: bco, fecha: hoy, tipo: "EGRESO", importe: 6, concepto: "Ley 25413", categoria: "Impuesto a los débitos y créditos" }));
+  check("Baja el saldo del banco", saldoBanco(banco(), movs()) === 994);
+  const caja = m.db.cajas.find((c) => c.activa && c.moneda !== "USD")!.id;
+  paso("Entra efectivo a la caja", m.registrarMovimientoCaja({ cajaId: caja, fecha: hoy, tipo: "INGRESO", moneda: "ARS", importe: 5000, concepto: "Aporte" }));
+  const cajaAntes = saldoCaja(caja, "ARS", m.db.movimientosCaja);
+  const dep = paso("Depósito de caja en el banco", m.transferenciaTesoreria({ tipo: "DEPOSITO", fecha: hoy, importe: 2000, destinoBancoId: bco, cajaId: caja }));
+  check("Sale de la caja y entra al banco", saldoCaja(caja, "ARS", m.db.movimientosCaja) === cajaAntes - 2000 && saldoBanco(banco(), movs()) === 2994);
+  rechaza("No se deposita más de lo que hay en la caja", m.transferenciaTesoreria({ tipo: "DEPOSITO", fecha: hoy, importe: 1e9, destinoBancoId: bco, cajaId: caja }));
+  rechaza("El banco no mueve pesos con una caja en dólares", m.transferenciaTesoreria({ tipo: "EXTRACCION", fecha: hoy, importe: 10, origenBancoId: bco, cajaId: cajaUsd }));
+  const movDep = m.db.movimientosBanco.find((x) => x.grupoId === dep)!;
+  paso("Anular el depósito", m.anularMovimientoBanco(movDep.id, "Error"));
+  check("Se anulan las dos patas", saldoCaja(caja, "ARS", m.db.movimientosCaja) === cajaAntes && saldoBanco(banco(), movs()) === 994);
+  const ch = m.db.cheques.find((c) => c.estado === "EN_CARTERA");
+  if (ch) {
+    paso("Cheque de terceros depositado en el banco", m.cambiarEstadoCheque(ch.id, "DEPOSITADO", bco));
+    check("Entra al banco", saldoBanco(banco(), movimientosDeBanco(m.db, bco, "2099-01-01")) === r2(994 + ch.importe));
+    paso("Y después rechazado", m.cambiarEstadoCheque(ch.id, "RECHAZADO"));
+    check("Sale del banco", saldoBanco(banco(), movs()) === 994);
+  }
+  const conc = paso("Conciliar extracto", m.registrarConciliacion({ bancoId: bco, archivoNombre: "extracto.csv", lineas: [{ fecha: hoy, descripcion: "TRANSF RECIBIDA", importe: 1000 }, { fecha: hoy, descripcion: "IMP LEY 25413", importe: -6 }, { fecha: hoy, descripcion: "COMISION MANTENIMIENTO", importe: -3500 }], registrar: [{ indice: 2 }] }));
+  check("Coinciden 2 y queda 1 solo del banco", conc.coinciden === 2 && conc.soloBanco === 1 && conc.registrados === 1);
+  check("La comisión registrada baja el saldo", saldoBanco(banco(), movs()) === -2506 && m.db.conciliaciones.length === 1);
+  const res = verificarIntegridad(m.db);
+  check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
+}
+
+console.log("\n14) Sucursales: depósito de enfrente, stock e ingresos / egresos por sucursal");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const suc = m.db.sucursales.find((s) => s.id === "suc_central")!;
+  const dep = paso("Depósito nuevo en la sucursal (el de enfrente)", m.guardarDeposito({ sucursalId: suc.id, nombre: "Galpón enfrente", direccion: "Frente a Casa Central", posiciones: ["Playa"] }));
+  rechaza("No se repite el nombre", m.guardarDeposito({ sucursalId: suc.id, nombre: "galpón enfrente", direccion: "", posiciones: [] }));
+  const prod = m.db.stock.find((s) => s.depositoId === suc.depositoId && s.cantidadFisica >= 10)!.productoId;
+  const antes = stockSucursal(m.db, [suc.depositoId, dep]).find((x) => x.producto.id === prod)!.total;
+  const t = paso("Se llevan 6 al galpón de enfrente", m.crearTransferencia({ depositoOrigenId: suc.depositoId, depositoDestinoId: dep, items: [{ productoId: prod, cantidad: 6 }] }));
+  paso("Despacho", m.despacharTransferencia(t.id));
+  paso("Recepción", m.recibirTransferencia(t.id));
+  const st = stockSucursal(m.db, [suc.depositoId, dep]).find((x) => x.producto.id === prod)!;
+  check("El stock de la sucursal queda igual y el galpón tiene 6", st.total === antes && st.porDeposito[dep] === 6);
+  const movs = movimientosMercaderia(m.db, [dep]);
+  check("El galpón muestra la transferencia recibida", movs.some((x) => x.tipo === "TRANSFERENCIA_ENTRADA" && x.cantidad === 6));
+  const r = resumenSucursal(m.db, suc, "2000-01-01", "2100-01-01");
+  check("Resumen de la sucursal con dos depósitos y ventas", r.depositos === 2 && r.cantidadVentas > 0 && r.facturado > 0);
 }
 
 if (fallas) {

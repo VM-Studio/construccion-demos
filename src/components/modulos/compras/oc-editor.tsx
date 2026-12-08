@@ -12,6 +12,7 @@ import { useAcopiosProveedorResumen, useDb, usePosiciones, usePuede } from "@/st
 import type { Circuito, Moneda, OrigenVenta, Producto } from "@/domain/types";
 import { Segmented } from "@/components/ui/tabs";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
+import { SelectorRazonSocial, nombreRazonSocial } from "@/components/shared/multiempresa";
 import { AdjuntosPanel } from "@/components/shared/adjuntos-panel";
 import type { ItemOC } from "@/domain/types";
 import { cantidadReposicion } from "@/domain/productos";
@@ -89,6 +90,7 @@ export function OCEditor({ id }: { id: string }) {
   const [entrega, setEntrega] = React.useState(aInput(oc?.fechaEntregaEstimada ?? new Date().toISOString()));
   const [obs, setObs] = React.useState(oc?.observaciones ?? "");
   const [moneda, setMoneda] = React.useState<Moneda>(oc?.moneda ?? "ARS");
+  const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>(oc?.razonSocialId);
   const { tc, valor: tcHoy } = useTipoCambio();
   const [items, setItems] = React.useState<Linea[]>(() => {
     if (oc) return oc.items.map((i) => ({ id: i.id, productoId: i.productoId, cantidad: i.cantidadPedida, precio: i.costoUnitario, costoUSD: i.costoUSD, descuentoPct: i.descuentoPct, cantidadRecibida: i.cantidadRecibida }));
@@ -122,6 +124,7 @@ export function OCEditor({ id }: { id: string }) {
     setProveedorId(oc.proveedorId);
     setCircuito(oc.circuito);
     setMoneda(oc.moneda ?? "ARS");
+    setRazonSocialId(oc.razonSocialId);
   }, [oc, modificando]);
 
   if (!esNueva && !oc)
@@ -196,6 +199,7 @@ export function OCEditor({ id }: { id: string }) {
     observaciones: obs || undefined,
     // En USD, `costoUnitario` es solo la vista previa: el servidor lo recalcula con su tipo de cambio.
     moneda: enUSD ? ("USD" as const) : ("ARS" as const),
+    razonSocialId: origen === "ACOPIO" ? undefined : razonSocialId,
     items: itemsOC(),
   });
 
@@ -304,6 +308,13 @@ export function OCEditor({ id }: { id: string }) {
                   <div className="flex h-9 items-center"><CircuitoBadge circuito={circuito} /></div>
                 )}
               </FormField>
+              {cabecera && origen === "NUEVA" ? (
+                <SelectorRazonSocial label="Compra la razón social" value={razonSocialId} onChange={setRazonSocialId} />
+              ) : (
+                (oc?.razonSocialId || (origen === "ACOPIO" && db.acopiosProveedor.find((a) => a.id === acpId)?.razonSocialId)) && (
+                  <FormField label="Razón social"><div className="flex h-9 items-center text-[13px]">{nombreRazonSocial(db, oc?.razonSocialId ?? db.acopiosProveedor.find((a) => a.id === acpId)?.razonSocialId)}</div></FormField>
+                )
+              )}
               {origen === "ACOPIO" && (
                 <FormField label="Acopio con el proveedor" error={editable && proveedorId && !acpsProveedor.length ? "El proveedor no tiene acopios vigentes con saldo." : undefined}>
                   <Select

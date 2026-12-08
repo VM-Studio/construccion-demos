@@ -24,6 +24,7 @@ const ocInput = z.object({
   items: lista(itemOC),
   observaciones: texto.optional(),
   moneda: moneda.optional(),
+  razonSocialId: ref.optional(),
 });
 
 const recepcionInput = z.object({

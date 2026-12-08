@@ -12,6 +12,7 @@ import { VacioGuiado } from "@/components/shared/vacio-guiado";
 import { faltantes } from "@/domain/prerequisitos";
 import { NuevaObraDialog } from "@/components/shared/obra-select";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
+import { SelectorRazonSocial } from "@/components/shared/multiempresa";
 import { PrintPreview } from "@/components/shared/print-layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,7 @@ export function AcopioNuevo() {
   const [un, setUn] = React.useState("un_cor");
   const [ajustes, setAjustes] = React.useState<Record<string, number>>({});
   const [obs, setObs] = React.useState("");
+  const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>();
   const [verPrecios, setVerPrecios] = React.useState(false);
   const [nuevaObra, setNuevaObra] = React.useState(false);
   const [creado, setCreado] = React.useState<{ id: string; comprobanteId: string } | null>(null);
@@ -103,6 +105,7 @@ export function AcopioNuevo() {
       unidadNegocioId: un,
       ajustesPrecio: ajustes,
       observaciones: obs || undefined,
+      razonSocialId,
     }));
     if (!r.ok) return toast.error(r.error);
     toast.success(`Acopio ${r.data.numero} creado`, { description: `${productos.length} precios congelados · ${forma === "ANTICIPO" ? "registrá el cobro del anticipo" : "queda en cuenta corriente"}` });
@@ -156,6 +159,7 @@ export function AcopioNuevo() {
             <FormField label="Circuito">
               <Segmented value={String(circuito) as "1" | "2"} onChange={(v) => setCircuito(Number(v) as Circuito)} options={[{ value: "1", label: "AC1 · Fiscal" }, { value: "2", label: "AC2 · Interno" }]} />
             </FormField>
+            <SelectorRazonSocial label="Razón social" value={razonSocialId} onChange={setRazonSocialId} hint="Factura el acopio y lo que se retire" />
             <FormField label="Sucursal"><Select aria-label="Sucursal" value={sucursalId} onValueChange={(v) => { setSucursalId(v); setDepositoId(db.sucursales.find((s) => s.id === v)?.depositoId ?? depositoId); }} options={db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))} /></FormField>
             <FormField label="Depósito de entrega"><Select aria-label="Depósito" value={depositoId} onValueChange={setDepositoId} options={db.depositos.map((d) => ({ value: d.id, label: d.nombre }))} /></FormField>
             <FormField label="Vendedor"><Select aria-label="Vendedor" value={vendedorId} onValueChange={setVendedorId} options={[{ value: "", label: "Sin asignar" }, ...db.usuarios.filter((u) => u.rol === "VENTAS" || u.rol === "DUENO").map((u) => ({ value: u.id, label: u.nombre }))]} /></FormField>

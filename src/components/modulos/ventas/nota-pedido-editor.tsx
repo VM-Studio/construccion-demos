@@ -19,6 +19,7 @@ import { NuevaObraDialog, ObraSelect } from "@/components/shared/obra-select";
 import { prerequisitos } from "@/domain/prerequisitos";
 import { saldoAFavorCliente } from "@/domain/cuentasCorrientes";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
+import { SelectorRazonSocial, nombreRazonSocial } from "@/components/shared/multiempresa";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,6 +78,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const [acopioId, setAcopioId] = React.useState(base?.acopioId ?? params.get("acopio") ?? "");
   const [formaPago, setFormaPago] = React.useState<FormaPagoVenta>(base?.formaPago ?? (cliente?.condicionPago === "CONTADO" || !cliente ? "CONTADO" : "CUENTA_CORRIENTE"));
   const [circuito, setCircuito] = React.useState<Circuito>(base?.circuito ?? cotizacion?.circuito ?? cliente?.circuitoHabitual ?? 1);
+  const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>(base?.razonSocialId);
   const [pendiente, setPendiente] = React.useState(borrador?.pendienteEntrega ?? false);
   const [modalidad, setModalidad] = React.useState<ModalidadEntrega>(borrador?.modalidadEntrega ?? "RETIRA");
   const [fechaEntrega, setFechaEntrega] = React.useState(diaLocal(borrador?.fechaEntregaProgramada ?? new Date(Date.now() + 86_400_000)));
@@ -204,6 +206,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     observaciones: obs || undefined,
     cotizacionId: cotizacion?.id,
     moneda: (enUSD ? "USD" : "ARS") as Moneda,
+    razonSocialId: acopio ? undefined : razonSocialId,
   });
 
   const contextoMedir = () => ({ clienteId, productoIds: items.map((i) => i.productoId), depositoIds: [depositoId], acopioId: acopio?.id, notaPedidoId: borrador?.id });
@@ -372,6 +375,11 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                     <Segmented value={String(circuito) as "1" | "2"} onChange={(v) => setCircuito(Number(v) as Circuito)} options={[{ value: "1", label: "AC1 · Fiscal" }, { value: "2", label: "AC2 · Interno" }]} />
                   )}
                 </FormField>
+                {acopio ? (
+                  acopio.razonSocialId && <FormField label="Razón social"><div className="flex h-9 items-center text-[13px]">{nombreRazonSocial(db, acopio.razonSocialId)}</div></FormField>
+                ) : (
+                  <SelectorRazonSocial label="Vende la razón social" value={razonSocialId} onChange={setRazonSocialId} />
+                )}
                 <FormField label="Entrega">
                   <Segmented value={pendiente ? "P" : "I"} onChange={(v) => setPendiente(v === "P")} options={[{ value: "I", label: "Entrega inmediata" }, { value: "P", label: "Pendiente de entrega" }]} />
                 </FormField>
@@ -541,7 +549,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                     {facturar && puedeCobrar && <label className="flex items-center gap-2"><Switch checked={cobrar} onCheckedChange={setCobrar} /> Registrar el cobro ahora</label>}
                     {facturar && cobrar && (
                       <>
-                        <MediosEditor medios={medios} onChange={setMedios} sucursalId={sucursalId} />
+                        <MediosEditor medios={medios} onChange={setMedios} sucursalId={sucursalId} razonSocialId={razonSocialId} />
                         <p className={cn("text-right text-[12px]", Math.abs(cobrado - t.total) > 0.01 ? "text-warning" : "text-muted")}>Cobrado {formatMoney(cobrado)} de {formatMoney(t.total)}</p>
                       </>
                     )}

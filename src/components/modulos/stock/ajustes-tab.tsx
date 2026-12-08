@@ -26,7 +26,7 @@ type Linea = LineaBase & { signo: 1 | -1; motivo: string; costoUnitario?: number
 
 const INVENTARIO = "INVENTARIO_INICIAL";
 
-export function AjustesTab({ abrirId, nuevo, productoInicial, motivoInicial }: { abrirId?: string | null; nuevo?: boolean; productoInicial?: string | null; motivoInicial?: string | null }) {
+export function AjustesTab({ abrirId, nuevo, productoInicial, motivoInicial, depositoInicial }: { abrirId?: string | null; nuevo?: boolean; productoInicial?: string | null; motivoInicial?: string | null; depositoInicial?: string | null }) {
   const db = useDb();
   const router = useRouter();
   const puede = usePuede("stock.ajustar");
@@ -62,6 +62,7 @@ export function AjustesTab({ abrirId, nuevo, productoInicial, motivoInicial }: {
       <NuevoAjuste
         open={creando}
         productoInicial={productoInicial}
+        depositoInicial={depositoInicial}
         inventario={motivoInicial === INVENTARIO}
         onClose={(id) => {
           setCreando(false);
@@ -73,11 +74,11 @@ export function AjustesTab({ abrirId, nuevo, productoInicial, motivoInicial }: {
   );
 }
 
-function NuevoAjuste({ open, onClose, productoInicial, inventario }: { open: boolean; onClose: (id?: string) => void; productoInicial?: string | null; inventario?: boolean }) {
+function NuevoAjuste({ open, onClose, productoInicial, inventario, depositoInicial }: { open: boolean; onClose: (id?: string) => void; productoInicial?: string | null; inventario?: boolean; depositoInicial?: string | null }) {
   const db = useDb();
   const posiciones = usePosiciones();
   const crear = useStore((s) => s.crearAjuste);
-  const [deposito, setDeposito] = React.useState(db.depositos[0]?.id ?? "");
+  const [deposito, setDeposito] = React.useState(depositoInicial && db.depositos.some((d) => d.id === depositoInicial) ? depositoInicial : (db.depositos[0]?.id ?? ""));
   const [items, setItems] = React.useState<Linea[]>([]);
   const [obs, setObs] = React.useState("");
   const motivos = db.config.motivosAjuste.filter((m) => m.activo);

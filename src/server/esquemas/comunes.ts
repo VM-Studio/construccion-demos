@@ -85,6 +85,8 @@ export const medioCobro = z.object({
   importeME: montoNoNegativo.optional(),
   tipoCambio: z.number().finite().positive().max(1e7).optional(),
   cajaId: ref.optional(),
+  bancoId: ref.optional(),
+  razonSocialId: ref.optional(),
 });
 
 export const imputacion = z.object({

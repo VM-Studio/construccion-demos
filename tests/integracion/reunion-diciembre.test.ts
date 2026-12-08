@@ -219,3 +219,73 @@ describe("13 · Cambiar la fecha de una factura", () => {
     expect((await estado()).comprobantes.find((c) => c.id === f.id)!.fecha).toBe(f.fecha);
   });
 });
+
+describe("7, 8, 9 y 11 · Multiempresa, bancos, caja en dólares y tesorería", () => {
+  it("la venta lleva la razón social elegida a mano, el cobro entra al banco elegido y la tesorería lo refleja", async () => {
+    const { guardarRazonSocial, guardarBanco, eliminarBanco } = await import("@/server/servicios/configuracion");
+    const { crearVenta } = await import("@/server/servicios/ventas");
+    const { guardarCaja, registrarCobranza, registrarMovimientoBanco, transferenciaTesoreria, anularMovimientoBanco, registrarConciliacion } = await import("@/server/servicios/finanzas");
+    const { generarCUIT } = await import("@/domain/cuit");
+    const { movimientosDeBanco, saldoBanco } = await import("@/domain/tesoreria");
+    const { saldoCaja } = await import("@/domain/caja");
+    const sufijo = Date.now().toString(36);
+    const rs = await guardarRazonSocial(dueno, { nombre: `San Cayetano ${sufijo}`, cuit: generarCUIT("30", 70000000 + (Date.now() % 9_999_999)), condicionIVA: "RI", activa: true });
+    expect(rs.ok, rs.ok ? "" : rs.error).toBe(true);
+    const rsId = (rs as { data: string }).data;
+    const bco = await guardarBanco(dueno, { nombre: `Banco prueba ${sufijo}`, saldoInicial: 1000, activo: true });
+    expect(bco.ok, bco.ok ? "" : bco.error).toBe(true);
+    const bcoId = (bco as { data: string }).data;
+
+    const db = await estado();
+    const cli = db.clientes.find((c) => c.activo)!.id;
+    const prod = db.stock.find((s) => s.depositoId === "dep_central" && s.cantidadFisica >= 5 && db.productos.some((p) => p.id === s.productoId && p.activo))!.productoId;
+    const venta = { clienteId: cli, sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2 as const, origen: "NUEVA" as const, descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA" as const, items: [{ productoId: prod, cantidad: 1, precioUnitario: 2000 }] };
+    const v = await crearVenta(dueno, { ...venta, formaPago: "CONTADO", razonSocialId: rsId }, { forzarSinDisponible: true, excepcionCredito: true }, { retiraAhora: true, facturar: true, cobro: { medios: [{ medio: "TRANSFERENCIA", importe: 2000, bancoId: bcoId }] } });
+    expect(v.ok, v.ok ? "" : v.error).toBe(true);
+    const { facturaId, reciboId } = (v as { data: { facturaId?: string; reciboId?: string } }).data;
+    let db2 = await estado();
+    expect(db2.comprobantes.find((c) => c.id === facturaId)?.razonSocialId).toBe(rsId);
+    const rc = db2.cobranzas.find((c) => c.id === reciboId)!;
+    expect(rc.razonSocialId).toBe(rsId);
+    expect(rc.medios[0]).toMatchObject({ bancoId: bcoId, razonSocialId: rsId });
+    const banco = () => db2.bancos.find((b) => b.id === bcoId)!;
+    expect(saldoBanco(banco(), movimientosDeBanco(db2, bcoId))).toBe(3000);
+    expect((await eliminarBanco(dueno, bcoId)).ok).toBe(false);
+
+    // Impuesto, depósito de efectivo y su anulación (las dos patas).
+    expect((await registrarMovimientoBanco(dueno, { bancoId: bcoId, fecha: hoy, tipo: "EGRESO", importe: 12, concepto: "Ley 25413" })).ok).toBe(true);
+    const caja = db2.cajas.find((c) => c.activa && c.moneda !== "USD")!;
+    const cajaAntes = saldoCaja(caja.id, "ARS", db2.movimientosCaja);
+    const dep = await transferenciaTesoreria(dueno, { tipo: "DEPOSITO", fecha: hoy, importe: Math.min(500, Math.max(1, Math.floor(cajaAntes))), destinoBancoId: bcoId, cajaId: caja.id });
+    if (cajaAntes >= 1) {
+      expect(dep.ok, dep.ok ? "" : dep.error).toBe(true);
+      db2 = await estado();
+      const mov = db2.movimientosBanco.find((m) => m.grupoId === (dep as { data: string }).data)!;
+      expect((await anularMovimientoBanco(dueno, mov.id, "prueba")).ok).toBe(true);
+    }
+    db2 = await estado();
+    expect(saldoBanco(banco(), movimientosDeBanco(db2, bcoId))).toBe(2988);
+    expect(saldoCaja(caja.id, "ARS", db2.movimientosCaja)).toBeCloseTo(cajaAntes, 2);
+
+    // Conciliación: coinciden cobro e impuesto; la comisión se registra.
+    const c = await registrarConciliacion(dueno, { bancoId: bcoId, archivoNombre: "extracto.csv", lineas: [{ fecha: hoy, descripcion: "TRANSF RECIBIDA", importe: 2000 }, { fecha: hoy, descripcion: "IMP LEY 25413", importe: -12 }, { fecha: hoy, descripcion: "COMISION", importe: -300 }], registrar: [{ indice: 2 }] });
+    expect(c.ok, c.ok ? "" : c.error).toBe(true);
+    expect((c as { data: { coinciden: number; registrados: number } }).data).toMatchObject({ coinciden: 2, registrados: 1 });
+    db2 = await estado();
+    expect(saldoBanco(banco(), movimientosDeBanco(db2, bcoId))).toBe(2688);
+
+    // Caja chica en dólares: US$ 100 × 1.650 cancelan una factura de $ 165.000.
+    const cu = await guardarCaja(dueno, { nombre: `Caja USD ${sufijo}`, moneda: "USD", activa: true });
+    expect(cu.ok, cu.ok ? "" : cu.error).toBe(true);
+    const cajaUsd = (cu as { data: string }).data;
+    const v2 = await crearVenta(dueno, { ...venta, formaPago: "CUENTA_CORRIENTE", items: [{ productoId: prod, cantidad: 1, precioUnitario: 165_000 }] }, { forzarSinDisponible: true, excepcionCredito: true }, { retiraAhora: true, facturar: true });
+    expect(v2.ok, v2.ok ? "" : v2.error).toBe(true);
+    const f2 = (v2 as { data: { facturaId: string } }).data.facturaId;
+    const cob = await registrarCobranza(dueno, { clienteId: cli, circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 0, moneda: "USD", importeME: 100, tipoCambio: 1650, cajaId: cajaUsd }], imputaciones: [{ comprobanteId: f2, importe: 165_000 }] });
+    expect(cob.ok, cob.ok ? "" : cob.error).toBe(true);
+    db2 = await estado();
+    expect(db2.comprobantes.find((x) => x.id === f2)?.saldoPendiente).toBe(0);
+    expect(saldoCaja(cajaUsd, "USD", db2.movimientosCaja)).toBe(100);
+    expect(db2.movimientosCaja.find((m) => m.cajaId === cajaUsd)?.tipoCambio).toBe(1650);
+  });
+});

@@ -23,6 +23,7 @@ export function OCDocumento({ oc }: { oc: OrdenCompra }) {
     <PrintLayout
       titulo="Orden de compra"
       numero={oc.numero}
+      razonSocialId={oc.razonSocialId}
       fecha={formatDate(oc.fechaEmision)}
       subtitulo={
         <div className="grid grid-cols-2 gap-6">

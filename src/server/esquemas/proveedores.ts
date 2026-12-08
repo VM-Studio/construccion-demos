@@ -16,6 +16,7 @@ const acopioProveedorInput = z.object({
   costos: z.record(z.string().max(100), montoNoNegativo).refine((r) => Object.keys(r).length <= MAX_ITEMS * 20, { message: "Demasiados costos" }),
   observaciones: texto.optional(),
   moneda: moneda.optional(),
+  razonSocialId: ref.optional(),
 });
 
 export const guardarProveedor = z.tuple([proveedorInput, id.optional()]);

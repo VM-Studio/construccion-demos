@@ -24,7 +24,7 @@ import { nombreUsuario } from "@/lib/referencias";
 import { newId } from "@/lib/utils";
 import { medir } from "@/capacitacion";
 
-export function TransferenciasTab({ abrirId, nuevo, productoInicial }: { abrirId?: string | null; nuevo?: boolean; productoInicial?: string | null }) {
+export function TransferenciasTab({ abrirId, nuevo, productoInicial, origenInicial, destinoInicial }: { abrirId?: string | null; nuevo?: boolean; productoInicial?: string | null; origenInicial?: string | null; destinoInicial?: string | null }) {
   const db = useDb();
   const router = useRouter();
   const puede = usePuede("stock.transferir");
@@ -63,6 +63,8 @@ export function TransferenciasTab({ abrirId, nuevo, productoInicial }: { abrirId
       <NuevaTransferencia
         open={creando}
         productoInicial={productoInicial}
+        origenInicial={origenInicial}
+        destinoInicial={destinoInicial}
         onClose={(id) => {
           setCreando(false);
           router.replace(id ? `/stock/transferencias?id=${id}` : "/stock/transferencias", { scroll: false });
@@ -75,7 +77,7 @@ export function TransferenciasTab({ abrirId, nuevo, productoInicial }: { abrirId
 
 type Linea = LineaBase;
 
-function NuevaTransferencia({ open, onClose, productoInicial }: { open: boolean; onClose: (id?: string) => void; productoInicial?: string | null }) {
+function NuevaTransferencia({ open, onClose, productoInicial, origenInicial, destinoInicial }: { open: boolean; onClose: (id?: string) => void; productoInicial?: string | null; origenInicial?: string | null; destinoInicial?: string | null }) {
   const db = useDb();
   const posiciones = usePosiciones();
   const crear = useStore((s) => s.crearTransferencia);
@@ -87,7 +89,16 @@ function NuevaTransferencia({ open, onClose, productoInicial }: { open: boolean;
     if (!open) return;
     setItems(productoInicial ? [{ id: newId("l"), productoId: productoInicial, cantidad: 1 }] : []);
     setObs("");
-  }, [open, productoInicial]);
+    // Desde una sucursal: sale de (o entra a) su depósito.
+    const o = origenInicial && db.depositos.some((d) => d.id === origenInicial) ? origenInicial : undefined;
+    const d = destinoInicial && db.depositos.some((x) => x.id === destinoInicial) ? destinoInicial : undefined;
+    if (o || d) {
+      const origenFinal = o ?? db.depositos.find((x) => x.id !== d)?.id ?? "";
+      setOrigen(origenFinal);
+      setDestino(d && d !== origenFinal ? d : (db.depositos.find((x) => x.id !== origenFinal)?.id ?? ""));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, productoInicial, origenInicial, destinoInicial]);
   const excede = items.some((i) => i.cantidad > (posiciones.get(i.productoId)?.porDeposito[origen]?.disponible ?? 0));
 
   const guardar = async () => {

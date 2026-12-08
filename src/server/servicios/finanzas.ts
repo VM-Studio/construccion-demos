@@ -13,3 +13,7 @@ export const registrarMovimientoCaja = servicio("registrarMovimientoCaja");
 export const transferirEntreCajas = servicio("transferirEntreCajas");
 export const anularMovimientoCaja = servicio("anularMovimientoCaja");
 export const registrarArqueo = servicio("registrarArqueo");
+export const registrarMovimientoBanco = servicio("registrarMovimientoBanco");
+export const transferenciaTesoreria = servicio("transferenciaTesoreria");
+export const anularMovimientoBanco = servicio("anularMovimientoBanco");
+export const registrarConciliacion = servicio("registrarConciliacion");

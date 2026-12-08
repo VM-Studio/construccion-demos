@@ -13,7 +13,7 @@ export function estadoVacio(): EstadoInicial {
     sucursales: [], depositos: [], usuarios: [], unidadesNegocio: [], rubros: [], proveedores: [], productos: [], listasPrecios: [], precios: [],
     stock: [], movimientos: [], transferencias: [], ajustes: [], ordenesCompra: [], recepciones: [], acopiosProveedor: [], clientes: [], obras: [],
     cotizaciones: [], notasPedido: [], devoluciones: [], ajustesAcopio: [], acopios: [], remitos: [], adjuntos: [], comprobantes: [], vehiculos: [],
-    choferes: [], despachos: [], hojasRuta: [], cobranzas: [], pagosProveedores: [], cheques: [], cajas: [], movimientosCaja: [], arqueosCaja: [], auditoria: [],
+    choferes: [], despachos: [], hojasRuta: [], cobranzas: [], pagosProveedores: [], cheques: [], cajas: [], movimientosCaja: [], arqueosCaja: [], razonesSociales: [], bancos: [], movimientosBanco: [], conciliaciones: [], auditoria: [],
     config: configInicial(),
     numeradores: {},
   };

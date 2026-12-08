@@ -25,6 +25,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { FlotaTab } from "@/components/modulos/despachos/flota";
 import { UsuariosTabla } from "./usuarios";
+import { EmpresasYBancos } from "./empresas";
 import { cn } from "@/lib/utils";
 import { BRAND } from "@/config/brand";
 import { estadoPadronAction } from "@/server/actions/padron";
@@ -49,6 +50,7 @@ const TITULOS: Record<string, [string, string]> = {
   parametros: ["Parámetros", "IVA, vencimiento de acopios, avisos y adjuntos."],
   numeracion: ["Numeración", "Último número usado por código de documento, circuito y punto de venta."],
   demo: ["Datos", "Respaldo y verificación de integridad."],
+  empresas: ["Razones sociales y bancos", "Sociedades y cuentas que se eligen a mano en ventas, compras, cobros y pagos."],
   "tipos-cliente": ["Tipos de cliente", "Lista de tipos para clientes y cotizaciones: agregar, renombrar, desactivar o borrar."],
 };
 
@@ -69,6 +71,7 @@ export function ConfigView() {
       {tab === "numeracion" && <Numeracion />}
       {tab === "demo" && <DatosDemo />}
       {tab === "tipos-cliente" && <TiposCliente />}
+      {tab === "empresas" && <EmpresasYBancos />}
     </>
   );
 }

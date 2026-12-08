@@ -2,10 +2,12 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Plus, Trash2, Wand2 } from "lucide-react";
+import { Wand2 } from "lucide-react";
 import { useStore } from "@/store";
 import { useDb } from "@/store/selectors";
-import type { MedioCobro, MedioPago } from "@/domain/types";
+import type { MedioPago } from "@/domain/types";
+import { MediosEditor, mediosParaEnviar, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
+import { SelectorRazonSocial } from "@/components/shared/multiempresa";
 import { imputarAutomaticamente, diasAtraso } from "@/domain/cuentasCorrientes";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -16,11 +18,18 @@ import { PrintPreview } from "@/components/shared/print-layout";
 import { formatDate, formatMoney } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { cn, newId } from "@/lib/utils";
-import { cajaPorDefecto } from "@/domain/caja";
 import { OrdenPagoDocumento } from "./documentos";
 import { medir } from "@/capacitacion";
 
-type Fila = MedioCobro & { _id: string };
+type Fila = FilaMedio;
+const MEDIOS_PAGO: { value: MedioPago; label: string }[] = [
+  { value: "TRANSFERENCIA", label: "Transferencia" },
+  { value: "ECHEQ", label: "eCheq propio" },
+  { value: "CHEQUE", label: "Cheque propio" },
+  { value: "EFECTIVO", label: "Efectivo" },
+  { value: "MERCADOPAGO", label: "Mercado Pago" },
+  { value: "TARJETA", label: "Tarjeta corporativa" },
+];
 const deInput = (v: string) => {
   const [y, m, d] = v.split("-").map(Number);
   const n = new Date();
@@ -38,6 +47,7 @@ export function PagoDialog({ open, onOpenChange, proveedorId }: { open: boolean;
   const [medios, setMedios] = React.useState<Fila[]>([]);
   const [imput, setImput] = React.useState<Record<string, number>>({});
   const [op, setOp] = React.useState<string | null>(null);
+  const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>();
   const prov = db.proveedores.find((p) => p.id === proveedorId);
   const pendientes = React.useMemo(() => db.comprobantes.filter((c) => c.proveedorId === proveedorId && c.circuito === circuito && c.saldoPendiente > 0.009 && c.estado !== "ANULADO").sort((a, b) => a.fecha.localeCompare(b.fecha)), [db.comprobantes, proveedorId, circuito]);
   const enCartera = db.cheques.filter((c) => c.estado === "EN_CARTERA");
@@ -46,27 +56,24 @@ export function PagoDialog({ open, onOpenChange, proveedorId }: { open: boolean;
     if (!open) return;
     setFecha(diaLocal(new Date()));
     setCircuito(prov?.circuitoHabitual ?? 1);
+    setRazonSocialId(undefined);
     const primera = pendientes[0];
     setMedios([{ _id: newId("m"), medio: "TRANSFERENCIA", importe: primera?.saldoPendiente ?? 0 }]);
     setImput(primera ? { [primera.id]: primera.saldoPendiente } : {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const total = Math.round(medios.reduce((a, m) => a + (m.importe || 0), 0) * 100) / 100;
+  const total = Math.round(medios.reduce((a, m) => a + pesosDe(m), 0) * 100) / 100;
   const imputado = Math.round(Object.values(imput).reduce((a, v) => a + (v || 0), 0) * 100) / 100;
-  const up = (id: string, patch: Partial<Fila>) => setMedios((ms) => ms.map((m) => (m._id === id ? { ...m, ...patch } : m)));
   const usados = new Set(medios.map((m) => m.chequeId).filter(Boolean));
-  const cajas = db.cajas.filter((c) => c.activa).sort((a, b) => a.orden - b.orden);
 
   const confirmar = async () => {
     const r = await medir("crearOrdenPago", { proveedorId }, () => useStore.getState().registrarPagoProveedor({
       proveedorId,
       circuito,
       fecha: deInput(fecha),
-      medios: medios.map(({ _id, ...m }) => {
-        void _id;
-        return m;
-      }),
+      medios: mediosParaEnviar(medios),
+      razonSocialId,
       imputaciones: Object.entries(imput).map(([comprobanteId, importe]) => ({ comprobanteId, importe })),
     }));
     if (!r.ok) return toast.error(r.error);
@@ -97,12 +104,12 @@ export function PagoDialog({ open, onOpenChange, proveedorId }: { open: boolean;
               <FormField label="Circuito" className="max-w-[200px]">
                 <Select aria-label="Circuito" value={String(circuito)} onValueChange={(v) => { setCircuito(Number(v) as 1 | 2); setImput({}); }} options={[{ value: "1", label: "AC1 · Fiscal" }, { value: "2", label: "AC2 · Interno" }]} />
               </FormField>
+              <SelectorRazonSocial className="min-w-[220px] max-w-[260px]" label="Paga la razón social" value={razonSocialId} onChange={setRazonSocialId} />
             </div>
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <h4 className="text-[13px] font-semibold">Medios de pago</h4>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="ghost" onClick={() => setMedios([...medios, { _id: newId("m"), medio: "TRANSFERENCIA", importe: 0 }])}><Plus /> Medio</Button>
                   {enCartera.length > 0 && (
                     <Select
                       size="sm"
@@ -119,21 +126,7 @@ export function PagoDialog({ open, onOpenChange, proveedorId }: { open: boolean;
                   )}
                 </div>
               </div>
-              <div className="space-y-2">
-                {medios.map((m) => (
-                  <div key={m._id} className={cn("grid gap-2 rounded-control border border-border p-2", m.medio === "EFECTIVO" && cajas.length > 1 ? "sm:grid-cols-[160px_150px_150px_1fr_auto]" : "sm:grid-cols-[160px_150px_1fr_auto]")}>
-                    {m.chequeId ? (
-                      <div className="flex h-8 items-center rounded-control bg-accent-soft px-2 text-[12px] font-medium text-accent">Cheque de cartera</div>
-                    ) : (
-                      <Select size="sm" aria-label="Medio" value={m.medio} onValueChange={(v) => up(m._id, { medio: v as MedioPago })} options={[{ value: "TRANSFERENCIA", label: "Transferencia" }, { value: "ECHEQ", label: "eCheq propio" }, { value: "CHEQUE", label: "Cheque propio" }, { value: "EFECTIVO", label: "Efectivo" }]} />
-                    )}
-                    {m.medio === "EFECTIVO" && cajas.length > 1 && <Select size="sm" aria-label="Caja" value={m.cajaId ?? cajaPorDefecto(db.cajas)?.id ?? ""} onValueChange={(v) => up(m._id, { cajaId: v })} options={cajas.map((c) => ({ value: c.id, label: c.nombre }))} />}
-                    <NumberInput aria-label="Importe" disabled={!!m.chequeId} value={m.importe} min={0} className="h-8" onValueChange={(v) => up(m._id, { importe: v })} />
-                    <Input className="h-8 text-[13px]" aria-label="Referencia" disabled={!!m.chequeId} value={m.chequeId ? `${m.banco} Nº ${m.numeroCheque} · cobro ${formatDate(m.fechaCobro)}` : m.referencia ?? ""} onChange={(e) => up(m._id, { referencia: e.target.value })} placeholder={m.medio === "TRANSFERENCIA" ? "Número de operación" : "Banco / número"} />
-                    <Button size="icon-sm" variant="ghost" aria-label="Quitar" disabled={medios.length === 1} onClick={() => setMedios(medios.filter((x) => x._id !== m._id))}><Trash2 className="text-muted" /></Button>
-                  </div>
-                ))}
-              </div>
+              <MediosEditor medios={medios} onChange={setMedios} sentido="pago" opcionesMedio={MEDIOS_PAGO} razonSocialId={razonSocialId} />
             </div>
             <div>
               <div className="mb-2 flex items-center justify-between">

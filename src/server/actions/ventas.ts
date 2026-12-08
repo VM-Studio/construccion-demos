@@ -74,3 +74,11 @@ export async function recuperarCotizacion(...args: Parameters<AccionesNegocio["r
 export async function eliminarCotizacion(...args: Parameters<AccionesNegocio["eliminarCotizacion"]>) {
   return correr("eliminarCotizacion", args);
 }
+
+export async function cambiarFechaComprobante(...args: Parameters<AccionesNegocio["cambiarFechaComprobante"]>) {
+  return correr("cambiarFechaComprobante", args);
+}
+
+export async function cambiarFechaVenta(...args: Parameters<AccionesNegocio["cambiarFechaVenta"]>) {
+  return correr("cambiarFechaVenta", args);
+}

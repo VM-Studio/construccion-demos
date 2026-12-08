@@ -669,6 +669,60 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       tx.auditar("Anuló factura", "Comprobante", f.id, `${f.numero} · ${motivo}`);
     }
   };
+  /** Día (AAAA-MM-DD) de una fecha en hora argentina. */
+  const diaAR = (iso: string) => new Date(new Date(iso).getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+  const cambiarFechaTx = (tx: Tx, ref: { comprobanteId?: string; npId?: string }, fecha: string, conVinculados: boolean) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new ErrorNegocio("Elegí la fecha.");
+    let np = ref.npId ? tx.must("notasPedido", ref.npId) : undefined;
+    const f = ref.comprobanteId
+      ? tx.must("comprobantes", ref.comprobanteId)
+      : np?.comprobanteIds.map((id) => tx.find("comprobantes", id)).find((c) => c && c.tipo === "FACTURA" && c.estado !== "ANULADO");
+    if (f) {
+      if (f.estado === "ANULADO") throw new ErrorNegocio("El comprobante está anulado.");
+      if (f.tipo === "SALDO_A_FAVOR") throw new ErrorNegocio("Un saldo a favor toma la fecha de su recibo.");
+      if (f.arcaEstado === "AUTORIZADO") throw new ErrorNegocio(`${f.numero} ya está autorizada en ARCA (con CAE): su fecha fiscal no se puede cambiar. Anulala con nota de crédito y volvé a facturar.`);
+      if (!np && f.notaPedidoId) np = tx.find("notasPedido", f.notaPedidoId);
+    }
+    if (np && np.estado === "ANULADA") throw new ErrorNegocio("La venta está anulada.");
+    const base = f ?? np;
+    if (!base) throw new ErrorNegocio("No se encontró el documento.");
+    const nuevoISO = new Date(`${fecha}T12:00:00-03:00`).toISOString();
+    if (nuevoISO > tx.ahora && diaAR(nuevoISO) > diaAR(tx.ahora)) throw new ErrorNegocio("La fecha no puede ser posterior a hoy.");
+    const viejo = diaAR(base.fecha);
+    if (viejo === fecha) throw new ErrorNegocio("Ya tiene esa fecha.");
+    const delta = new Date(`${fecha}T12:00:00Z`).getTime() - new Date(`${viejo}T12:00:00Z`).getTime();
+    const correr = (iso: string) => new Date(new Date(iso).getTime() + delta).toISOString();
+    const mismoDia = (iso?: string) => !!iso && diaAR(iso) === viejo;
+    const cambios: string[] = [];
+    if (f) {
+      tx.patch("comprobantes", f.id, { fecha: correr(f.fecha), ...(f.vencimiento ? { vencimiento: correr(f.vencimiento) } : {}) });
+      cambios.push(f.numero);
+    }
+    if (np && (!f || conVinculados) && (mismoDia(np.fecha) || !f)) {
+      tx.patch("notasPedido", np.id, { fecha: correr(np.fecha), ...(mismoDia(np.fechaConfirmacion) ? { fechaConfirmacion: correr(np.fechaConfirmacion!) } : {}) });
+      cambios.push(np.numero ?? "venta");
+    }
+    if (conVinculados) {
+      if (np)
+        for (const rid of np.remitoIds) {
+          const r = tx.find("remitos", rid);
+          if (r && r.estado !== "ANULADO" && mismoDia(r.fecha)) {
+            tx.patch("remitos", r.id, { fecha: correr(r.fecha), ...(mismoDia(r.fechaEntrega) ? { fechaEntrega: correr(r.fechaEntrega!) } : {}) });
+            cambios.push(r.numero);
+          }
+        }
+      const facturas = new Set([f?.id, ...(np?.comprobanteIds ?? [])].filter(Boolean) as string[]);
+      for (const cob of tx.get("cobranzas")) {
+        if (cob.anulado || !mismoDia(cob.fecha) || !cob.imputaciones.length || !cob.imputaciones.every((i) => facturas.has(i.comprobanteId))) continue;
+        tx.patch("cobranzas", cob.id, { fecha: correr(cob.fecha) });
+        for (const m of tx.get("movimientosCaja").filter((x) => x.referenciaId === cob.id && mismoDia(x.fecha))) tx.patch("movimientosCaja", m.id, { fecha: correr(m.fecha) });
+        cambios.push(cob.numero);
+      }
+    }
+    tx.auditar("Cambió la fecha", f ? "Comprobante" : "NotaPedido", base.id, `${cambios.join(", ")}: del ${viejo.split("-").reverse().join("/")} al ${fecha.split("-").reverse().join("/")}`);
+    return { cambiados: cambios };
+  };
+
   const anularVentaTx = (tx: Tx, npId: string, motivo: string) => {
     const np = tx.must("notasPedido", npId);
     if (np.estado === "ANULADA") throw new ErrorNegocio("La venta ya está anulada.");
@@ -1009,19 +1063,37 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         return nueva.id;
       }),
 
+    /**
+     * Cambiar la fecha de una factura (o nota de débito / crédito, saldo inicial) cargada con el día
+     * equivocado. Con `conVinculados` también mueve lo que se cargó ese mismo día con ella: la venta,
+     * sus remitos y los recibos que solo la cobran (con sus movimientos de caja). El vencimiento se
+     * corre lo mismo. Una factura con CAE de ARCA no se cambia (la fecha fiscal ya está informada).
+     */
+    cambiarFechaComprobante: (id: string, fecha: string, conVinculados = true) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "ventas.editar");
+        return cambiarFechaTx(tx, { comprobanteId: id }, fecha, conVinculados);
+      }),
+
+    /** Cambiar la fecha de una venta (si tiene factura, se cambia con ella). */
+    cambiarFechaVenta: (npId: string, fecha: string, conVinculados = true) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "ventas.editar");
+        return cambiarFechaTx(tx, { npId }, fecha, conVinculados);
+      }),
+
     /** Anula una factura suelta (sin venta asociada, ej. Mercado Libre): ver `anularFacturaTx`. */
-    anularFactura: (id: string, motivo: string) =>
+    anularFactura: (id: string, motivo = "") =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "ventas.anular");
         const f = tx.must("comprobantes", id);
         if (f.acopioId) throw new ErrorNegocio("Es la factura de un acopio: cancelá el acopio desde su ficha.");
-        if (!motivo.trim()) throw new ErrorNegocio("Indicá el motivo de la anulación.");
         const np = f.notaPedidoId ? tx.find("notasPedido", f.notaPedidoId) : undefined;
         if (np && np.estado !== "ANULADA") {
           anularVentaTx(tx, np.id, motivo);
           return;
         }
-        anularFacturaTx(tx, id, motivo.trim());
+        anularFacturaTx(tx, id, motivo.trim() || `Anulación de ${f.numero}`);
       }),
 
     /** Resultado de pedir el CAE a ARCA (lo llama el servidor después de emitir la factura). */

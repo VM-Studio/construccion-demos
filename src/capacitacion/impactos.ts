@@ -422,6 +422,23 @@ export const IMPACTOS: Record<string, Impacto> = {
     porQue: "Es la forma correcta de arrancar: el stock sale del kardex, nunca de un número cargado a mano.",
     requiere: ["articulo"],
   },
+  cambiarFechaComprobante: {
+    titulo: "Cambiar la fecha de una factura",
+    resumen: "Corrige el día de la factura (y de lo que se cargó con ella ese día).",
+    efectos: [
+      e("comprobantes", "la factura y su vencimiento pasan a la fecha nueva", "cambia"),
+      e("notas", "la venta, sus remitos y los recibos del mismo día se mueven con ella", "cambia"),
+    ],
+    porQue: "Las ventas cargadas con atraso o con el día equivocado tienen que quedar en el día en que se hicieron para los reportes y la cuenta corriente.",
+    requiere: ["cliente"],
+  },
+  cambiarFechaVenta: {
+    titulo: "Cambiar la fecha de una venta",
+    resumen: "Corrige el día de la venta (y de su factura, remitos y recibos de ese día).",
+    efectos: [e("notas", "la venta y lo cargado con ella ese día pasan a la fecha nueva", "cambia")],
+    porQue: "Para que las ventas cargadas con atraso queden en el día real.",
+    requiere: ["cliente"],
+  },
   armarPresentaciones: {
     titulo: "Armar bolsones y bolsitas",
     resumen: "Baja del granel lo que contienen y suma las presentaciones al stock.",

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Ban, CalendarPlus, Copy, Pencil, Printer, Receipt, Truck, Undo2, Wallet } from "lucide-react";
+import { Ban, CalendarDays, CalendarPlus, Copy, Pencil, Printer, Receipt, Truck, Undo2, Wallet } from "lucide-react";
+import { CambiarFechaDialog } from "./ventas-listados";
 import { useStore } from "@/store";
 import { useDb, usePuede, useRentabilidadNP } from "@/store/selectors";
 import type { NotaPedido } from "@/domain/types";
@@ -60,6 +61,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
   const puedeAnular = usePuede("ventas.anular");
   const puedeEditarAcopio = usePuede("acopios.editar");
   const [modificar, setModificar] = React.useState(false);
+  const [cambiarFecha, setCambiarFecha] = React.useState(false);
   const [anular, setAnular] = React.useState(false);
   const [motivoAnulacion, setMotivoAnulacion] = React.useState("");
   const [imprimir, setImprimir] = React.useState(false);
@@ -152,6 +154,9 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
               )}
               {np.items.some((i) => i.cantidad - (i.devueltos ?? 0) > 0) && puedeEditar && (
                 <Button variant="ghost" onClick={() => setDevolver(true)}><Undo2 /> Devolución</Button>
+              )}
+              {puedeEditar && np.estado !== "BORRADOR" && (
+                <Button variant="ghost" onClick={() => setCambiarFecha(true)}><CalendarDays /> Cambiar fecha</Button>
               )}
               <Button variant="ghost" onClick={() => setImprimir(true)}><Printer /> Imprimir</Button>
               {(np.origen === "ACOPIO" ? puedeEditarAcopio : puedeEditar) ? (
@@ -371,6 +376,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
           <Input id="anv-m" value={motivoAnulacion} onChange={(e) => setMotivoAnulacion(e.target.value)} placeholder="Ej. el cliente se arrepintió" />
         </FormField>
       </ConfirmDialog>
+      {cambiarFecha && (factura && factura.estado !== "ANULADO" ? <CambiarFechaDialog comprobante={factura} onClose={() => setCambiarFecha(false)} /> : <CambiarFechaDialog notaPedido={np} onClose={() => setCambiarFecha(false)} />)}
     </div>
   );
 }

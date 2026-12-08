@@ -187,3 +187,35 @@ describe("5 y 6 · Materiales sueltos y presentaciones", () => {
     expect(db4.productos.find((p) => p.id === bolson.id)!.presentacionDeId).toBeUndefined();
   });
 });
+
+describe("13 · Cambiar la fecha de una factura", () => {
+  it("mueve la factura (y su vencimiento) con la venta, los remitos y los recibos del mismo día; no acepta fechas futuras", async () => {
+    const { cambiarFechaComprobante } = await import("@/server/servicios/ventas");
+    const db = await estado();
+    const dia = (iso: string) => new Date(new Date(iso).getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+    const f = db.comprobantes.find((c) => {
+      if (c.tipo !== "FACTURA" || c.estado === "ANULADO" || c.arcaEstado === "AUTORIZADO" || !c.notaPedidoId) return false;
+      const np = db.notasPedido.find((n) => n.id === c.notaPedidoId);
+      return !!np && np.estado !== "ANULADA" && dia(np.fecha) === dia(c.fecha);
+    })!;
+    expect(f).toBeTruthy();
+    const np = db.notasPedido.find((n) => n.id === f.notaPedidoId)!;
+    const recibos = db.cobranzas.filter((c) => !c.anulado && dia(c.fecha) === dia(f.fecha) && c.imputaciones.length > 0 && c.imputaciones.every((i) => i.comprobanteId === f.id));
+    const nueva = new Date(new Date(f.fecha).getTime() - 3 * 86_400_000);
+    const nuevaDia = dia(nueva.toISOString());
+    const futura = await cambiarFechaComprobante(dueno, f.id, "2099-01-01", true);
+    expect(futura.ok).toBe(false);
+    const r = await cambiarFechaComprobante(dueno, f.id, nuevaDia, true);
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    const db2 = await estado();
+    const f2 = db2.comprobantes.find((c) => c.id === f.id)!;
+    expect(dia(f2.fecha)).toBe(nuevaDia);
+    if (f.vencimiento) expect(new Date(f2.vencimiento!).getTime() - new Date(f.vencimiento).getTime()).toBe(-3 * 86_400_000);
+    expect(dia(db2.notasPedido.find((n) => n.id === np.id)!.fecha)).toBe(nuevaDia);
+    for (const rc of recibos) expect(dia(db2.cobranzas.find((c) => c.id === rc.id)!.fecha)).toBe(nuevaDia);
+    // Volver a la fecha original deja todo como estaba.
+    const atras = await cambiarFechaComprobante(dueno, f.id, dia(f.fecha), true);
+    expect(atras.ok, atras.ok ? "" : atras.error).toBe(true);
+    expect((await estado()).comprobantes.find((c) => c.id === f.id)!.fecha).toBe(f.fecha);
+  });
+});

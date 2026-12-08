@@ -188,6 +188,8 @@ export const REGISTRO: Registro = {
       return { ...stockDe(np?.items.map((i) => i.productoId) ?? [], [np?.depositoId]), acopioIds: np?.acopioId ? [np.acopioId] : [] };
     },
   },
+  cambiarFechaComprobante: { modulo: "ventas", permiso: "ventas.editar", accionId: "cambiarFechaComprobante", rutas: [...R.ventas, ...R.finanzas] },
+  cambiarFechaVenta: { modulo: "ventas", permiso: "ventas.editar", accionId: "cambiarFechaVenta", rutas: [...R.ventas, ...R.finanzas] },
   recuperarVenta: { modulo: "ventas", permiso: "ventas.editar", accionId: "recuperarVenta", rutas: R.ventas },
   anularFactura: {
     modulo: "ventas",

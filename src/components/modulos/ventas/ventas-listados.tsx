@@ -3,7 +3,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Ban, HardHat, Plus, Receipt, Send, Undo2, Wallet } from "lucide-react";
+import { Ban, CalendarDays, HardHat, Plus, Receipt, Send, Undo2, Wallet } from "lucide-react";
 import { reintentarArca } from "@/server/actions/arca";
 import { useStore } from "@/store";
 import { useDb, usePuede, useSucursalActiva, useVeCircuito2 } from "@/store/selectors";
@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { formatDate, formatMoney } from "@/lib/format";
+import { medir } from "@/capacitacion";
 import { PRESETS_LISTADO, periodoDesdePreset, type Periodo } from "@/lib/periodos";
 import { cn } from "@/lib/utils";
 import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
@@ -114,6 +115,8 @@ export function AccionesComprobante({ comprobante: c, onAnulado }: { comprobante
   const [enviando, setEnviando] = React.useState(false);
   const [anular, setAnular] = React.useState(false);
   const [motivo, setMotivo] = React.useState("");
+  const [fecha, setFecha] = React.useState(false);
+  const puedeEditar = usePuede("ventas.editar");
   const reintentar = async () => {
     setEnviando(true);
     const r = await reintentarArca(c.id);
@@ -126,6 +129,10 @@ export function AccionesComprobante({ comprobante: c, onAnulado }: { comprobante
       {c.circuito === 1 && c.arcaEstado === "PENDIENTE" && c.estado !== "ANULADO" && puedeFacturar && (
         <Button variant="secondary" loading={enviando} onClick={reintentar}><Send /> Enviar a ARCA</Button>
       )}
+      {c.tipo !== "SALDO_A_FAVOR" && c.estado !== "ANULADO" && puedeEditar && (
+        <Button variant="secondary" onClick={() => setFecha(true)}><CalendarDays /> Cambiar fecha</Button>
+      )}
+      {fecha && <CambiarFechaDialog comprobante={c} onClose={() => setFecha(false)} />}
       {c.tipo === "FACTURA" && c.estado !== "ANULADO" && puedeAnular && (
         <Button variant="ghost" className="text-danger" onClick={() => setAnular(true)}><Ban /> Anular</Button>
       )}
@@ -139,7 +146,6 @@ export function AccionesComprobante({ comprobante: c, onAnulado }: { comprobante
               <Button variant="secondary" onClick={() => setAnular(false)}>Volver</Button>
               <Button
                 variant="danger"
-                disabled={!motivo.trim()}
                 onClick={async () => {
                   const r = await useStore.getState().anularFactura(c.id, motivo.trim());
                   if (!r.ok) return toast.error(r.error);
@@ -152,10 +158,66 @@ export function AccionesComprobante({ comprobante: c, onAnulado }: { comprobante
             </>
           }
         >
-          <FormField label="Motivo" required htmlFor="anf-m"><Input id="anf-m" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></FormField>
+          <FormField label="Motivo (opcional)" htmlFor="anf-m"><Input id="anf-m" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></FormField>
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** Día (AAAA-MM-DD) de una fecha en hora argentina, para el input de fecha. */
+const diaAR = (iso: string) => new Date(new Date(iso).getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+
+/**
+ * Cambiar la fecha de una factura (o de una venta sin factura). Por defecto mueve con ella lo que
+ * se cargó el mismo día: la venta, sus remitos y los recibos que solo la cobran.
+ */
+export function CambiarFechaDialog({ comprobante, notaPedido, onClose }: { comprobante?: Comprobante; notaPedido?: NotaPedido; onClose: () => void }) {
+  const base = comprobante ?? notaPedido!;
+  const [fecha, setFecha] = React.useState(diaAR(base.fecha));
+  const [vinculados, setVinculados] = React.useState(true);
+  const [guardando, setGuardando] = React.useState(false);
+  const conVenta = !!(comprobante?.notaPedidoId || notaPedido);
+  const conCae = comprobante?.arcaEstado === "AUTORIZADO";
+  const hoy = diaAR(new Date().toISOString());
+  const guardar = async () => {
+    setGuardando(true);
+    const r = await medir(comprobante ? "cambiarFechaComprobante" : "cambiarFechaVenta", {}, () =>
+      comprobante ? useStore.getState().cambiarFechaComprobante(comprobante.id, fecha, vinculados) : useStore.getState().cambiarFechaVenta(notaPedido!.id, fecha, vinculados),
+    );
+    setGuardando(false);
+    if (!r.ok) return toast.error(r.error);
+    toast.success(`Fecha cambiada al ${formatDate(`${fecha}T12:00:00-03:00`)}: ${r.data.cambiados.join(", ")}`);
+    onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        size="sm"
+        title={`Cambiar la fecha${comprobante ? ` de ${comprobante.numero}` : notaPedido?.numero ? ` de ${notaPedido.numero}` : ""}`}
+        description={`Hoy figura el ${formatDate(base.fecha)}.`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={onClose}>Volver</Button>
+            <Button loading={guardando} disabled={conCae || !fecha || fecha > hoy || fecha === diaAR(base.fecha)} onClick={guardar}>Cambiar fecha</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {conCae && <p className="rounded-control bg-warning-soft px-3 py-2 text-[13px] text-warning">Está autorizada en ARCA (con CAE): la fecha fiscal no se puede cambiar. Anulala con nota de crédito y volvé a facturar.</p>}
+          <FormField label="Fecha nueva" htmlFor="cf-fecha">
+            <Input id="cf-fecha" type="date" max={hoy} value={fecha} onChange={(e) => setFecha(e.target.value)} />
+          </FormField>
+          {conVenta && (
+            <label className="flex items-start gap-2 text-[13px]">
+              <input type="checkbox" className="mt-0.5" checked={vinculados} onChange={(e) => setVinculados(e.target.checked)} />
+              <span>También la venta, sus remitos y los recibos que se cargaron ese mismo día con esta factura (el vencimiento se corre igual).</span>
+            </label>
+          )}
+          <p className="text-[12px] text-muted">El kardex de stock conserva la fecha en que se registró cada movimiento.</p>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

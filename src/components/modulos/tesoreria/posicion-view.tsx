@@ -153,7 +153,7 @@ export function PosicionView() {
                     <tr className="border-t border-border"><Td><Link href="/cuentas-corrientes/cheques" className="font-medium hover:underline">Cheques físicos</Link></Td><Td right className="font-semibold">{formatMoney(pos.chequesFisicos.total)}</Td><Td right className="text-muted">{pos.chequesFisicos.cheques.length || ""}</Td></tr>
                   </tbody>
                 </Tabla>
-                <p className="text-[12px] text-muted">El titular de cada cuenta se indica en Configuración → Razones sociales y bancos. «A debitar»: cheques propios y cuotas que todavía no salieron.</p>
+                <p className="text-[12px] text-muted">El titular de cada cuenta se indica en Configuración → Razones sociales y bancos. «A debitar»: cheques propios que el banco todavía no debitó.</p>
               </CardContent>
             </Card>
 
@@ -226,13 +226,13 @@ export function PosicionView() {
                 <tbody>
                   {(todosProv ? pos.proveedores : pos.proveedores.slice(0, LIMITE)).map((p) => (
                     <tr key={p.proveedorId} className="border-t border-border">
-                      <Td>
+                      <Td className="min-w-[200px]">
                         <Link href={`/cuentas-corrientes/proveedores/${p.proveedorId}`} className="hover:underline">{p.nombre}</Link>
-                        {p.facturas[0] && <span className="block text-[11px] text-muted">Próximo vencimiento {formatDate(p.facturas[0].vencimiento)} · {formatMoney(p.facturas[0].saldo, { decimals: false })}</span>}
+                        {p.facturas[0] && <span className="block text-[11px] text-muted">Vence {formatDate(p.facturas[0].vencimiento)} · {formatMoney(p.facturas[0].saldo, { decimals: false })}</span>}
                       </Td>
                       <Td right className={cn("font-medium", p.saldo < 0 && "text-success")}>{formatMoney(p.saldo, { decimals: false })}</Td>
                       <Td right className={p.vencido ? "text-danger" : "text-muted"}>{p.vencido ? formatMoney(p.vencido, { decimals: false }) : "—"}</Td>
-                      <Td right className="text-muted">
+                      <Td right className="whitespace-nowrap text-muted">
                         {p.acopioDeuda > 0.009 && <span className="block">debemos {formatMoney(p.acopioDeuda, { compact: true })}</span>}
                         {p.acopioARetirar > 0.009 && <Link href="/proveedores/acopios" className="block hover:underline">a retirar {formatMoney(p.acopioARetirar, { compact: true })}</Link>}
                         {!(p.acopioDeuda > 0.009) && !(p.acopioARetirar > 0.009) && "—"}
@@ -259,18 +259,17 @@ export function PosicionView() {
               <p className="py-6 text-center text-[13px] text-muted">No hay cheques rechazados sin cobrar.</p>
             ) : (
               <Tabla>
-                <thead><tr className="text-[12px] text-muted"><Th>Cliente</Th><Th>Nº cheque</Th><Th>Fecha ND</Th><Th right>Importe</Th></tr></thead>
+                <thead><tr className="text-[12px] text-muted"><Th>Cliente · Nº cheque</Th><Th>Fecha ND</Th><Th right>Importe</Th></tr></thead>
                 <tbody>
                   {pos.rechazados.lista.map((r) => (
                     <tr key={r.cheque.id} className="border-t border-border">
-                      <Td><Link href={`/cuentas-corrientes/clientes/${r.cheque.clienteId}`} className="hover:underline">{r.clienteNombre}</Link></Td>
-                      <Td className="tnum">{r.cheque.numero}<span className="block text-[11px] text-muted">{r.cheque.banco}</span></Td>
+                      <Td><Link href={`/cuentas-corrientes/clientes/${r.cheque.clienteId}`} className="hover:underline">{r.clienteNombre}</Link><span className="block text-[11px] text-muted">Nº {r.cheque.numero} · {r.cheque.banco}</span></Td>
                       <Td className="tnum">{r.notaDebito ? <Link href={`/ventas/comprobantes?id=${r.notaDebito.id}`} className="hover:underline">{formatDate(r.notaDebito.fecha)}</Link> : formatDate(r.cheque.fechaRechazo ?? r.cheque.fechaCobro)}</Td>
-                      <Td right className="font-medium text-danger">{formatMoney(r.pendiente)}</Td>
+                      <Td right className="whitespace-nowrap font-medium text-danger">{formatMoney(r.pendiente, { decimals: false })}</Td>
                     </tr>
                   ))}
                 </tbody>
-                <tfoot><tr className="border-t border-border-strong font-semibold"><Td>Total</Td><Td /><Td /><Td right>{formatMoney(pos.rechazados.total)}</Td></tr></tfoot>
+                <tfoot><tr className="border-t border-border-strong font-semibold"><Td>Total</Td><Td /><Td right>{formatMoney(pos.rechazados.total)}</Td></tr></tfoot>
               </Tabla>
             )}
           </CardContent>

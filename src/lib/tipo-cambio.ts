@@ -82,8 +82,9 @@ export const formatTipoCambioCorto = (n: number) => `USD ${formatNumber(n, 0)}`;
 export const aDolares = (pesos: number, tc: number | null | undefined) => (tc && tc > 0 ? pesos / tc : 0);
 
 /** Línea de impresión de documentos en USD. */
-export function textoTipoCambioAplicado(valor: number, fecha: string | undefined, fuente = "BNA"): string {
-  return `Tipo de cambio aplicado: ${formatMoney(valor)} (${fuenteLabel(fuente)}, ${formatDate(fecha)})`;
+export function textoTipoCambioAplicado(valor: number, fecha: string | undefined, fuente: string | null = "BNA"): string {
+  // fuente null: el valor pudo cargarse a mano (ventas), no se atribuye al banco.
+  return `Tipo de cambio aplicado: ${formatMoney(valor)} (${fuente ? `${fuenteLabel(fuente)}, ` : ""}${formatDate(fecha)})`;
 }
 
 /** "lunes 06/10". */

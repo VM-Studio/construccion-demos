@@ -6,6 +6,7 @@ import {
   formatearDoc,
   numeradoresDesde,
   numeroCorto,
+  numeroDocManual,
   parsearNumeroDoc,
   reservarNumeroDoc,
 } from "@/domain/numeracion";
@@ -244,5 +245,22 @@ describe("filasNumeracion", () => {
   it("sucursales con el mismo punto de venta no duplican filas; sin sucursales solo quedan las centrales", () => {
     expect(filasNumeracion({}, [SUCURSALES[0], SUCURSALES[0]])).toHaveLength(9 * 2 + 1 + 2 + 6 + 3);
     expect(filasNumeracion({}, [])).toHaveLength(6 + 3);
+  });
+});
+
+describe("numeroDocManual (comprobantes de otro sistema)", () => {
+  it("respeta el punto de venta escrito, como en Colppy", () => {
+    expect(numeroDocManual("F", 2, "9999-00006829", "0001")).toEqual({ numero: "F2 9999-00006829" });
+    expect(numeroDocManual("RM", 2, "9999-00004706", "00016")).toEqual({ numero: "RM2 9999-00004706" });
+  });
+  it("completa los cortos y unifica el del sistema", () => {
+    expect(numeroDocManual("RM", 1, "16-1234", "00016")).toEqual({ numero: "RM1 00016-00001234" });
+    expect(numeroDocManual("RM", 1, "0016-1234", "00016")).toEqual({ numero: "RM1 00016-00001234" });
+    expect(numeroDocManual("F", 1, "3-4568", "0001")).toEqual({ numero: "F1 0003-00004568" });
+    expect(numeroDocManual("F", 1, "4568", "0001")).toEqual({ numero: "F1 0001-00004568" });
+  });
+  it("rechaza lo que no es un número", () => {
+    expect("error" in numeroDocManual("F", 1, "abc", "0001")).toBe(true);
+    expect("error" in numeroDocManual("F", 1, "0001-0", "0001")).toBe(true);
   });
 });

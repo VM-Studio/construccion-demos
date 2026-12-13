@@ -69,6 +69,7 @@ export const MODULOS: Modulo[] = [
       p("remitos-venta", "Remitos de venta", "/remitos?tipo=venta", "remitos.ver"),
       p("recibos", "Recibos (entrada de fondos)", "/ventas/recibos", "ctacte.ver"),
       p("listas-precios", "Listas de precios", "/ventas/listas-precios", "productos.ver"),
+      p("vendedores", "Vendedores", "/ventas/vendedores", "clientes.ver"),
       p("devoluciones", "Devoluciones", "/ventas/devoluciones", "ventas.ver"),
       p("mercado-libre", "Mercado Libre", "/ventas/mercado-libre", "ventas.ver"),
       p("anuladas", "Ventas anuladas", "/ventas/anuladas", "ventas.ver"),

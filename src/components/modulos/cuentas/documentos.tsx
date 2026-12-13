@@ -3,7 +3,6 @@
 import { useDb } from "@/store/selectors";
 import type { Cobranza, Comprobante, PagoProveedor, Unidad } from "@/domain/types";
 import { presentarLinea } from "@/lib/lineas";
-import { importeLinea } from "@/domain/ventas";
 import { round2 } from "@/lib/utils";
 import { urlQrArca } from "@/lib/arca-qr";
 import { QrArca } from "@/components/shared/qr-arca";
@@ -121,11 +120,13 @@ export function ComprobanteDocumento({ comprobante: c }: { comprobante: Comproba
   const pedido = c.notaPedidoId ? db.notasPedido.find((p) => p.id === c.notaPedidoId) : undefined;
   const acopio = c.acopioId ? db.acopios.find((a) => a.id === c.acopioId) : undefined;
   const autorizado = c.circuito === 1 && c.arcaEstado === "AUTORIZADO";
-  const leyenda = c.estado === "ANULADO" ? "ANULADO" : c.circuito === 2 ? "Documento interno" : autorizado ? "Factura electrónica" : "Pendiente de autorización ARCA";
-  const items: { productoId: string; cantidad: number; precioUnitario: number; descuentoPct?: number; unidadVenta?: Unidad }[] = c.items ?? [];
+  // F1 cargada con su número de otro sistema (Colppy): el CAE está en el original.
+  const externa = c.circuito === 1 && c.arcaEstado === "NO_APLICA" && c.estado !== "ANULADO";
+  const leyenda = c.estado === "ANULADO" ? "ANULADO" : c.circuito === 2 ? "Documento interno" : autorizado ? "Factura electrónica" : externa ? "Emitida en otro sistema" : "Pendiente de autorización ARCA";
+  const items: { productoId: string; cantidad: number; precioUnitario: number; descuentoPct?: number; unidadVenta?: Unidad; cantidadVenta?: number }[] = c.items ?? [];
   const cli = db.clientes.find((x) => x.id === c.clienteId);
   // Descuento general de la venta: las líneas suman más que el neto facturado.
-  const sumaLineas = round2(items.reduce((a, i) => a + importeLinea(i), 0));
+  const sumaLineas = round2(items.reduce((a, i) => a + presentarLinea(i, prod(i.productoId)).importe, 0));
   const descuentoGeneral = items.length ? round2(sumaLineas - c.subtotal) : 0;
   const pctGeneral = pedido?.descuentoPct || (sumaLineas ? (descuentoGeneral / sumaLineas) * 100 : 0);
   const conDescuento = descuentoGeneral > 0.009 && (!!pedido?.descuentoPct || descuentoGeneral >= Math.max(1, sumaLineas * 0.001));
@@ -149,7 +150,7 @@ export function ComprobanteDocumento({ comprobante: c }: { comprobante: Comproba
           </div>
         </div>
       }
-      pie={c.circuito === 1 ? (autorizado ? `CAE ${c.cae} · Vto. CAE ${formatDate(c.caeVencimiento)}` : "Factura pendiente de autorización en ARCA.") : "Documento interno. No válido como comprobante fiscal."}
+      pie={c.circuito === 1 ? (autorizado ? `CAE ${c.cae} · Vto. CAE ${formatDate(c.caeVencimiento)}` : externa ? "Copia de un comprobante emitido en otro sistema: el CAE figura en el original." : "Factura pendiente de autorización en ARCA.") : "Documento interno. No válido como comprobante fiscal."}
     >
       {items.length > 0 ? (
         <PrintTable
@@ -157,7 +158,7 @@ export function ComprobanteDocumento({ comprobante: c }: { comprobante: Comproba
           rows={items.map((i) => {
             const p = prod(i.productoId);
             const l = presentarLinea(i, p);
-            return [p?.codigo, p?.nombre, l.texto, formatMoney(l.precio), `${i.descuentoPct ?? 0} %`, formatMoney(importeLinea(i))];
+            return [p?.codigo, p?.nombre, l.texto, formatMoney(l.precio), `${i.descuentoPct ?? 0} %`, formatMoney(l.importe)];
           })}
         />
       ) : (

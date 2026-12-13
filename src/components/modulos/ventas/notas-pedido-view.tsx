@@ -1,4 +1,5 @@
 "use client";
+import { opcionesVendedor } from "@/domain/vendedores";
 import { FiltroRazonSocial, coincideRazonSocial } from "@/components/shared/multiempresa";
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -142,7 +143,7 @@ export function NotasPedidoView() {
             <div className="w-[160px]"><Select size="sm" aria-label="Forma de pago" value={forma} onValueChange={setForma} options={[{ value: "", label: "Toda forma de pago" }, ...Object.entries({ CONTADO: "Contado", CUENTA_CORRIENTE: "Cuenta corriente", ACOPIO: "Acopio" }).map(([value, label]) => ({ value, label }))]} /></div>
             <div className="w-[130px]"><Select size="sm" aria-label="Circuito" value={circuito} onValueChange={setCircuito} options={[{ value: "", label: "AC1 y AC2" }, { value: "1", label: "AC1 · Fiscal" }, ...(veC2 ? [{ value: "2", label: "AC2 · Interno" }] : [])]} /></div>
             <div className="w-[150px]"><Select size="sm" aria-label="Estado" value={estado} onValueChange={setEstado} options={[{ value: "", label: "Todos los estados" }, { value: "BORRADOR", label: "Borrador" }, { value: "PENDIENTE", label: "Pendiente" }, { value: "ENTREGADA_PARCIAL", label: "Entregada parcial" }, { value: "ENTREGADA", label: "Entregada" }, { value: "ANULADA", label: "Anulada" }]} /></div>
-            <div className="w-[150px]"><Select size="sm" aria-label="Vendedor" value={vendedor} onValueChange={setVendedor} options={[{ value: "", label: "Todos los vendedores" }, ...db.usuarios.filter((u) => u.rol === "VENTAS").map((u) => ({ value: u.id, label: u.nombre }))]} /></div>
+            <div className="w-[150px]"><Select size="sm" aria-label="Vendedor" value={vendedor} onValueChange={setVendedor} options={opcionesVendedor(db.usuarios, [...new Set(db.notasPedido.map((n) => n.vendedorId))], "Todos los vendedores")} /></div>
             <FiltroRazonSocial value={razon} onChange={setRazon} />
           </>
         }

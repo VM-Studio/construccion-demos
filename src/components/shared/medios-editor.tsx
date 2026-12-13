@@ -68,7 +68,7 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
   const cajas = db.cajas.filter((c) => c.activa).sort((a, b) => a.orden - b.orden);
   const hayRazones = (db.razonesSociales ?? []).some((r) => r.activa);
   const up = (id: string, patch: Partial<FilaMedio>) => onChange(medios.map((m) => (m._id === id ? { ...m, ...patch } : m)));
-  const opts = opcionesMedio ?? opciones(MEDIO_PAGO_LABEL).filter((o) => (!sinComision || o.value !== "COMISION") && (permitirCheques || (o.value !== "CHEQUE" && o.value !== "ECHEQ")));
+  const opts = opcionesMedio ?? opciones(MEDIO_PAGO_LABEL).filter((o) => o.value !== "COMPENSACION" && (!sinComision || o.value !== "COMISION") && (permitirCheques || (o.value !== "CHEQUE" && o.value !== "ECHEQ")));
   const cajasDe = (usd: boolean) => cajas.filter((c) => aceptaMoneda(c, usd ? "USD" : "ARS"));
   return (
     <div className="space-y-2">

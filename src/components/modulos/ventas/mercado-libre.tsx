@@ -4,6 +4,7 @@
  * stock y, cuando Mercado Pago acredita la plata, se registra lo acreditado y la diferencia queda
  * como comisión (así la factura queda cancelada aunque no entre el total).
  */
+import { cantidadExacta } from "@/domain/unidades";
 import * as React from "react";
 import { toast } from "sonner";
 import { Plus, ShoppingBag, Wallet } from "lucide-react";
@@ -101,7 +102,7 @@ function NuevaVentaMLDialog({ onClose }: { onClose: () => void }) {
   const [acreditado, setAcreditado] = React.useState(false);
   const [neto, setNeto] = React.useState(0);
   const [cargando, setCargando] = React.useState(false);
-  const t = calcularTotales(items.map((i) => ({ cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct })), 0, circuito === 1 ? db.config.ivaPct : 0);
+  const t = calcularTotales(items.map((i) => ({ cantidad: cantidadExacta(i, db.productos.find((p) => p.id === i.productoId)), precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct })), 0, circuito === 1 ? db.config.ivaPct : 0);
   const crear = async () => {
     if (!comprador.nombre.trim()) return toast.error("Cargá el nombre del comprador.");
     if (!items.length) return toast.error("Agregá lo que se vendió.");
@@ -117,7 +118,7 @@ function NuevaVentaMLDialog({ onClose }: { onClose: () => void }) {
         circuito,
         origen: "NUEVA",
         formaPago: "CUENTA_CORRIENTE",
-        items: items.map((i) => ({ productoId: i.productoId, cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta })),
+        items: items.map((i) => ({ productoId: i.productoId, cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta })),
         descuentoPct: 0,
         pendienteEntrega: false,
         modalidadEntrega: "RETIRA",

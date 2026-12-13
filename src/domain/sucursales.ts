@@ -134,7 +134,8 @@ export function resumenSucursal(db: Datos & Pick<EstadoInicial, "stock" | "produ
     ventas: r2(nps.reduce((a, n) => a + n.total, 0)),
     cantidadVentas: nps.length,
     facturado: r2(facturas.reduce((a, c) => a + (c.tipo === "NOTA_CREDITO" ? -1 : 1) * c.total, 0)),
-    cobrado: r2(db.cobranzas.filter((c) => !c.anulado && c.sucursalId === sucursal.id && enPeriodo(c.fecha)).reduce((a, c) => a + c.total, 0)),
+    // Lo cobrado de verdad (sin compensaciones de cuentas).
+    cobrado: r2(db.cobranzas.filter((c) => !c.anulado && c.sucursalId === sucursal.id && enPeriodo(c.fecha)).reduce((a, c) => a + c.total - c.medios.filter((m) => m.medio === "COMPENSACION").reduce((b, m) => b + m.importe, 0), 0)),
     ingresosMercaderia: movs.filter((m) => m.signo === 1).length,
     egresosMercaderia: movs.filter((m) => m.signo === -1).length,
   };

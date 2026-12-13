@@ -118,6 +118,7 @@ export function destinosDeMedios(medios: MedioCobro[], bancos: Banco[] = [], caj
       return { cuenta: `${caja(m.cajaId) ?? "Caja"} · ${usd ? "dólares" : "efectivo"}`, cajaId: m.cajaId, moneda: usd ? "USD" : "ARS", importe: r2(m.importe), ...(usd ? { importeME: m.importeME } : {}) };
     }
     if (m.medio === "COMISION") return { cuenta: "Comisión / retención", importe: r2(m.importe) };
+    if (m.medio === "COMPENSACION") return { cuenta: `Compensación de cuentas${m.referencia ? ` · ${m.referencia}` : ""}`, importe: r2(m.importe) };
     if (m.medio === "CHEQUE" || m.medio === "ECHEQ") {
       const tipo = m.medio === "ECHEQ" ? "eCheq" : "Cheque";
       if (salida && !m.chequeId) return { cuenta: `${tipo} propio${banco(m.bancoId) ? ` · ${banco(m.bancoId)}` : ""}${m.numeroCheque ? ` Nº ${m.numeroCheque}` : ""}`, bancoId: m.bancoId, importe: r2(m.importe) };

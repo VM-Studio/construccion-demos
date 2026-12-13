@@ -27,6 +27,11 @@ import { estadoPrestamo } from "../src/domain/prestamos";
 import { calendarioVencimientos, proyeccionBancos } from "../src/domain/vencimientos";
 import { movimientosDeFondos, posicionFinanciera } from "../src/domain/posicion";
 import { listaCobros, listaPagos } from "../src/domain/listas";
+import { barrasPorTonelada, baseDesdeBarras } from "../src/domain/unidades";
+import { presentarLinea, presentarItemRemito } from "../src/lib/lineas";
+import { saldoProveedor } from "../src/domain/cuentasCorrientes";
+import { proveedorDeCliente } from "../src/domain/compensaciones";
+import { porRazonSocial } from "../src/domain/tesoreria";
 
 const motor = crearMotorMemoria(crearSeed(new Date()));
 const s = () => motor;
@@ -794,6 +799,97 @@ console.log("\n16) Lista de pagos y lista de cobros: marcar pagado / cobrado con
   paso("Deshacer la OP", m.anularPagoProveedor(op.id, "Error"));
   paso("Deshacer el alquiler", m.anularPagoVencimiento(vPend.refId));
   check("El banco recupera los dos pagos", r2(saldo() - s3) === r2(parcial + 200_000));
+  const res = verificarIntegridad(m.db);
+  check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
+}
+
+console.log("\n17) Pedido de los dueños (11/12/2026): 50 barras, dólar a mano, facturas de Colppy, vendedores y compensación de cuentas");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const hoy = new Date().toISOString();
+  const cli = m.db.clientes.find((c) => c.activo && c.codigo !== "MELI")!;
+  const base = { clienteId: cli.id, sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, origen: "NUEVA" as const, descuentoPct: 0, modalidadEntrega: "RETIRA" as const };
+  const forzar = { forzarSinDisponible: true, excepcionCredito: true };
+
+  // Punto 6: 50 barras de hierro del 10 (en toneladas) con la calculadora → se ven y facturan 50 barras.
+  // Como el de Corralon Parra: hierro del 10 que se lleva en toneladas (135 barras por tn).
+  const hId = paso("Hierro del 10 por tonelada", m.duplicarProducto("prod_20104", { codigo: "HTN10", nombre: "HIERRO 10 MM (TN)", unidad: "TN" }));
+  const hierro = m.db.productos.find((p) => p.id === hId)!;
+  paso("Inventario inicial: 5 tn", m.crearAjuste({ depositoId: "dep_central", items: [{ productoId: hId, cantidad: 5, signo: 1, motivo: "INVENTARIO_INICIAL", costoUnitario: 1_500_000 }] }));
+  const bpt = barrasPorTonelada(hierro)!;
+  const porBarra = 15154.41;
+  const l = baseDesdeBarras(50, hierro);
+  const v = paso(`Venta de 50 barras de ${hierro.nombre} (${bpt} por tn)`, m.crearVenta({ ...base, circuito: 1, formaPago: "CUENTA_CORRIENTE", pendienteEntrega: false, items: [{ productoId: hierro.id, cantidad: l.cantidad, unidadVenta: l.unidadVenta, cantidadVenta: l.cantidadVenta, precioUnitario: r2(porBarra * bpt) }] }, forzar, { retiraAhora: true, facturar: true }));
+  const np = m.db.notasPedido.find((n) => n.id === v.npId)!;
+  const it = np.items[0];
+  const pl = presentarLinea(it, hierro);
+  check("La NP muestra 50 barras a $ 15.154,41", pl.cantidad === 50 && Math.abs(pl.precio - porBarra) < 0.01, `${pl.cantidad} × ${pl.precio}`);
+  check("El importe es 50 × 15.154,41 = $ 757.720,50", Math.abs(pl.importe - 757720.5) < 0.01 && Math.abs(np.monto - 757720.5) < 0.01, `${pl.importe} / ${np.monto}`);
+  const fac = m.db.comprobantes.find((c) => c.id === v.facturaId)!;
+  check("La factura lleva 50 barras y el neto exacto", fac.items?.[0]?.cantidadVenta === 50 && Math.abs(fac.subtotal - 757720.5) < 0.01, `${fac.items?.[0]?.cantidadVenta} · ${fac.subtotal}`);
+  const rm = m.db.remitos.find((r) => r.id === v.remitoId)!;
+  const pr = presentarItemRemito(rm.items[0], np, hierro);
+  check("El remito dice 50 barras (no 0,37 tn)", pr.cantidad === 50 && pr.texto.includes("barras"), pr.texto);
+
+  paso("El cliente factura en USD", m.guardarCliente({ ...cli, facturaEnUSD: true }, cli.id));
+  // Punto 3: venta en dólares con el tipo de cambio cargado a mano.
+  const vUsd = paso("Venta en dólares con tipo de cambio $ 1.234,56 cargado a mano", m.crearVenta({ ...base, circuito: 2, formaPago: "CUENTA_CORRIENTE", pendienteEntrega: true, moneda: "USD", tipoCambio: 1234.56, items: [{ productoId: hierro.id, cantidad: 1, precioUnitario: 1234.56 * 100 }] }, forzar, {}));
+  check("La venta guarda el dólar elegido", m.db.notasPedido.find((n) => n.id === vUsd.npId)!.tipoCambioAplicado === 1234.56);
+
+  // Punto 4: factura y remito emitidos en Colppy, con su número, sin ARCA y sin mover stock.
+  const posM = (pid: string) => posicionesDe(m.db).get(pid)!.porDeposito["dep_central"];
+  const fis = posM(hierro.id).fisico;
+  const ext = paso("Copiar una venta de Colppy con su factura y remito", m.crearVenta({ ...base, circuito: 1, formaPago: "CUENTA_CORRIENTE", pendienteEntrega: false, items: [{ productoId: hierro.id, cantidad: 1, precioUnitario: 1000 }] }, forzar, { retiraAhora: true, facturar: true, comprobanteExterno: { numeroFactura: "A 0003-00001234", numeroRemito: "0003-00000555" } }));
+  const fx = m.db.comprobantes.find((c) => c.id === ext.facturaId)!;
+  check("Factura con el número de Colppy y sin enviar a ARCA", fx.numero === "F1 0003-00001234" && fx.arcaEstado === "NO_APLICA", `${fx.numero} · ${fx.arcaEstado}`);
+  check("Remito con el número de Colppy", (ext.remitoNumero ?? "").endsWith("-00000555"), ext.remitoNumero);
+  check("No descuenta stock (ya salió en el otro sistema)", posM(hierro.id).fisico === fis, `${fis} → ${posM(hierro.id).fisico}`);
+  rechaza("El mismo número de factura no se repite", m.crearVenta({ ...base, circuito: 1, formaPago: "CUENTA_CORRIENTE", pendienteEntrega: true, items: [{ productoId: hierro.id, cantidad: 1, precioUnitario: 1000 }] }, forzar, { facturar: true, comprobanteExterno: { numeroFactura: "0003-00001234" } }));
+  const vUsdExt = paso("Factura en dólares de Colppy con su tipo de cambio", m.crearVenta({ ...base, circuito: 1, formaPago: "CUENTA_CORRIENTE", pendienteEntrega: true, moneda: "USD", tipoCambio: 1111, items: [{ productoId: hierro.id, cantidad: 1, precioUnitario: 1111 * 10 }] }, forzar, { facturar: true, comprobanteExterno: { numeroFactura: "0003-00001300" } }));
+  check("Guarda número y tipo de cambio", m.db.comprobantes.find((c) => c.id === vUsdExt.facturaId)!.numero === "F1 0003-00001300" && m.db.notasPedido.find((n) => n.id === vUsdExt.npId)!.tipoCambioAplicado === 1111);
+
+  // Punto 2: vendedores con sus clientes.
+  const u = m.db.usuarios.find((x) => x.activo && x.rol !== "VENTAS" && x.id !== "usr_felipe")!;
+  paso(`Marcar a ${u.nombre} como vendedor`, m.marcarVendedor(u.id, true));
+  const otros = m.db.clientes.filter((c) => c.activo).slice(0, 3).map((c) => c.id);
+  paso("Asignarle 3 clientes", m.asignarClientesVendedor(u.id, otros));
+  check("Los 3 clientes quedan con su vendedor", otros.every((id) => m.db.clientes.find((c) => c.id === id)!.vendedorId === u.id));
+  rechaza("No se desmarca un vendedor con clientes", m.marcarVendedor(u.id, false));
+  paso("Quitarle los clientes", m.asignarClientesVendedor(null, otros));
+  paso("Ahora sí se desmarca", m.marcarVendedor(u.id, false));
+
+  // Punto 5: cliente que también es proveedor (mismo CUIT) → compensar cuentas.
+  const cuit = generarCUIT("20", 31555777);
+  const nahuel = paso("Cliente NAHUEL GUZMAN", m.guardarCliente({ ...cli, codigo: "", razonSocial: "NAHUEL GUZMAN", nombreFantasia: undefined, cuit, vendedorId: undefined, proveedorId: undefined }));
+  const provN = paso("El mismo como proveedor", m.guardarProveedor({ codigo: "", razonSocial: "NAHUEL GUZMAN", tipo: "DISTRIBUIDOR", cuit, condicionIVA: "RI", circuitoHabitual: 1, email: "", telefono: "", direccion: "", contacto: "", plazoEntregaDias: 5, condicionPago: "CTA_CTE_30", unidadNegocioIds: ["un_cor"], activo: true }));
+  check("Se reconocen por el CUIT", proveedorDeCliente(m.db.clientes.find((c) => c.id === nahuel), m.db.proveedores)?.id === provN);
+  const d1 = paso("Nos debe $ 300.000", m.cargarSaldoInicial({ tipo: "cliente", entidadId: nahuel, importe: 300_000, fecha: hoy, circuito: 1 }));
+  const d2 = paso("Nos debe $ 50.000 más", m.cargarSaldoInicial({ tipo: "cliente", entidadId: nahuel, importe: 50_000, fecha: hoy, circuito: 2 }));
+  const p1 = paso("Le debemos $ 120.000", m.cargarSaldoInicial({ tipo: "proveedor", entidadId: provN, importe: 120_000, fecha: hoy, circuito: 1 }));
+  const cajaAntes = m.db.movimientosCaja.length;
+  const bancosAntes = movimientosDeBanco(m.db).length;
+  rechaza("Si no son iguales los dos lados, no", m.compensarCuentas({ clienteId: nahuel, proveedorId: provN, deudasCliente: [{ comprobanteId: d1.comprobanteId, importe: 100_000 }], deudasProveedor: [{ comprobanteId: p1.comprobanteId, importe: 90_000 }] }));
+  rechaza("No más que el saldo de la factura", m.compensarCuentas({ clienteId: nahuel, proveedorId: provN, deudasCliente: [{ comprobanteId: d1.comprobanteId, importe: 130_000 }], deudasProveedor: [{ comprobanteId: p1.comprobanteId, importe: 130_000 }] }));
+  rechaza("La compensación no se carga como un cobro común", m.registrarCobranza({ clienteId: nahuel, circuito: 1, fecha: hoy, medios: [{ medio: "COMPENSACION", importe: 1000 }], imputaciones: [] }));
+  const cmp = paso("Compensar $ 100.000 contra la deuda de $ 50.000 y parte de la de $ 300.000", m.compensarCuentas({ clienteId: nahuel, proveedorId: provN, deudasCliente: [{ comprobanteId: d2.comprobanteId, importe: 50_000 }, { comprobanteId: d1.comprobanteId, importe: 50_000 }], deudasProveedor: [{ comprobanteId: p1.comprobanteId, importe: 100_000 }] }));
+  const sCli = () => saldoCliente(nahuel, m.db.comprobantes);
+  const sProv = () => saldoProveedor(provN, m.db.comprobantes);
+  check("El cliente pasa a deber $ 250.000", r2(sCli()) === 250_000, `${sCli()}`);
+  check("Le debemos $ 20.000", r2(sProv()) === 20_000, `${sProv()}`);
+  const rc = m.db.cobranzas.find((c) => c.id === cmp.reciboId)!;
+  const op = m.db.pagosProveedores.find((o) => o.id === cmp.ordenPagoId)!;
+  check("Recibo y orden de pago vinculados", rc.medios[0].referencia === op.numero && op.medios[0].referencia === rc.numero, `${rc.numero} ↔ ${op.numero}`);
+  check("No se mueve plata (ni caja ni bancos)", m.db.movimientosCaja.length === cajaAntes && movimientosDeBanco(m.db).length === bancosAntes);
+  const porRs = porRazonSocial(m.db, hoy.slice(0, 10), "9999");
+  check("No cuenta como cobrado ni pagado en tesorería", [...porRs.values()].every((x) => x.cobrado === 0 && x.pagado === 0) || ![...porRs.values()].some((x) => x.cobrado === 100_000 || x.pagado === 100_000));
+  paso("Anular el recibo", m.anularCobranza(rc.id, "Prueba"));
+  check("Se anula también la orden de pago", m.db.pagosProveedores.find((o) => o.id === op.id)!.anulado === true);
+  check("Las dos cuentas vuelven a deber lo de antes", r2(sCli()) === 350_000 && r2(sProv()) === 120_000, `${sCli()} / ${sProv()}`);
+  const cmp2 = paso("Compensar de nuevo, desde compras", m.compensarCuentas({ clienteId: nahuel, proveedorId: provN, deudasCliente: [{ comprobanteId: d1.comprobanteId, importe: 120_000 }], deudasProveedor: [{ comprobanteId: p1.comprobanteId, importe: 120_000 }], vincular: true }));
+  check("Quedan vinculados", m.db.clientes.find((c) => c.id === nahuel)!.proveedorId === provN);
+  paso("Anular desde la orden de pago", m.anularPagoProveedor(cmp2.ordenPagoId, "Prueba"));
+  check("Se anula también el recibo", m.db.cobranzas.find((c) => c.id === cmp2.reciboId)!.anulado === true && r2(sCli()) === 350_000 && r2(sProv()) === 120_000);
   const res = verificarIntegridad(m.db);
   check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
 }

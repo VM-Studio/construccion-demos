@@ -5,3 +5,5 @@ export const guardarCliente = servicio("guardarCliente");
 export const eliminarCliente = servicio("eliminarCliente");
 export const guardarObra = servicio("guardarObra");
 export const importarClientes = servicio("importarClientes");
+export const asignarClientesVendedor = servicio("asignarClientesVendedor");
+export const marcarVendedor = servicio("marcarVendedor");

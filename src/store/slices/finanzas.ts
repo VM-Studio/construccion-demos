@@ -40,9 +40,9 @@ export interface PagoInput {
  * Registra un recibo (RC1/RC2): imputa a comprobantes (facturas de venta o de acopio),
  * actualiza saldos y la cartera de cheques. Lo no imputado queda como saldo a favor.
  */
-export function registrarCobro(tx: Tx, data: CobranzaInput): Cobranza {
+export function registrarCobro(tx: Tx, data: CobranzaInput, interno: { compensacion?: boolean } = {}): Cobranza {
   const razonSocialId = validarRazonSocial(tx, data.razonSocialId);
-  const medios = mediosMultiempresa(tx, normalizarMedios(data.medios), razonSocialId);
+  const medios = mediosMultiempresa(tx, normalizarMedios(data.medios, true, interno.compensacion), razonSocialId);
   const total = r2(medios.reduce((a, m) => a + m.importe, 0));
   const imputaciones = data.imputaciones.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
   const imputado = r2(imputaciones.reduce((a, i) => a + i.importe, 0));
@@ -120,10 +120,10 @@ export function registrarCobro(tx: Tx, data: CobranzaInput): Cobranza {
  * Registra una orden de pago (OP1/OP2): imputa a facturas de compra, saca el efectivo de la caja,
  * entrega los cheques de terceros y, con banco elegido, sale del banco.
  */
-export function registrarOrdenPago(tx: Tx, data: PagoInput): PagoProveedor {
+export function registrarOrdenPago(tx: Tx, data: PagoInput, interno: { compensacion?: boolean } = {}): PagoProveedor {
 // Cheques propios: alcanza con la referencia (banco / número).
 const razonSocialId = validarRazonSocial(tx, data.razonSocialId);
-const medios = mediosMultiempresa(tx, normalizarMedios(data.medios, false), razonSocialId);
+const medios = mediosMultiempresa(tx, normalizarMedios(data.medios, false, interno.compensacion), razonSocialId);
 const total = r2(medios.reduce((a, m) => a + m.importe, 0));
 const imputaciones = data.imputaciones.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
 const imputado = r2(imputaciones.reduce((a, i) => a + i.importe, 0));
@@ -201,6 +201,97 @@ export function anularRecibo(tx: Tx, id: string, motivo: string) {
   tx.patch("cobranzas", cob.id, { anulado: true, motivoAnulacion: motivo.trim() });
   const cliente = tx.find("clientes", cob.clienteId);
   tx.auditar("Anuló recibo", "Cobranza", cob.id, `${cob.numero} · ${cliente?.razonSocial ?? ""} · ${formatMoney(cob.total)} · ${motivo.trim()}`);
+  // Compensación: la orden de pago del otro lado se anula con el recibo (las dos cuentas vuelven a deber).
+  for (const m of cob.medios)
+    if (m.medio === "COMPENSACION" && m.referencia) {
+      const op = tx.get("pagosProveedores").find((p) => !p.anulado && p.numero === m.referencia && p.medios.some((x) => x.medio === "COMPENSACION" && x.referencia === cob.numero));
+      if (op) anularOrdenPagoTx(tx, op.id, `Compensación anulada con el recibo ${cob.numero}`);
+    }
+}
+
+/** Anula una orden de pago: las facturas de compra vuelven a tener saldo y los cheques de terceros vuelven a cartera. */
+export function anularOrdenPagoTx(tx: Tx, id: string, motivo: string) {
+  const op = tx.must("pagosProveedores", id);
+  if (op.anulado) throw new ErrorNegocio("La orden de pago ya está anulada.");
+  if (!motivo.trim()) throw new ErrorNegocio("Indicá el motivo de la anulación.");
+  for (const ch of tx.get("cheques").filter((x) => x.pagoProveedorId === op.id))
+    tx.patch("cheques", ch.id, { estado: "EN_CARTERA", proveedorId: undefined, pagoProveedorId: undefined });
+  for (const i of op.imputaciones) {
+    desaplicarDeComprobante(tx, i.comprobanteId, i.importe);
+    const c = tx.find("comprobantes", i.comprobanteId);
+    const acp = c?.acopioProveedorId ? tx.find("acopiosProveedor", c.acopioProveedorId) : undefined;
+    if (acp?.ordenPagoIds.includes(op.id)) tx.patch("acopiosProveedor", acp.id, { ordenPagoIds: acp.ordenPagoIds.filter((x) => x !== op.id) });
+  }
+  anularMovimientosDe(tx, op.id, `Orden de pago anulada: ${motivo.trim()}`);
+  tx.patch("pagosProveedores", op.id, { anulado: true, motivoAnulacion: motivo.trim() });
+  const prov = tx.find("proveedores", op.proveedorId);
+  tx.auditar("Anuló orden de pago", "PagoProveedor", op.id, `${op.numero} · ${prov?.razonSocial ?? ""} · ${formatMoney(op.total)} · ${motivo.trim()}`);
+  // Compensación: el recibo del otro lado se anula con la orden de pago.
+  for (const m of op.medios)
+    if (m.medio === "COMPENSACION" && m.referencia) {
+      const rc = tx.get("cobranzas").find((c) => !c.anulado && c.numero === m.referencia && c.medios.some((x) => x.medio === "COMPENSACION" && x.referencia === op.numero));
+      if (rc) anularRecibo(tx, rc.id, `Compensación anulada con la orden de pago ${op.numero}`);
+    }
+}
+
+export interface CompensacionInput {
+  clienteId: string;
+  proveedorId: string;
+  fecha?: string;
+  /** Deudas del cliente que se cancelan (facturas, ND, saldos iniciales) y cuánto de cada una. */
+  deudasCliente: Imputacion[];
+  /** Facturas del proveedor que se cancelan y cuánto de cada una. Tiene que sumar lo mismo. */
+  deudasProveedor: Imputacion[];
+  observaciones?: string;
+  /** Deja vinculados cliente y proveedor (la próxima vez se sugiere solo). */
+  vincular?: boolean;
+}
+
+/**
+ * Compensa la cuenta corriente del cliente con la del proveedor (la misma persona o empresa): lo que
+ * nos debe se cancela contra lo que le debemos, por el mismo importe. Queda un recibo y una orden de
+ * pago con medio COMPENSACION, vinculados entre sí (anular uno anula el otro). No mueve plata.
+ */
+export function compensarCuentasTx(tx: Tx, data: CompensacionInput) {
+  const cli = tx.must("clientes", data.clienteId);
+  const prov = tx.must("proveedores", data.proveedorId);
+  const limpiar = (xs: Imputacion[]) => xs.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
+  const dc = limpiar(data.deudasCliente);
+  const dp = limpiar(data.deudasProveedor);
+  if (!dc.length || !dp.length) throw new ErrorNegocio("Elegí al menos una deuda de cada cuenta para compensar.");
+  const total = r2(dc.reduce((a, i) => a + i.importe, 0));
+  const totalP = r2(dp.reduce((a, i) => a + i.importe, 0));
+  if (Math.abs(total - totalP) > 0.009) throw new ErrorNegocio(`Lo que se cancela de cada cuenta tiene que ser igual: cliente ${formatMoney(total)}, proveedor ${formatMoney(totalP)}.`);
+  const fecha = data.fecha ?? tx.ahora;
+  if (fecha.slice(0, 10) > tx.ahora.slice(0, 10)) throw new ErrorNegocio("La fecha de la compensación no puede ser futura.");
+  const docs = (xs: Imputacion[], de: "cliente" | "proveedor") =>
+    xs.map((i) => {
+      const c = tx.must("comprobantes", i.comprobanteId);
+      if (de === "cliente" ? c.clienteId !== cli.id : c.proveedorId !== prov.id) throw new ErrorNegocio(`${c.numero} no es de ${de === "cliente" ? cli.razonSocial : prov.razonSocial}.`);
+      if (c.estado === "ANULADO" || c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") throw new ErrorNegocio(`${c.numero} no es una deuda para compensar.`);
+      if (i.importe > c.saldoPendiente + 0.009) throw new ErrorNegocio(`De ${c.numero} quedan ${formatMoney(c.saldoPendiente)}: no se puede compensar más.`);
+      return c;
+    });
+  const cs = docs(dc, "cliente");
+  const ps = docs(dp, "proveedor");
+  // Circuito: el de la deuda de mayor importe de cada lado.
+  const circuitoDe = (xs: Imputacion[], cmp: Comprobante[]) => cmp[xs.reduce((m, x, k) => (x.importe > xs[m].importe ? k : m), 0)].circuito;
+  const detalle = `Compensación de cuentas corrientes con ${prov.razonSocial} (proveedor) · ${cli.razonSocial} (cliente)`;
+  const rc = registrarCobro(
+    tx,
+    { clienteId: cli.id, circuito: circuitoDe(dc, cs), fecha, medios: [{ medio: "COMPENSACION", importe: total, referencia: "" }], imputaciones: dc, observaciones: [detalle, data.observaciones?.trim()].filter(Boolean).join(" · ") },
+    { compensacion: true },
+  );
+  const op = registrarOrdenPago(
+    tx,
+    { proveedorId: prov.id, circuito: circuitoDe(dp, ps), fecha, medios: [{ medio: "COMPENSACION", importe: total, referencia: rc.numero }], imputaciones: dp, observaciones: [detalle, `Recibo ${rc.numero}`, data.observaciones?.trim()].filter(Boolean).join(" · ") },
+    { compensacion: true },
+  );
+  // Cada documento apunta al otro (por número): así se ven juntos y se anulan juntos.
+  tx.patch("cobranzas", rc.id, (x) => ({ ...x, medios: x.medios.map((m) => (m.medio === "COMPENSACION" ? { ...m, referencia: op.numero } : m)), observaciones: [x.observaciones, `Orden de pago ${op.numero}`].filter(Boolean).join(" · ") }));
+  if (data.vincular && cli.proveedorId !== prov.id) tx.patch("clientes", cli.id, { proveedorId: prov.id });
+  tx.auditar("Compensó cuentas corrientes", "Cobranza", rc.id, `${rc.numero} ↔ ${op.numero} · ${cli.razonSocial} / ${prov.razonSocial} · ${formatMoney(total)}`);
+  return { reciboId: rc.id, reciboNumero: rc.numero, ordenPagoId: op.id, ordenPagoNumero: op.numero, importe: total };
 }
 
 /**
@@ -407,6 +498,8 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
     anularCobranza: (id: string, motivo: string) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "ctacte.cobrar");
+        // Si es una compensación, también se anula la orden de pago del otro lado.
+        if (tx.must("cobranzas", id).medios.some((m) => m.medio === "COMPENSACION")) exigir(tx, "ctacte.pagar");
         anularRecibo(tx, id, motivo);
       }),
 
@@ -522,21 +615,17 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
     anularPagoProveedor: (id: string, motivo: string) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "ctacte.pagar");
-        const op = tx.must("pagosProveedores", id);
-        if (op.anulado) throw new ErrorNegocio("La orden de pago ya está anulada.");
-        if (!motivo.trim()) throw new ErrorNegocio("Indicá el motivo de la anulación.");
-        for (const ch of tx.get("cheques").filter((x) => x.pagoProveedorId === op.id))
-          tx.patch("cheques", ch.id, { estado: "EN_CARTERA", proveedorId: undefined, pagoProveedorId: undefined });
-        for (const i of op.imputaciones) {
-          desaplicarDeComprobante(tx, i.comprobanteId, i.importe);
-          const c = tx.find("comprobantes", i.comprobanteId);
-          const acp = c?.acopioProveedorId ? tx.find("acopiosProveedor", c.acopioProveedorId) : undefined;
-          if (acp?.ordenPagoIds.includes(op.id)) tx.patch("acopiosProveedor", acp.id, { ordenPagoIds: acp.ordenPagoIds.filter((x) => x !== op.id) });
-        }
-        anularMovimientosDe(tx, op.id, `Orden de pago anulada: ${motivo.trim()}`);
-        tx.patch("pagosProveedores", op.id, { anulado: true, motivoAnulacion: motivo.trim() });
-        const prov = tx.find("proveedores", op.proveedorId);
-        tx.auditar("Anuló orden de pago", "PagoProveedor", op.id, `${op.numero} · ${prov?.razonSocial ?? ""} · ${formatMoney(op.total)} · ${motivo.trim()}`);
+        // Si es una compensación, anular el recibo del otro lado también exige poder cobrar.
+        if (tx.must("pagosProveedores", id).medios.some((m) => m.medio === "COMPENSACION")) exigir(tx, "ctacte.cobrar");
+        anularOrdenPagoTx(tx, id, motivo);
+      }),
+
+    /** Compensa la cuenta corriente de un cliente con la del mismo como proveedor (ver `compensarCuentasTx`). */
+    compensarCuentas: (data: CompensacionInput) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "ctacte.cobrar");
+        exigir(tx, "ctacte.pagar");
+        return compensarCuentasTx(tx, data);
       }),
 
     /**

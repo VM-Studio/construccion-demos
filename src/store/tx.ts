@@ -100,9 +100,19 @@ export class Tx {
    * circuito y punto de venta (`NP2 0001-00074025`, `RM1 00016-00006280`, `TRF 0001-00000385`).
    */
   numero(codigo: CodigoDoc, circuito: Circuito | null, puntoVenta: string): string {
-    const [n, num] = reservarNumeroDoc(this.draft.numeradores, codigo, circuito, puntoVenta);
-    this.draft.numeradores = num;
-    return n;
+    // Facturas y remitos cargados con su número de otro sistema (Colppy): el correlativo los saltea.
+    for (let intento = 0; ; intento++) {
+      const [n, num] = reservarNumeroDoc(this.draft.numeradores, codigo, circuito, puntoVenta);
+      this.draft.numeradores = num;
+      if (intento > 5000 || !this.numeroUsado(codigo, n)) return n;
+    }
+  }
+
+  /** ¿Ya hay un comprobante o remito con ese número (cargado a mano)? */
+  numeroUsado(codigo: CodigoDoc | string, numero: string): boolean {
+    if (codigo === "F" || codigo === "NC" || codigo === "ND") return this.draft.comprobantes.some((c) => c.numero === numero);
+    if (codigo === "RM") return this.draft.remitos.some((r) => r.numero === numero);
+    return false;
   }
 
   get numeradores() {

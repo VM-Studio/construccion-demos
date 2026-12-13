@@ -4,6 +4,7 @@
  */
 import { addDays, parseISO } from "date-fns";
 import type { Circuito, Cliente, Comprobante, CondicionIVA, ItemVenta, MedioCobro, MovimientoCaja, NotaPedido, Remito } from "@/domain/types";
+import { parteDeLinea, pesoKgDe } from "@/domain/unidades";
 import { validarCUIT, buscarPorCuit } from "@/domain/cuit";
 import { aceptaMoneda, cajaPorDefecto } from "@/domain/caja";
 import { calcularDisponible, calcularPendienteEntrega, calcularReservado, lineasPendientes } from "@/domain/stock";
@@ -89,7 +90,11 @@ export function pendienteSinRemito(tx: Tx, np: NotaPedido, itemId: string) {
 }
 
 /** Crea un remito de venta o desacopio para una NP (estado INICIAL, PICKING o HECHO). */
-export function crearRemitoNP(tx: Tx, npId: string, lineas: { itemId: string; cantidad: number }[] | null, estado: "INICIAL" | "PICKING" | "HECHO", fecha = tx.ahora): Remito {
+/**
+ * `opciones.numero`: número de un remito ya emitido en otro sistema (se carga tal cual); `sinStock`:
+ * la mercadería ya se había entregado antes de empezar con el sistema y no se descuenta del stock.
+ */
+export function crearRemitoNP(tx: Tx, npId: string, lineas: { itemId: string; cantidad: number }[] | null, estado: "INICIAL" | "PICKING" | "HECHO", fecha = tx.ahora, opciones: { numero?: string; sinStock?: boolean } = {}): Remito {
   const np = tx.must("notasPedido", npId);
   if (np.estado === "BORRADOR" || np.estado === "ANULADA") throw new ErrorNegocio("La nota de pedido no está confirmada.");
   const ls = (lineas ?? np.items.map((i) => ({ itemId: i.id, cantidad: pendienteSinRemito(tx, np, i.id) }))).filter((l) => l.cantidad > 0);
@@ -104,7 +109,7 @@ export function crearRemitoNP(tx: Tx, npId: string, lineas: { itemId: string; ca
   });
   const r: Remito = {
     id: newId("rem"),
-    numero: tx.numero("RM", np.circuito, puntoVentaRemitoDe(tx, np.sucursalId)),
+    numero: opciones.numero ?? tx.numero("RM", np.circuito, puntoVentaRemitoDe(tx, np.sucursalId)),
     circuito: np.circuito,
     tipo: np.origen === "ACOPIO" ? "DESACOPIO" : "VENTA",
     notaPedidoId: np.id,
@@ -117,9 +122,16 @@ export function crearRemitoNP(tx: Tx, npId: string, lineas: { itemId: string; ca
     direccionEntrega: np.direccionEntrega,
     contactoEntrega: np.contactoEntrega,
     items,
-    cantidadTotal: items.reduce((a, i) => a + i.cantidad, 0),
-    pesoTotalKg: Math.round(items.reduce((a, i) => a + i.cantidad * (tx.find("productos", i.productoId)?.pesoKg ?? 0), 0)),
-    valorDeclarado: r2(items.reduce((a, i) => a + i.cantidad * (np.items.find((x) => x.id === i.itemNPId)?.precioUnitario ?? 0), 0)),
+    // En la unidad en que se vendió (50 barras, no 0,37 tn) y con el importe exacto de lo vendido.
+    cantidadTotal: Math.round(1000 * items.reduce((a, i) => {
+      const l = np.items.find((x) => x.id === i.itemNPId);
+      return a + (l ? (parteDeLinea(i.cantidad, l, tx.find("productos", i.productoId)).enVenta ?? i.cantidad) : i.cantidad);
+    }, 0)) / 1000,
+    pesoTotalKg: Math.round(items.reduce((a, i) => a + pesoKgDe(i.cantidad, tx.find("productos", i.productoId)), 0)),
+    valorDeclarado: r2(items.reduce((a, i) => {
+      const l = np.items.find((x) => x.id === i.itemNPId);
+      return a + (l ? parteDeLinea(i.cantidad, l, tx.find("productos", i.productoId)).exacta * l.precioUnitario : 0);
+    }, 0)),
     estado: "INICIAL",
     facturado: np.origen === "ACOPIO" || tx.get("comprobantes").some((c) => np.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO"),
     facturasRef: tx.get("comprobantes").filter((c) => np.comprobanteIds.includes(c.id) && c.tipo === "FACTURA").map((c) => c.numero),
@@ -129,7 +141,7 @@ export function crearRemitoNP(tx: Tx, npId: string, lineas: { itemId: string; ca
   tx.patch("notasPedido", np.id, { remitoIds: [...np.remitoIds, r.id] });
   tx.auditar("Generó remito", "Remito", r.id, `${r.numero} · ${np.numero}`);
   if (estado === "PICKING" || estado === "HECHO") pasarAPicking(tx, r.id);
-  if (estado === "HECHO") marcarHecho(tx, r.id, fecha);
+  if (estado === "HECHO") marcarHecho(tx, r.id, fecha, { sinStock: opciones.sinStock });
   return tx.must("remitos", r.id);
 }
 
@@ -144,11 +156,13 @@ export function pasarAPicking(tx: Tx, remitoId: string) {
  * Marca un remito como HECHO: genera los movimientos de stock (egreso de venta o
  * desacopio; ingreso si es devolución), actualiza `entregados` en la NP y su estado.
  */
-export function marcarHecho(tx: Tx, remitoId: string, fecha = tx.ahora) {
+export function marcarHecho(tx: Tx, remitoId: string, fecha = tx.ahora, opciones: { sinStock?: boolean } = {}) {
   const r = tx.must("remitos", remitoId);
   if (r.estado === "HECHO") return r;
   if (r.estado === "ANULADO") throw new ErrorNegocio("El remito está anulado.");
-  if (r.tipo === "VENTA" || r.tipo === "DESACOPIO") {
+  if (opciones.sinStock) {
+    // Mercadería entregada antes de usar el sistema (venta cargada de otro sistema): no mueve stock.
+  } else if (r.tipo === "VENTA" || r.tipo === "DESACOPIO") {
     for (const it of r.items) {
       if (it.cantidad <= 0) continue;
       const fis = tx.fisico(it.productoId, r.depositoId);
@@ -165,7 +179,7 @@ export function marcarHecho(tx: Tx, remitoId: string, fecha = tx.ahora) {
     for (const it of r.items)
       if (it.cantidad > 0) tx.movimiento({ productoId: it.productoId, depositoId: r.depositoId, tipo: "DEVOLUCION_CLIENTE", cantidad: it.cantidad, signo: 1, referenciaTipo: "REMITO", referenciaId: r.id, fecha });
   }
-  tx.patch("remitos", r.id, { estado: "HECHO", fechaEntrega: fecha, stockAplicado: true });
+  tx.patch("remitos", r.id, { estado: "HECHO", fechaEntrega: fecha, stockAplicado: !opciones.sinStock });
   if (r.notaPedidoId && (r.tipo === "VENTA" || r.tipo === "DESACOPIO")) {
     const signo = 1;
     tx.patch("notasPedido", r.notaPedidoId, (np) => ({
@@ -177,7 +191,7 @@ export function marcarHecho(tx: Tx, remitoId: string, fecha = tx.ahora) {
     }));
     actualizarEstadoNP(tx, r.notaPedidoId);
   }
-  tx.auditar("Marcó remito como hecho", "Remito", r.id, `${r.numero}${r.tipo === "DEVOLUCION" ? " · reingreso de stock" : " · egreso de stock"}`);
+  tx.auditar("Marcó remito como hecho", "Remito", r.id, `${r.numero}${opciones.sinStock ? " · sin mover stock (entregado antes)" : r.tipo === "DEVOLUCION" ? " · reingreso de stock" : " · egreso de stock"}`);
   return tx.must("remitos", r.id);
 }
 
@@ -198,6 +212,8 @@ export function crearFacturaVenta(
     observaciones?: string;
     datosFactura?: Pick<Comprobante, "ventaML" | "compradorNombre" | "compradorDoc">;
     razonSocialId?: string;
+    /** Factura ya emitida en otro sistema (Colppy): con su número y sin pasar por ARCA. */
+    numero?: string;
   },
 ): Comprobante {
   const c = tx.must("clientes", o.clienteId);
@@ -210,7 +226,7 @@ export function crearFacturaVenta(
     tipo: "FACTURA",
     letra: o.circuito === 1 ? letraFacturaPara(c.condicionIVA) : undefined,
     circuito: o.circuito,
-    numero: tx.numero("F", o.circuito, puntoVentaDe(tx, o.sucursalId)),
+    numero: o.numero ?? tx.numero("F", o.circuito, puntoVentaDe(tx, o.sucursalId)),
     clienteId: c.id,
     notaPedidoId: o.npId,
     acopioId: o.acopioId,
@@ -225,8 +241,8 @@ export function crearFacturaVenta(
     estado: "PENDIENTE",
     items: o.items,
     observaciones: o.observaciones,
-    // F1 va a ARCA (factura electrónica); F2 es interna.
-    arcaEstado: o.circuito === 1 ? "PENDIENTE" : "NO_APLICA",
+    // F1 va a ARCA (factura electrónica); F2 es interna. La emitida en otro sistema ya tiene su CAE allá.
+    arcaEstado: o.circuito === 1 && !o.numero ? "PENDIENTE" : "NO_APLICA",
     ...o.datosFactura,
     ...tx.meta(),
   };
@@ -370,7 +386,8 @@ export function anularMovimientosDe(tx: Tx, referenciaId: string, motivo: string
 }
 
 /** Normaliza los medios: dólares → pesos con el tipo de cambio cargado; valida cheques. */
-export function normalizarMedios(medios: MedioCobro[], validarCheques = true): MedioCobro[] {
+export function normalizarMedios(medios: MedioCobro[], validarCheques = true, permitirCompensacion = false): MedioCobro[] {
+  if (!permitirCompensacion && medios.some((m) => m.medio === "COMPENSACION")) throw new ErrorNegocio("La compensación entre cuentas se registra con «Compensar cuentas» (cuenta corriente del cliente o del proveedor).");
   const out = medios
     .map((m) => {
       if (m.medio === "EFECTIVO" && m.moneda === "USD") {

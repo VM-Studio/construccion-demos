@@ -165,6 +165,32 @@ export const IMPACTOS: Record<string, Impacto> = {
     ],
     porQue: "Un cliente con ventas, acopios o cuenta corriente tiene historia: se desactiva para no perderla.",
   },
+  compensarCuentas: {
+    titulo: "Compensar cuentas corrientes",
+    resumen: "Lo que el cliente nos debe se cancela contra lo que le debemos como proveedor, por el mismo importe.",
+    efectos: [
+      e("ccClientes", "baja la deuda del cliente: queda un recibo con medio «Compensación»", "baja"),
+      e("ccProveedores", "baja lo que le debemos: queda una orden de pago con medio «Compensación»", "baja"),
+      e("tesoreria", "no entra ni sale plata: ni caja ni bancos cambian", "cambia"),
+    ],
+    porQue: "Con quien es cliente y proveedor a la vez, las deudas se cruzan sin mover plata. Anular el recibo anula también la orden de pago.",
+  },
+  asignarClientesVendedor: {
+    titulo: "Asignar clientes a un vendedor",
+    resumen: "Los {n} clientes quedan a cargo del vendedor: sus ventas nuevas salen a su nombre.",
+    efectos: [
+      e("fichaCliente", "la ficha muestra el vendedor asignado", "cambia"),
+      e("notas", "al vender a esos clientes, el vendedor se precarga solo", "cambia"),
+      e("repVentas", "el reporte por vendedor junta las ventas de sus clientes", "cambia"),
+    ],
+    porQue: "Cada vendedor ve y atiende su cartera de clientes; las ventas ya hechas no cambian.",
+  },
+  marcarVendedor: {
+    titulo: "Marcar como vendedor",
+    resumen: "El usuario aparece en Vendedores y se le pueden asignar clientes.",
+    efectos: [e("notas", "aparece en el selector de vendedor de las ventas", "crea")],
+    porQue: "Además de los usuarios con rol Ventas, un dueño o alguien de administración también puede vender.",
+  },
   importarClientes: {
     titulo: "Importar clientes",
     resumen: "Al importar, los {n} clientes (con sus obras) ya pueden comprar, acopiar y tener cuenta corriente.",
@@ -1159,6 +1185,7 @@ export const PAGINAS: Record<string, { seAlimentaDe: string; alimentaA: string }
   "/ventas/notas-pedido/nueva": { seAlimentaDe: "el cliente, su lista de precios, sus acopios y el disponible de cada depósito", alimentaA: "el stock reservado, los pendientes de entrega, los despachos y el saldo del acopio" },
   "/ventas/comprobantes": { seAlimentaDe: "las notas de pedido facturadas y los acopios", alimentaA: "la cuenta corriente, las ventas del tablero y los reportes" },
   "/ventas/recibos": { seAlimentaDe: "los cobros de cada cliente", alimentaA: "la cuenta corriente, la cartera de cheques y los acopios en cuenta corriente" },
+  "/ventas/vendedores": { seAlimentaDe: "los usuarios con rol Ventas (o marcados como vendedores), el vendedor de cada cliente y las notas de pedido", alimentaA: "el vendedor que se precarga en cada venta nueva y el reporte de ventas por vendedor" },
   "/ventas/listas-precios": { seAlimentaDe: "el costo de cada artículo y el markup de cada lista", alimentaA: "el precio de cada venta nueva y la lista que congela cada acopio" },
   "/ventas/devoluciones": { seAlimentaDe: "las notas de pedido entregadas", alimentaA: "el stock, el saldo de los acopios y las notas de crédito" },
   "/proveedores": { seAlimentaDe: "el alta de proveedores, sus OC, recepciones y acopios", alimentaA: "las compras, la cuenta corriente con proveedores y los pendientes de retirar" },

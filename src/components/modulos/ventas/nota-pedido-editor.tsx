@@ -1,4 +1,5 @@
 "use client";
+import { opcionesVendedor } from "@/domain/vendedores";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -36,13 +37,16 @@ import { AvisoFaltantes } from "@/components/shared/aviso-faltantes";
 import { medir } from "@/capacitacion";
 import { PendientesTabla } from "./pendientes-tabla";
 import { CalculadoraHierros } from "./cotizaciones";
-import { baseDesdeBarras, esBarraDeHierro } from "@/domain/unidades";
+import { baseDesdeBarras, cantidadExacta, esBarraDeHierro, precioABase, precioEn } from "@/domain/unidades";
 import { obtenerDb } from "@/lib/datos/almacen";
 import { MediosEditor, mediosParaEnviar, nuevoMedio, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
-import { aDolares, formatUSD, useTipoCambio } from "@/lib/tipo-cambio";
+import { aDolares, formatUSD, useTipoCambio, useTipoCambioFecha } from "@/lib/tipo-cambio";
+import { NumberInput } from "@/components/ui/input";
 
 interface Linea extends LineaBase {
   obraId?: string;
+  /** Precio en USD cargado a mano (por unidad de venta): si cambia el tipo de cambio, se recalcula el precio en pesos. */
+  precioUSD?: number;
 }
 
 const deInput = (v: string, hora = 9) => {
@@ -88,18 +92,21 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const [descuento, setDescuento] = React.useState(base?.descuentoPct ?? cotizacion?.descuentoPct ?? 0);
   const [obs, setObs] = React.useState(borrador?.observaciones ?? "");
   const [moneda, setMoneda] = React.useState<Moneda>(base?.moneda ?? cotizacion?.moneda ?? "ARS");
-  const { valor: dolar } = useTipoCambio();
+  const { valor: dolarHoy } = useTipoCambio();
+  // Tipo de cambio editable (hay veces que se toma otro): null = el del día.
+  const [tcManual, setTcManual] = React.useState<number | null>(borrador?.moneda === "USD" && borrador.tipoCambioAplicado ? borrador.tipoCambioAplicado : null);
+  const dolar = tcManual ?? dolarHoy;
   const [items, setItems] = React.useState<Linea[]>(
     () =>
-      borrador?.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta })) ??
+      borrador?.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta })) ??
       repetir?.items
         .filter((i) => db.productos.some((p) => p.id === i.productoId && p.activo))
         .map((i) => {
           const listaRep = db.clientes.find((c) => c.id === repetir.clienteId)?.listaPreciosId ?? "lst_gen";
           const hoy = repetir.origen === "ACOPIO" ? 0 : precioLista(i.productoId, listaRep, db);
-          return { id: newId("l"), productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: hoy > 0 ? hoy : i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta };
+          return { id: newId("l"), productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: hoy > 0 ? hoy : i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta };
         }) ??
-      cotizacion?.items.map((i) => ({ id: newId("l"), productoId: i.productoId, obraId: i.obraId ?? cotizacion.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta })) ??
+      cotizacion?.items.map((i) => ({ id: newId("l"), productoId: i.productoId, obraId: i.obraId ?? cotizacion.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta })) ??
       [],
   );
   const [nuevaObra, setNuevaObra] = React.useState(false);
@@ -160,13 +167,18 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const filtroProductos = React.useCallback((p: Producto) => (acopio ? congelados.has(p.id) : !unActiva || p.unidadNegocioId === unActiva), [acopio, congelados, unActiva]);
 
   const ivaPct = acopio || circuito === 2 ? 0 : db.config.ivaPct;
-  const t = calcularTotales(items.map((i) => ({ cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct })), acopio ? 0 : descuento, ivaPct);
+  const t = calcularTotales(items.map((i) => ({ cantidad: cantidadExacta(i, db.productos.find((p) => p.id === i.productoId)), precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct })), acopio ? 0 : descuento, ivaPct);
   // Venta en un paso: facturar y cobrar en el momento (como en el sistema anterior).
   const puedeFacturar = puede(usuario, "ventas.facturar");
   const puedeCobrar = puede(usuario, "ctacte.cobrar");
   const [facturar, setFacturar] = React.useState(puedeFacturar);
   const [cobrar, setCobrar] = React.useState(puedeFacturar && puedeCobrar && formaPago === "CONTADO");
   const [medios, setMedios] = React.useState<FilaMedio[]>(() => [nuevoMedio("EFECTIVO", 0)]);
+  // Venta ya facturada en otro sistema (ej. facturas impagas de Colppy): factura y remito con su número.
+  const [externo, setExterno] = React.useState(false);
+  const [nroFactura, setNroFactura] = React.useState("");
+  const [nroRemito, setNroRemito] = React.useState("");
+  const [descontarStock, setDescontarStock] = React.useState(false);
   const cobrado = medios.reduce((a, m) => a + pesosDe(m), 0);
   React.useEffect(() => {
     setMedios((ms) => (ms.length === 1 && ms[0].medio === "EFECTIVO" && ms[0].moneda !== "USD" ? [{ ...ms[0], importe: t.total }] : ms));
@@ -185,6 +197,15 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const usdHabilitado = !!cliente?.facturaEnUSD && origen === "NUEVA";
   const enUSD = usdHabilitado && moneda === "USD";
   const usd = (pesos: number) => formatUSD(aDolares(pesos, dolar));
+  const { cotizacion: cotizacionFecha } = useTipoCambioFecha(enUSD && fecha < diaLocal(new Date()) ? fecha : null);
+  /** Nuevo tipo de cambio: las líneas con precio cargado en USD recalculan su precio en pesos. */
+  const cambiarTipoCambio = (v: number) => {
+    setTcManual(v > 0 ? v : null);
+    if (v > 0) setItems((its) => its.map((i) => (i.precioUSD != null ? { ...i, precio: precioABase(Math.round(i.precioUSD * v * 100) / 100, prod(i.productoId), i.unidadVenta) } : i)));
+  };
+  /** Cambios de la grilla: si se toca el precio en pesos, deja de valer el precio en USD cargado. */
+  const cambiarItems = (nuevos: Linea[]) =>
+    setItems((prev) => nuevos.map((n) => { const a = prev.find((x) => x.id === n.id); return a && n.precioUSD != null && ((a.precio !== n.precio && a.precioUSD === n.precioUSD) || a.unidadVenta !== n.unidadVenta) ? { ...n, precioUSD: undefined } : n; }));
 
   const datos = (pend = pendiente) => ({
     clienteId,
@@ -196,7 +217,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     origen,
     acopioId: acopio?.id,
     formaPago: (acopio ? "ACOPIO" : formaPago) as FormaPagoVenta,
-    items: items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta })),
+    items: items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta })),
     descuentoPct: acopio ? 0 : descuento,
     pendienteEntrega: pend,
     modalidadEntrega: pend ? modalidad : "RETIRA",
@@ -207,6 +228,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     cotizacionId: cotizacion?.id,
     moneda: (enUSD ? "USD" : "ARS") as Moneda,
     razonSocialId: acopio ? undefined : razonSocialId,
+    tipoCambio: enUSD && tcManual ? tcManual : undefined,
   });
 
   const contextoMedir = () => ({ clienteId, productoIds: items.map((i) => i.productoId), depositoIds: [depositoId], acopioId: acopio?.id, notaPedidoId: borrador?.id });
@@ -228,7 +250,14 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     if (pend !== pendiente) setPendiente(true);
     // Nunca se bloquea por stock: lo que no tiene disponible queda pendiente de entrega (lo decide el servidor).
     const opciones: OpcionesConfirmacion = { ...opts };
-    const extras = { retiraAhora: !pend, facturar: !acopio && facturar, cobro: !acopio && facturar && cobrar ? { medios: mediosParaEnviar(medios) } : undefined };
+    const conExterno = !acopio && facturar && externo;
+    if (conExterno && !nroFactura.trim()) return toast.error("Cargá el número de la factura emitida en el otro sistema.");
+    const extras = {
+      retiraAhora: !pend,
+      facturar: !acopio && facturar,
+      cobro: !acopio && facturar && cobrar ? { medios: mediosParaEnviar(medios) } : undefined,
+      comprobanteExterno: conExterno ? { numeroFactura: nroFactura.trim(), numeroRemito: !pend ? nroRemito.trim() || undefined : undefined, descontarStock } : undefined,
+    };
     const r = await medir(origen === "ACOPIO" ? "confirmarNotaPedidoAcopio" : "confirmarNotaPedidoNueva", contextoMedir(), () => useStore.getState().crearVenta(datos(pend), opciones, extras, borrador?.id));
     if (!r.ok) {
       if (r.codigo && ["SIN_DISPONIBLE", "SIN_STOCK", "SALDO_ACOPIO", "IMPAGO", "CREDITO"].includes(r.codigo)) setBloqueo({ codigo: r.codigo, error: r.error, opts });
@@ -320,7 +349,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                   <Input id="np-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
                 </FormField>
                 <FormField label="Vendedor">
-                  <Select aria-label="Vendedor" value={vendedorId} onValueChange={setVendedorId} options={[{ value: "", label: "Sin asignar" }, ...db.usuarios.filter((u) => u.rol === "VENTAS" || u.rol === "DUENO").map((u) => ({ value: u.id, label: u.nombre }))]} />
+                  <Select aria-label="Vendedor" value={vendedorId} onValueChange={setVendedorId} options={opcionesVendedor(db.usuarios, [vendedorId, usuario?.id])} />
                 </FormField>
               </div>
 
@@ -386,11 +415,28 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
               </div>
               {usdHabilitado && (
                 <div className="border-t border-border pt-4">
-                  <label className="flex items-center gap-3 text-[13px] font-medium">
-                    <Switch checked={enUSD} onCheckedChange={(v) => setMoneda(v ? "USD" : "ARS")} /> Precios en USD
-                    {enUSD && <span className="font-normal text-muted">{dolar ? `Dólar de hoy ${formatMoney(dolar)}` : "Sin tipo de cambio disponible"}</span>}
-                  </label>
-                  {enUSD && <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-muted"><Info className="size-3.5" /> Se guarda en pesos; al confirmar queda el tipo de cambio del día.</p>}
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label className="flex items-center gap-3 text-[13px] font-medium">
+                      <Switch checked={enUSD} onCheckedChange={(v) => setMoneda(v ? "USD" : "ARS")} /> Precios en USD
+                    </label>
+                    {enUSD && (
+                      <label className="flex items-center gap-2 text-[13px]">
+                        <span className="text-muted">Tipo de cambio $</span>
+                        <NumberInput aria-label="Tipo de cambio" value={dolar ?? 0} min={0} onValueChange={cambiarTipoCambio} className="h-8 w-28" />
+                        {tcManual != null && dolarHoy != null && Math.abs(tcManual - dolarHoy) > 0.004 && (
+                          <button type="button" className="text-[12px] text-muted underline underline-offset-2" onClick={() => cambiarTipoCambio(dolarHoy)}>Usar el de hoy ({formatMoney(dolarHoy)})</button>
+                        )}
+                        {cotizacionFecha && fecha < diaLocal(new Date()) && Math.abs(cotizacionFecha.venta - (dolar ?? 0)) > 0.004 && (
+                          <button type="button" className="text-[12px] text-muted underline underline-offset-2" onClick={() => cambiarTipoCambio(cotizacionFecha.venta)}>Usar el del {formatDate(cotizacionFecha.fecha)} ({formatMoney(cotizacionFecha.venta)})</button>
+                        )}
+                      </label>
+                    )}
+                  </div>
+                  {enUSD && (
+                    <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-muted">
+                      <Info className="size-3.5" /> {tcManual == null ? `Dólar de hoy${dolarHoy ? ` (${formatMoney(dolarHoy)})` : ""}: se puede cambiar.` : "Tipo de cambio cargado a mano: queda fijo en la venta."} Se guarda en pesos; los precios se pueden cargar en USD en cada línea.
+                    </p>
+                  )}
                 </div>
               )}
               {pendiente && (
@@ -437,7 +483,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
               )}
               <ItemsGrid<Linea>
                 items={items}
-                onChange={setItems}
+                onChange={cambiarItems}
                 crearItem={crearItem}
                 depositoId={depositoId}
                 listaId={acopio ? undefined : lista}
@@ -455,9 +501,27 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                   ...(enUSD
                     ? [
                         {
+                          header: "Precio USD",
+                          width: 120,
+                          cell: (i: Linea, up: (patch: Partial<Linea>) => void) => {
+                            const p = prod(i.productoId);
+                            const enVenta = precioEn(i.precio ?? 0, p, i.unidadVenta);
+                            return (
+                              <NumberInput
+                                aria-label={`Precio en USD de ${p?.nombre ?? ""}`}
+                                value={i.precioUSD ?? (dolar ? Math.round((enVenta / dolar) * 100) / 100 : 0)}
+                                min={0}
+                                disabled={!!acopio || !dolar}
+                                onValueChange={(v) => up({ precioUSD: v, precio: precioABase(Math.round(v * (dolar ?? 0) * 100) / 100, p, i.unidadVenta) })}
+                                className="h-8"
+                              />
+                            );
+                          },
+                        },
+                        {
                           header: "Subtotal USD",
                           width: 110,
-                          cell: (i: Linea) => <span className="block text-right text-[12px] text-muted tnum">{usd(i.cantidad * (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100))}</span>,
+                          cell: (i: Linea) => <span className="block text-right text-[12px] text-muted tnum">{usd(cantidadExacta(i, db.productos.find((p) => p.id === i.productoId)) * (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100))}</span>,
                         },
                       ]
                     : []),
@@ -518,7 +582,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                   <>
                     <dt className="text-muted">Total en USD</dt>
                     <dd className="text-right font-medium tnum">{usd(monto)}</dd>
-                    <dt className="col-span-2 text-[11px] text-muted">Vista previa con el dólar de hoy{dolar ? ` (${formatMoney(dolar)})` : ""}; el tipo de cambio queda fijo al confirmar.</dt>
+                    <dt className="col-span-2 text-[11px] text-muted">{tcManual == null ? `Con el dólar de hoy${dolar ? ` (${formatMoney(dolar)})` : ""}; queda fijo al confirmar.` : `Con el tipo de cambio cargado (${formatMoney(tcManual)}).`}</dt>
                   </>
                 )}
               </dl>
@@ -545,7 +609,27 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
               <div className="flex flex-col gap-2">
                 {!acopio && puedeFacturar && (
                   <div className="space-y-2 rounded-control border border-border p-3 text-[13px]">
-                    <label className="flex items-center gap-2"><Switch checked={facturar} onCheckedChange={(v) => { setFacturar(v); if (!v) setCobrar(false); }} /> Emitir {circuito === 1 ? "factura F1" : "comprobante F2"}</label>
+                    <label className="flex items-center gap-2"><Switch checked={facturar} onCheckedChange={(v) => { setFacturar(v); if (!v) { setCobrar(false); setExterno(false); } }} /> Emitir {circuito === 1 ? "factura F1" : "comprobante F2"}</label>
+                    {facturar && (
+                      <label className="flex items-center gap-2"><Switch checked={externo} onCheckedChange={setExterno} /> Ya emitida en otro sistema</label>
+                    )}
+                    {facturar && externo && (
+                      <div className="space-y-2 rounded-control bg-subtle p-2.5">
+                        <FormField label={`Número de factura${circuito === 1 ? "" : " (F2)"}`} htmlFor="np-nf" required>
+                          <Input id="np-nf" value={nroFactura} onChange={(e) => setNroFactura(e.target.value)} placeholder="0001-00001234" className="h-8" />
+                        </FormField>
+                        {!pendiente && (
+                          <FormField label="Número de remito" htmlFor="np-nr" hint="Vacío: sale con el número que sigue del sistema.">
+                            <Input id="np-nr" value={nroRemito} onChange={(e) => setNroRemito(e.target.value)} placeholder="00016-00001234" className="h-8" />
+                          </FormField>
+                        )}
+                        {!pendiente && <label className="flex items-center gap-2 text-[12px]"><Switch checked={descontarStock} onCheckedChange={setDescontarStock} /> Descontar del stock</label>}
+                        <p className="text-[11px] text-muted">
+                          {circuito === 1 ? "No se manda a ARCA (ya tiene su CAE en el otro sistema). " : ""}La factura{!pendiente ? " y el remito quedan" : " queda"} con la fecha de la venta ({formatDate(deInput(fecha))}).
+                          {!pendiente && !descontarStock ? " La mercadería ya se entregó antes: no se descuenta del stock." : ""}
+                        </p>
+                      </div>
+                    )}
                     {facturar && puedeCobrar && <label className="flex items-center gap-2"><Switch checked={cobrar} onCheckedChange={setCobrar} /> Registrar el cobro ahora</label>}
                     {facturar && cobrar && (
                       <>

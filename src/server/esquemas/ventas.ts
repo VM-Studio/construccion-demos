@@ -10,6 +10,7 @@ const itemNPInput = z.object({
   precioUnitario: monto,
   descuentoPct: porcentaje.optional(),
   unidadVenta: unidad.optional(),
+  cantidadVenta: cantidad.optional(),
 });
 
 const notaPedidoInput = z.object({
@@ -33,6 +34,7 @@ const notaPedidoInput = z.object({
   cotizacionId: ref.optional(),
   moneda: moneda.optional(),
   razonSocialId: ref.optional(),
+  tipoCambio: z.number().finite().positive().max(1e7).optional(),
 });
 
 const opcionesConfirmacion = z.object({
@@ -99,6 +101,7 @@ const extrasVenta = z.object({
   facturar: z.boolean().optional(),
   cobro: cobroVenta.optional(),
   datosFactura: z.object({ ventaML: texto.optional(), compradorNombre: texto.optional(), compradorDoc: texto.optional() }).optional(),
+  comprobanteExterno: z.object({ numeroFactura: z.string().trim().max(30).optional(), numeroRemito: z.string().trim().max(30).optional(), descontarStock: z.boolean().optional() }).optional(),
 });
 
 const aceptacion = z.object({

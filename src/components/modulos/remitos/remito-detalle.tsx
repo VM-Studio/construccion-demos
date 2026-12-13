@@ -22,7 +22,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
-import { formatDate, formatMoney, formatNumber, unidadCorta } from "@/lib/format";
+import { formatDate, formatMoney, formatNumber, formatQty } from "@/lib/format";
+import { presentarItemRemito, presentarLinea } from "@/lib/lineas";
+import { parteDeLinea, pesoKgDe } from "@/domain/unidades";
 import { cn } from "@/lib/utils";
 import { DevolucionDialog, saldosDeNP } from "@/components/modulos/ventas/nota-pedido-detalle";
 import { RemitoDocumento } from "./remito-documento";
@@ -57,6 +59,16 @@ export function RemitoDetalle({ id }: { id: string }) {
     );
   const c = db.clientes.find((x) => x.id === r.clienteId);
   const np = db.notasPedido.find((n) => n.id === r.notaPedidoId);
+  // Totales en la unidad en que se vendió (50 barras) y con el importe exacto; también para remitos ya hechos.
+  const totales = r.items.reduce(
+    (a, i) => {
+      const p = db.productos.find((x) => x.id === i.productoId);
+      const l = np?.items.find((x) => x.id === i.itemNPId);
+      const parte = l ? parteDeLinea(i.cantidad, l, p) : undefined;
+      return { cantidad: a.cantidad + (parte?.enVenta ?? i.cantidad), kg: a.kg + pesoKgDe(i.cantidad, p), valor: a.valor + (parte && l ? parte.exacta * l.precioUnitario : 0) };
+    },
+    { cantidad: 0, kg: 0, valor: 0 },
+  );
   const acopio = db.acopios.find((a) => a.id === r.acopioId);
   const obra = db.obras.find((o) => o.id === r.obraId);
   const despacho = db.despachos.find((d) => d.id === r.despachoId) ?? db.despachos.find((d) => d.remitoId === r.id);
@@ -166,7 +178,6 @@ export function RemitoDetalle({ id }: { id: string }) {
                       <th className="h-9 px-3 text-right font-medium">Pedido</th>
                       <th className="h-9 px-3 text-right font-medium">En stock</th>
                       <th className="h-9 px-3 text-right font-medium">Entregado</th>
-                      <th className="h-9 px-3 text-left font-medium">Unidad</th>
                       <th className="h-9 px-3 text-right font-medium">Reservado</th>
                       <th className="h-9 px-3 text-left font-medium">Nro de serie</th>
                     </tr>
@@ -179,11 +190,10 @@ export function RemitoDetalle({ id }: { id: string }) {
                         <tr key={`${i.productoId}-${k}`} className="h-10 border-t border-border">
                           <td className="px-3 font-mono text-[12px]">{p?.codigo}</td>
                           <td className="px-3">{p?.nombre}</td>
-                          <td className="px-3 text-right tnum">{formatNumber(linea?.cantidad ?? i.cantidad)}</td>
-                          <td className="px-3 text-right text-muted tnum">{formatNumber(posiciones.get(i.productoId)?.porDeposito[r.depositoId]?.fisico ?? 0)}</td>
-                          <td className="px-3 text-right font-medium tnum">{r.estado === "HECHO" ? formatNumber(i.cantidad) : "—"}</td>
-                          <td className="px-3 text-muted">{unidadCorta(p?.unidad ?? "UN")}</td>
-                          <td className="px-3 text-right tnum">{r.estado === "PICKING" ? formatNumber(i.cantidad) : "—"}</td>
+                          <td className="px-3 text-right tnum">{linea ? presentarLinea(linea, p).texto : presentarItemRemito(i, np, p).texto}</td>
+                          <td className="px-3 text-right text-muted tnum">{formatQty(posiciones.get(i.productoId)?.porDeposito[r.depositoId]?.fisico ?? 0, p?.unidad ?? "UN")}</td>
+                          <td className="px-3 text-right font-medium tnum">{r.estado === "HECHO" ? presentarItemRemito(i, np, p).texto : "—"}</td>
+                          <td className="px-3 text-right tnum">{r.estado === "PICKING" ? presentarItemRemito(i, np, p).texto : "—"}</td>
                           <td className="px-3 font-mono text-[11px] text-muted">{series[i.productoId] || i.nroSerie?.join(", ") || "—"}</td>
                         </tr>
                       );
@@ -235,9 +245,9 @@ export function RemitoDetalle({ id }: { id: string }) {
           <Card className="p-4 text-[13px]">
             <dl className="grid grid-cols-[120px_1fr] gap-y-2">
               <dt className="text-muted">Depósito</dt><dd>{db.depositos.find((d) => d.id === r.depositoId)?.nombre}</dd>
-              <dt className="text-muted">Cantidad total</dt><dd className="tnum">{formatNumber(r.cantidadTotal)}</dd>
-              <dt className="text-muted">Peso total</dt><dd className="tnum">{formatNumber(r.pesoTotalKg, 0)} kg</dd>
-              <dt className="text-muted">Valor declarado</dt><dd className="tnum">{formatMoney(r.valorDeclarado)}</dd>
+              <dt className="text-muted">Cantidad total</dt><dd className="tnum">{formatNumber(np ? totales.cantidad : r.cantidadTotal)}</dd>
+              <dt className="text-muted">Peso total</dt><dd className="tnum">{formatNumber(Math.round(totales.kg) || r.pesoTotalKg, 0)} kg</dd>
+              <dt className="text-muted">Valor declarado</dt><dd className="tnum">{formatMoney(np ? Math.round(totales.valor * 100) / 100 : r.valorDeclarado)}</dd>
               <dt className="text-muted">Fecha</dt><dd>{formatDate(r.fecha)}</dd>
               <dt className="text-muted">Fecha de entrega</dt><dd>{formatDate(r.fechaEntrega)}</dd>
               <dt className="text-muted">Cliente</dt><dd>{c ? <Link href={`/clientes/${c.id}`} className="hover:underline">{c.codigo} · {c.nombreFantasia ?? c.razonSocial}</Link> : "—"}</dd>

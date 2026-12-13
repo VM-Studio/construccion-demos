@@ -1,4 +1,5 @@
 "use client";
+import { opcionesVendedor } from "@/domain/vendedores";
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Download, Plus, Trash2, Upload, Users } from "lucide-react";
@@ -179,7 +180,7 @@ export function ClientesView() {
           <>
             <div className="w-[150px]"><Select size="sm" aria-label="Tipo" value={tipo} onValueChange={setTipo} options={[{ value: "", label: "Todos los tipos" }, ...opcionesTipoCliente(db.config.tiposCliente)]} /></div>
             <div className="w-[150px]"><Select size="sm" aria-label="Circuito" value={circuito} onValueChange={setCircuito} options={[{ value: "", label: "Ambos circuitos" }, { value: "1", label: "AC1 · Fiscal" }, { value: "2", label: "AC2 · Interno" }]} /></div>
-            <div className="w-[160px]"><Select size="sm" aria-label="Vendedor" value={vendedor} onValueChange={setVendedor} options={[{ value: "", label: "Todos los vendedores" }, ...db.usuarios.filter((u) => u.rol === "VENTAS").map((u) => ({ value: u.id, label: u.nombre }))]} /></div>
+            <div className="w-[160px]"><Select size="sm" aria-label="Vendedor" value={vendedor} onValueChange={setVendedor} options={opcionesVendedor(db.usuarios, [...new Set(db.clientes.map((c) => c.vendedorId))], "Todos los vendedores")} /></div>
             {check("Con acopio vigente", conAcopio, setConAcopio)}
             {check("Con pendiente de entrega", conPendiente, setConPendiente)}
             {check("Con deuda vencida", conVencido, setConVencido)}

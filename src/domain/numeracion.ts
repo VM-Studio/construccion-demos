@@ -26,6 +26,23 @@ export function reservarNumeroDoc(
   return [formatearDoc(codigo, circuito, puntoVenta, n), { ...numeradores, [k]: n }];
 }
 
+/**
+ * Número de un documento cargado a mano (factura o remito ya emitido en otro sistema, ej. Colppy):
+ * acepta "0003-00001234", "3-1234", "A 0003-00001234" o "F1 0003-00001234", o solo el correlativo
+ * (toma el punto de venta por defecto). Devuelve el número con el formato del sistema o un error.
+ */
+export function numeroDocManual(codigo: CodigoDoc, circuito: Circuito, texto: string, puntoVentaPorDefecto: string): { numero: string } | { error: string } {
+  const t = texto.trim();
+  if (!t) return { error: "Cargá el número." };
+  const digitosPv = puntoVentaPorDefecto.length;
+  const m = /(\d{1,5})\s*-\s*(\d{1,8})\s*$/.exec(t) ?? /^(?:[A-Z]{1,3}\d?\s*)?()(\d{1,8})$/i.exec(t);
+  if (!m) return { error: `«${t}» no es un número válido: escribilo como 0001-00001234.` };
+  const pv = m[1] ? m[1].padStart(digitosPv, "0") : puntoVentaPorDefecto;
+  const n = Number(m[2]);
+  if (!Number.isInteger(n) || n <= 0) return { error: "El número tiene que ser mayor que cero." };
+  return { numero: formatearDoc(codigo, circuito, pv, n) };
+}
+
 /** Descompone un número de documento. */
 export function parsearNumeroDoc(numero: string): { codigo: string; circuito: Circuito | null; puntoVenta: string; correlativo: number } | null {
   const m = numero.match(/^([A-Z]+?)([12])?\s+(\d+)-(\d+)/);

@@ -1,4 +1,5 @@
 "use client";
+import { cantidadExacta, parteDeLinea } from "@/domain/unidades";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -42,7 +43,7 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
   const cliente = db.clientes.find((c) => c.id === np.clienteId);
   const acopio = np.acopioId ? db.acopios.find((a) => a.id === np.acopioId) : undefined;
   const lista = cliente?.listaPreciosId ?? "lst_gen";
-  const desdeNP = React.useCallback(() => np.items.map<Linea>((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: neto(i), precio: i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta })), [np.items]);
+  const desdeNP = React.useCallback(() => np.items.map<Linea>((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: neto(i), precio: i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: parteDeLinea(neto(i), i, db.productos.find((p) => p.id === i.productoId)).enVenta })), [np.items, db.productos]);
   const [items, setItems] = React.useState<Linea[]>(desdeNP);
   const [obs, setObs] = React.useState(np.observaciones ?? "");
   const [motivoDev, setMotivoDev] = React.useState("");
@@ -66,9 +67,9 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
   const enRemitoAbierto = (itemId: string) =>
     db.remitos.filter((r) => r.notaPedidoId === np.id && (r.estado === "INICIAL" || r.estado === "PICKING")).reduce((a, r) => a + r.items.filter((x) => x.itemNPId === itemId).reduce((b, x) => b + x.cantidad, 0), 0);
   const ivaPct = acopio || np.circuito === 2 ? 0 : db.config.ivaPct;
-  const t = calcularTotales(items.map((i) => ({ cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct })), acopio ? 0 : np.descuentoPct, ivaPct);
+  const t = calcularTotales(items.map((i) => ({ cantidad: cantidadExacta(i, db.productos.find((p) => p.id === i.productoId)), precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct })), acopio ? 0 : np.descuentoPct, ivaPct);
   const total = acopio ? t.subtotal : t.total;
-  const tAntes = calcularTotales(np.items.map((i) => ({ cantidad: neto(i), precioUnitario: i.precioUnitario, descuentoPct: i.descuentoPct })), acopio ? 0 : np.descuentoPct, ivaPct);
+  const tAntes = calcularTotales(np.items.map((i) => ({ cantidad: parteDeLinea(neto(i), i, db.productos.find((p) => p.id === i.productoId)).exacta, precioUnitario: i.precioUnitario, descuentoPct: i.descuentoPct })), acopio ? 0 : np.descuentoPct, ivaPct);
   const totalAnterior = acopio ? tAntes.subtotal : tAntes.total;
   const diferencia = Math.round((total - totalAnterior) * 100) / 100;
   const hayNuevo = items.some((i) => !previa(i.id) || i.cantidad > neto(previa(i.id)!) + 1e-9);
@@ -94,7 +95,7 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
     const r = await medir("modificarVenta", { clienteId: np.clienteId, productoIds: items.map((i) => i.productoId), depositoIds: [np.depositoId], acopioId: np.acopioId, notaPedidoId: np.id }, () =>
       useStore.getState().modificarVenta(
         np.id,
-        { items: items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta })), observaciones: obs, motivoDevolucion: motivoDev.trim() || undefined },
+        { items: items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta })), observaciones: obs, motivoDevolucion: motivoDev.trim() || undefined },
         { facturar, entregarAhora },
       ),
     );

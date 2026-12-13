@@ -69,7 +69,8 @@ export type TipoCliente = string;
 export type TipoProveedor = "FABRICANTE" | "DISTRIBUIDOR" | "TRANSPORTISTA" | "SERVICIOS";
 export type CondicionPago = "CONTADO" | "CTA_CTE_15" | "CTA_CTE_30" | "CTA_CTE_60" | "ANTICIPO";
 /** COMISION: lo que retiene Mercado Libre / Mercado Pago (cancela deuda sin entrar plata). */
-export type MedioPago = "EFECTIVO" | "TRANSFERENCIA" | "CHEQUE" | "ECHEQ" | "TARJETA" | "MERCADOPAGO" | "COMISION";
+/** COMPENSACION: se cancela contra la otra cuenta corriente de la misma persona (cliente y proveedor): no mueve plata. */
+export type MedioPago = "EFECTIVO" | "TRANSFERENCIA" | "CHEQUE" | "ECHEQ" | "TARJETA" | "MERCADOPAGO" | "COMISION" | "COMPENSACION";
 export type CondicionIVA = "RI" | "MONOTRIBUTO" | "EXENTO" | "CF";
 
 export type FormaPagoAcopio = "ANTICIPO" | "CUENTA_CORRIENTE";
@@ -143,6 +144,8 @@ export interface Usuario extends Entidad {
   /** Solo lectura (lo maneja la autenticación): debe cambiar la contraseña temporal. */
   debeCambiarPassword?: boolean;
   ultimoAcceso?: string;
+  /** Vendedor aunque no tenga rol Ventas (los de rol Ventas siempre lo son). Ver `esVendedor` en domain/vendedores. */
+  esVendedor?: boolean;
 }
 
 export interface UnidadNegocio extends Entidad {
@@ -327,6 +330,8 @@ export interface Cliente extends Entidad {
   condicionPago: CondicionPago;
   limiteCredito: number;
   vendedorId?: string;
+  /** También es proveedor nuestro (para compensar las dos cuentas corrientes). */
+  proveedorId?: string;
   sucursalPreferidaId: string;
   /** Habilita precios en USD en cotizaciones y notas de pedido. */
   facturaEnUSD?: boolean;
@@ -392,6 +397,8 @@ export interface ItemNP {
   subtotal: number;
   /** Unidad en la que se vendió (la alternativa del artículo, ej. TN); `cantidad` siempre en la unidad base. */
   unidadVenta?: Unidad;
+  /** Cantidad tal como se cargó en `unidadVenta` (ej. 50 barras de hierro que se lleva en TN): el importe sale de acá. */
+  cantidadVenta?: number;
 }
 
 /** Nota de pedido: retiro de acopio o venta nueva. Es la fuente de verdad de las ventas. */
@@ -492,6 +499,8 @@ export interface ItemVenta {
   descuentoPct: number;
   /** Unidad en la que se cotizó/vendió (la alternativa del artículo); `cantidad` siempre en la unidad base. */
   unidadVenta?: Unidad;
+  /** Cantidad tal como se cargó en `unidadVenta` (ej. 50 barras): el importe sale de acá. */
+  cantidadVenta?: number;
   /** Cotización: observación de la línea para el cliente (opcional, sale en el documento). */
   observacion?: string;
 }

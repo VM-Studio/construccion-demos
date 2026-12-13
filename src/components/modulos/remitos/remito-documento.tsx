@@ -4,7 +4,9 @@ import type { Remito } from "@/domain/types";
 import { TIPO_REMITO_LABEL } from "@/domain/estados";
 import { contactoEntrega } from "@/domain/ventas";
 import { PrintLayout, PrintTable } from "@/components/shared/print-layout";
-import { formatDate, formatQty } from "@/lib/format";
+import { formatDate, formatNumber } from "@/lib/format";
+import { presentarItemRemito } from "@/lib/lineas";
+import { pesoKgDe } from "@/domain/unidades";
 
 /** Remito imprimible: numeración, datos según circuito, obra, ítems y "Recibí conforme". */
 export function RemitoDocumento({ remito: r, picking }: { remito: Remito; picking?: boolean }) {
@@ -13,6 +15,12 @@ export function RemitoDocumento({ remito: r, picking }: { remito: Remito; pickin
   const np = db.notasPedido.find((n) => n.id === r.notaPedidoId);
   const aco = db.acopios.find((a) => a.id === r.acopioId);
   const obra = db.obras.find((o) => o.id === r.obraId);
+  // Peso: el cargado en el artículo o, si se lleva en toneladas o kilos, la propia cantidad.
+  const kg = Math.round(
+    r.items.reduce((a, i) => {
+      return a + pesoKgDe(i.cantidad, db.productos.find((x) => x.id === i.productoId));
+    }, 0),
+  );
   const contacto = contactoEntrega({ contacto: r.contactoEntrega ?? np?.contactoEntrega, obraContacto: obra?.contacto, clienteContacto: c?.contacto, telefonoCliente: c?.telefono });
   return (
     <PrintLayout
@@ -32,7 +40,7 @@ export function RemitoDocumento({ remito: r, picking }: { remito: Remito; pickin
             <b>Entrega:</b> {r.direccionEntrega ?? "Retira en mostrador"}<br />
             <b>Contacto:</b> {contacto || "—"}<br />
             <b>Nota de pedido:</b> {np?.numero ?? "—"}{aco && <> · <b>Acopio:</b> {aco.numero}</>}<br />
-            <b>Depósito:</b> {db.depositos.find((d) => d.id === r.depositoId)?.nombre} · {r.pesoTotalKg} kg
+            <b>Depósito:</b> {db.depositos.find((d) => d.id === r.depositoId)?.nombre} · {formatNumber(kg || r.pesoTotalKg, 0)} kg
           </div>
         </div>
       }
@@ -44,7 +52,9 @@ export function RemitoDocumento({ remito: r, picking }: { remito: Remito; pickin
           .filter((i) => i.cantidad > 0)
           .map((i) => {
             const p = db.productos.find((x) => x.id === i.productoId);
-            return picking ? [p?.codigo, p?.nombre, formatQty(i.cantidad, p?.unidad ?? "UN"), db.despachos.find((d) => d.id === r.despachoId)?.posicion ?? "", "☐"] : [p?.codigo, p?.nombre, db.obras.find((o) => o.id === i.obraId)?.nombre ?? "", formatQty(i.cantidad, p?.unidad ?? "UN")];
+            // En la unidad en que se vendió (50 barras, no 0,37 tn).
+            const cant = presentarItemRemito(i, np, p).texto;
+            return picking ? [p?.codigo, p?.nombre, cant, db.despachos.find((d) => d.id === r.despachoId)?.posicion ?? "", "☐"] : [p?.codigo, p?.nombre, db.obras.find((o) => o.id === i.obraId)?.nombre ?? "", cant];
           })}
       />
       {!picking && (

@@ -1,5 +1,8 @@
 "use client";
 
+import { opcionesVendedor } from "@/domain/vendedores";
+import { proveedorDeCliente } from "@/domain/compensaciones";
+import { SelectorProveedor } from "@/components/shared/alta-rapida";
 import * as React from "react";
 import { toast } from "sonner";
 import { Save } from "lucide-react";
@@ -54,6 +57,7 @@ export function ClienteForm({ cliente, onSaved, compacto }: { cliente?: Cliente;
   const puede = usePuede("clientes.editar");
   const [f, setF] = React.useState<Form>(() => (cliente ? { ...cliente } : vacio(usuario?.sucursalId ?? "suc_central", usuario?.rol === "VENTAS" ? usuario.id : undefined)));
   const [err, setErr] = React.useState<Record<string, string>>({});
+  const proveedorMismoCuit = f.proveedorId ? undefined : proveedorDeCliente({ cuit: f.cuit }, db.proveedores);
   React.useEffect(() => {
     if (cliente) setF({ ...cliente });
   }, [cliente]);
@@ -155,8 +159,16 @@ export function ClienteForm({ cliente, onSaved, compacto }: { cliente?: Cliente;
           <Select disabled={ro} value={f.sucursalPreferidaId} onValueChange={(v) => set("sucursalPreferidaId", v)} options={db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))} />
         </FormField>
         <FormField label="Vendedor">
-          <Select disabled={ro} value={f.vendedorId ?? ""} onValueChange={(v) => set("vendedorId", v || undefined)} options={[{ value: "", label: "Sin asignar" }, ...db.usuarios.filter((u) => u.rol === "VENTAS").map((u) => ({ value: u.id, label: u.nombre }))]} />
+          <Select disabled={ro} value={f.vendedorId ?? ""} onValueChange={(v) => set("vendedorId", v || undefined)} options={opcionesVendedor(db.usuarios, f.vendedorId)} />
         </FormField>
+        {!compacto && (
+          <FormField label="También es proveedor" hint="Para compensar su cuenta corriente con la de proveedor. Si tiene el mismo CUIT se vincula solo.">
+            <SelectorProveedor disabled={ro} value={f.proveedorId ?? ""} onChange={(v) => set("proveedorId", v)} placeholder={proveedorMismoCuit ? `${proveedorMismoCuit.razonSocial} (mismo CUIT)` : "No es proveedor"} />
+            {f.proveedorId && !ro && (
+              <button type="button" className="mt-1 text-[12px] text-muted hover:text-ink hover:underline" onClick={() => set("proveedorId", "")}>Quitar vínculo</button>
+            )}
+          </FormField>
+        )}
         <div className="sm:col-span-2">
           <label className="flex items-center gap-2 text-[13px]">
             <Checkbox disabled={ro} checked={!!f.facturaEnUSD} onCheckedChange={(v) => set("facturaEnUSD", v === true)} /> Factura en USD

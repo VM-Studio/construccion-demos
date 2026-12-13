@@ -19,6 +19,7 @@ export function BotonAnularPago({ tipo, doc, onAnulado }: { tipo: "recibo"; doc:
   const [motivo, setMotivo] = React.useState("");
   if (!puede || doc.anulado) return null;
   const nombre = tipo === "recibo" ? "recibo" : "orden de pago";
+  const compensacion = doc.medios.find((m) => m.medio === "COMPENSACION")?.referencia;
   const accion = tipo === "recibo" ? "anularRecibo" : "anularOrdenPago";
   return (
     <>
@@ -32,7 +33,7 @@ export function BotonAnularPago({ tipo, doc, onAnulado }: { tipo: "recibo"; doc:
           if (!v) setMotivo("");
         }}
         titulo={`Anular ${nombre} ${doc.numero}`}
-        descripcion={`${formatMoney(doc.total)} · las facturas que cancelaba vuelven a quedar con saldo en la cuenta corriente.`}
+        descripcion={`${formatMoney(doc.total)} · las facturas que cancelaba vuelven a quedar con saldo en la cuenta corriente.${compensacion ? ` Es una compensación de cuentas: también se anula ${tipo === "recibo" ? "la orden de pago" : "el recibo"} ${compensacion}.` : ""}`}
         confirmLabel="Anular"
         variant="danger"
         onConfirm={async () => {

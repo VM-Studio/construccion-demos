@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter } from "next/navigation";
-import { History, Mail, Printer, Wallet } from "lucide-react";
+import { ArrowLeftRight, History, Mail, Printer, Wallet } from "lucide-react";
 import { useDb, usePuede, useSaldosClientes, useSaldosProveedores } from "@/store/selectors";
 import type { EstadoInicial } from "@/domain/types";
 import { antiguedadDeuda, diasAtraso, esNCAnulacion } from "@/domain/cuentasCorrientes";
@@ -23,6 +23,7 @@ import { extracto, type MovimientoCuenta } from "@/domain/extracto";
 import { PagoDialog } from "./pago-dialog";
 import { SaldoInicialDialog } from "./saldo-inicial-dialog";
 import { FacturasCliente } from "./facturas-cliente";
+import { AvisoCompensacion, CompensacionDialog } from "./compensacion-dialog";
 
 export { extracto, type MovimientoCuenta } from "@/domain/extracto";
 
@@ -37,6 +38,7 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
   const [imprimir, setImprimir] = React.useState(false);
   const [email, setEmail] = React.useState(false);
   const [saldoInicial, setSaldoInicial] = React.useState(false);
+  const [compensar, setCompensar] = React.useState(false);
   const entidad = tipo === "cliente" ? db.clientes.find((c) => c.id === id) : db.proveedores.find((p) => p.id === id);
   const movs = React.useMemo(() => extracto(db, tipo, id), [db, tipo, id]);
   if (!entidad)
@@ -49,7 +51,13 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
   const ant = antiguedadDeuda(db.comprobantes.filter((c) => (tipo === "cliente" ? c.clienteId === id : c.proveedorId === id)), new Date());
   const limite = tipo === "cliente" ? (entidad as EstadoInicial["clientes"][number]).limiteCredito : 0;
   const puedeSaldo = tipo === "cliente" ? puedeCobrar : puedePagar;
-  const botonSaldo = puedeSaldo && <Button variant="secondary" onClick={() => setSaldoInicial(true)}><History /> Cargar saldo inicial</Button>;
+  const botonSaldo = (
+    <>
+      {puedeSaldo && <Button variant="secondary" onClick={() => setSaldoInicial(true)}><History /> Cargar saldo inicial</Button>}
+      {/* Cliente que también es proveedor (o al revés): cruzar las dos cuentas corrientes. */}
+      {puedeCobrar && puedePagar && <Button variant="secondary" onClick={() => setCompensar(true)}><ArrowLeftRight /> Compensar con {tipo === "cliente" ? "proveedor" : "cliente"}</Button>}
+    </>
+  );
   const doc = <ResumenCuentaDocumento tipo={tipo} nombre={entidad.razonSocial} cuit={entidad.cuit} movs={movs} saldo={s.saldo} />;
 
   return (
@@ -80,6 +88,8 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
           }
         />
       )}
+      {puedeCobrar && puedePagar && <AvisoCompensacion className="mb-4" {...(tipo === "cliente" ? { clienteId: id } : { proveedorId: id })} />}
+      {compensar && <CompensacionDialog {...(tipo === "cliente" ? { clienteId: id } : { proveedorId: id })} onClose={() => setCompensar(false)} />}
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard label="Saldo" valor={formatMoney(s.saldo, { decimals: false })} acento subtexto={s.saldo < 0 ? "a favor" : `${s.comprobantesPendientes} comprobantes pendientes`} />
         <KpiCard label="Vencido" valor={<span className={s.vencido > 0 ? "text-danger" : ""}>{formatMoney(s.vencido, { decimals: false })}</span>} />

@@ -38,6 +38,17 @@ export const registrarCobranza = z.tuple([cobranzaInput]);
 export const registrarPagoProveedor = z.tuple([pagoInput]);
 export const anularCobranza = z.tuple([id, texto]);
 export const anularPagoProveedor = z.tuple([id, texto]);
+export const compensarCuentas = z.tuple([
+  z.object({
+    clienteId: id,
+    proveedorId: id,
+    fecha: fechaOpcional,
+    deudasCliente: lista(imputacion),
+    deudasProveedor: lista(imputacion),
+    observaciones: texto.optional(),
+    vincular: z.boolean().optional(),
+  }),
+]);
 export const cargarSaldoInicial = z.tuple([saldoInicialInput]);
 export const cambiarEstadoCheque = z.tuple([id, estadoCheque, ref.optional(), fecha.optional()]);
 

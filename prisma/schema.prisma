@@ -154,6 +154,8 @@ enum MedioPago {
   MERCADOPAGO
   /// Comisión retenida (Mercado Libre / Mercado Pago): cancela la diferencia sin entrar plata.
   COMISION
+  /// Compensación entre la cuenta corriente del cliente y la del proveedor (misma persona o empresa): no mueve plata.
+  COMPENSACION
 }
 
 enum CondicionIVA {
@@ -325,6 +327,8 @@ model Usuario {
   /// bcrypt. Nunca sale del servidor (ver CAMPOS_PRIVADOS en mapeo.ts).
   passwordHash        String
   debeCambiarPassword Boolean   @default(false)
+  /// Vendedor (además de los usuarios con rol Ventas, que siempre lo son): se le asignan clientes.
+  esVendedor          Boolean   @default(false)
   ultimoAcceso        DateTime?
   intentosFallidos    Int       @default(0)
   bloqueadoHasta      DateTime?
@@ -582,6 +586,8 @@ model Cliente {
   condicionPago       CondicionPagoTipo
   limiteCredito       Decimal           @db.Decimal(14, 2)
   vendedorId          String?
+  /// El mismo cliente también es proveedor (para compensar cuentas corrientes).
+  proveedorId         String?
   sucursalPreferidaId String
   /// Habilita precios en USD en cotizaciones y notas de pedido.
   facturaEnUSD        Boolean           @default(false)
@@ -736,6 +742,8 @@ model ItemCotizacion {
   descuentoPct          Decimal    @db.Decimal(7, 3)
   /// Unidad en la que se vendió (si es la alternativa del artículo, ej. TN).
   unidadVenta           Unidad?
+  /// Cantidad tal como se vendió en `unidadVenta` (ej. 50 barras de un hierro que se lleva en TN): el importe sale de acá.
+  cantidadVenta         Decimal?    @db.Decimal(14, 3)
   /// Observación opcional de la línea que ve el cliente en la cotización.
   observacion           String?
 
@@ -810,6 +818,8 @@ model ItemNP {
   descuentoPct          Decimal?   @db.Decimal(7, 3)
   subtotal              Decimal    @db.Decimal(14, 2)
   unidadVenta           Unidad?
+  /// Cantidad tal como se vendió en `unidadVenta` (ej. 50 barras de un hierro que se lleva en TN): el importe sale de acá.
+  cantidadVenta         Decimal?    @db.Decimal(14, 3)
 
   @@index([notaPedidoId])
   @@index([productoId])
@@ -1222,6 +1232,8 @@ model ItemComprobante {
   costoUnitarioSnapshot Decimal     @db.Decimal(14, 4)
   descuentoPct          Decimal     @db.Decimal(7, 3)
   unidadVenta           Unidad?
+  /// Cantidad tal como se vendió en `unidadVenta` (ej. 50 barras de un hierro que se lleva en TN): el importe sale de acá.
+  cantidadVenta         Decimal?    @db.Decimal(14, 3)
 
   @@index([comprobanteId])
 }

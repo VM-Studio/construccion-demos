@@ -53,7 +53,7 @@ export const estadoCheque = z.enum(["EN_CARTERA", "DEPOSITADO", "ENTREGADO", "RE
 export const tipoCliente = z.string().trim().min(1).max(40).regex(/^[A-Z0-9_]+$/);
 export const tipoProveedor = z.enum(["FABRICANTE", "DISTRIBUIDOR", "TRANSPORTISTA", "SERVICIOS"]);
 export const condicionPago = z.enum(["CONTADO", "CTA_CTE_15", "CTA_CTE_30", "CTA_CTE_60", "ANTICIPO"]);
-export const medioPago = z.enum(["EFECTIVO", "TRANSFERENCIA", "CHEQUE", "ECHEQ", "TARJETA", "MERCADOPAGO", "COMISION"]);
+export const medioPago = z.enum(["EFECTIVO", "TRANSFERENCIA", "CHEQUE", "ECHEQ", "TARJETA", "MERCADOPAGO", "COMISION", "COMPENSACION"]);
 export const condicionIVA = z.enum(["RI", "MONOTRIBUTO", "EXENTO", "CF"]);
 export const formaPagoAcopio = z.enum(["ANTICIPO", "CUENTA_CORRIENTE"]);
 export const formaPagoVenta = z.enum(["CONTADO", "CUENTA_CORRIENTE", "ACOPIO"]);
@@ -104,6 +104,7 @@ export const itemVenta = z.object({
   costoUnitarioSnapshot: monto,
   descuentoPct: porcentaje,
   unidadVenta: unidad.optional(),
+  cantidadVenta: cantidad.optional(),
 });
 
 /** Líneas de entrega parcial (remito, despacho, devolución). */
@@ -178,6 +179,7 @@ export const clienteInput = z.object({
   condicionPago,
   limiteCredito: montoNoNegativo,
   vendedorId: ref.optional(),
+  proveedorId: ref.optional(),
   sucursalPreferidaId: ref,
   facturaEnUSD: z.boolean().optional(),
   activo: z.boolean(),

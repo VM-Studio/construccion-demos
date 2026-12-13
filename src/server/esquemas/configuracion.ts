@@ -52,6 +52,7 @@ const usuarioInput = z.object({
   sucursalId: ref.optional(),
   activo: z.boolean(),
   avatarIniciales: z.string().max(10),
+  esVendedor: z.boolean().optional(),
 });
 
 const unidadNegocioInput = z.object({ nombre: texto, codigo: codigoUnidadNegocio, rubroIds: lista(id, 500) });

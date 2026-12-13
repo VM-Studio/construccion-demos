@@ -15,6 +15,14 @@ export async function importarClientes(...args: Parameters<AccionesNegocio["impo
   return correr("importarClientes", args);
 }
 
+export async function asignarClientesVendedor(...args: Parameters<AccionesNegocio["asignarClientesVendedor"]>) {
+  return correr("asignarClientesVendedor", args);
+}
+
+export async function marcarVendedor(...args: Parameters<AccionesNegocio["marcarVendedor"]>) {
+  return correr("marcarVendedor", args);
+}
+
 export async function eliminarCliente(...args: Parameters<AccionesNegocio["eliminarCliente"]>) {
   return correr("eliminarCliente", args);
 }

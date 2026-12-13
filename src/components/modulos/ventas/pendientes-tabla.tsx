@@ -15,7 +15,8 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/tabs";
-import { formatDate, formatMoney, formatQty } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
+import { presentarItemRemito } from "@/lib/lineas";
 import { diaLocal } from "@/lib/periodos";
 import { cn } from "@/lib/utils";
 import { medir } from "@/capacitacion";
@@ -142,7 +143,7 @@ export function PendientesTabla({ lineas, mostrarCliente, vacio = "No hay entreg
     ...(mostrarCliente ? [{ key: "cli", header: "Cliente", sortable: true, sortValue: (f: FilaPendiente) => db.clientes.find((c) => c.id === f.clienteId)?.razonSocial ?? "", cell: (f: FilaPendiente) => <Link href={`/clientes/${f.clienteId}`} onClick={(e) => e.stopPropagation()} className="block min-w-[130px] hover:underline">{db.clientes.find((c) => c.id === f.clienteId)?.nombreFantasia ?? db.clientes.find((c) => c.id === f.clienteId)?.razonSocial}</Link> }] : []),
     { key: "p", header: "Producto", sortable: true, sortValue: (f) => prod(f.productoId)?.codigo ?? "", cell: (f) => <span className="block min-w-[180px]"><span className="mr-1.5 font-mono text-[11px] text-muted">{prod(f.productoId)?.codigo}</span>{prod(f.productoId)?.nombre}</span> },
     { key: "o", header: "Obra", cell: (f) => <span className="text-muted">{db.obras.find((o) => o.id === f.obraId)?.nombre ?? "—"}</span> },
-    { key: "q", header: "Pendiente", align: "right", sortable: true, sortValue: (f) => f.pendiente, cell: (f) => <span className="font-medium tnum">{formatQty(f.pendiente, prod(f.productoId)?.unidad ?? "UN")}</span> },
+    { key: "q", header: "Pendiente", align: "right", sortable: true, sortValue: (f) => f.pendiente, cell: (f) => <span className="font-medium tnum">{presentarItemRemito({ cantidad: f.pendiente, itemNPId: f.itemId }, db.notasPedido.find((n) => n.id === f.notaPedidoId), prod(f.productoId)).texto}</span> },
     { key: "$", header: "$ pendiente", align: "right", sortable: true, sortValue: (f) => f.pendiente * f.precio, cell: (f) => <span className="tnum">{formatMoney(f.pendiente * f.precio, { decimals: false })}</span> },
     { key: "np", header: "Origen", cell: (f) => <span className="block whitespace-nowrap"><Link href={`/ventas/notas-pedido/${f.notaPedidoId}`} onClick={(e) => e.stopPropagation()} className="font-mono text-[12px] hover:underline">{f.numeroNP}</Link><span className="block text-[11px] text-muted">{f.origen}</span></span> },
     { key: "mo", header: "Modalidad", cell: (f) => <span className="whitespace-nowrap text-[12px] text-muted">{f.modalidad === "ENVIO" ? "Envío" : "Retira"}</span>, hideOnMobile: true },

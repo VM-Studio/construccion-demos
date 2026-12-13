@@ -37,8 +37,9 @@ import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
 import { ComprobanteDocumento } from "@/components/modulos/cuentas/documentos";
 import { ProgramarEntregaDialog, useFilasPendientes } from "./pendientes-tabla";
 import { lineasPendientes } from "@/domain/stock";
-import { presentarLinea } from "@/lib/lineas";
+import { presentarLinea, textoParte } from "@/lib/lineas";
 import { ModificarVentaDialog } from "./modificar-venta-dialog";
+import { AvisoCompensacion } from "@/components/modulos/cuentas/compensacion-dialog";
 
 /** Saldo del acopio antes y después de una NP (según el detalle corrido). */
 export function saldosDeNP(np: NotaPedido, db: ReturnType<typeof useDb>) {
@@ -58,6 +59,9 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
   const verMargen = usePuede("margenes.ver");
   const puedeEditar = usePuede("ventas.editar");
   const puedeFacturar = usePuede("ventas.facturar");
+  const puedeCobrarCC = usePuede("ctacte.cobrar");
+  const puedePagarCC = usePuede("ctacte.pagar");
+  const puedeCompensar = puedeCobrarCC && puedePagarCC;
   const puedeCobrar = usePuede("ctacte.cobrar");
   const puedeAnular = usePuede("ventas.anular");
   const puedeEditarAcopio = usePuede("acopios.editar");
@@ -175,6 +179,8 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
           )
         }
       />
+      {/* El cliente también es proveedor: se pueden cruzar las cuentas corrientes. */}
+      {puedeCompensar && <AvisoCompensacion clienteId={np.clienteId} className="mb-4" />}
       {(puedeGenerarRemito || puedeFacturarNP) && (
         <div className="mb-4 space-y-2">
         </div>
@@ -221,10 +227,10 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                           <td className="px-3"><span className="mr-1.5 font-mono text-[11px] text-muted">{p?.codigo}</span>{p?.nombre}</td>
                           <td className="px-3 text-[12px] text-muted">{db.obras.find((o) => o.id === i.obraId)?.nombre ?? "—"}</td>
                           <td className="px-3 text-right tnum">{presentarLinea(i, p).texto}</td>
-                          <td className="px-3 text-right tnum">{i.entregados}</td>
-                          <td className="px-3 text-right tnum text-muted">{i.devueltos ?? 0}</td>
-                          <td className={cn("px-3 text-right font-medium tnum", pend > 0 && "text-warning")}>{pend}</td>
-                          <td className="px-3 text-right tnum">{formatMoney(i.precioUnitario)}{i.descuentoPct ? <span className="block text-[11px] text-muted">−{i.descuentoPct} %</span> : null}</td>
+                          <td className="px-3 text-right tnum">{textoParte(i.entregados, i, p)}</td>
+                          <td className="px-3 text-right tnum text-muted">{textoParte(i.devueltos ?? 0, i, p)}</td>
+                          <td className={cn("px-3 text-right font-medium tnum", pend > 0 && "text-warning")}>{textoParte(pend, i, p)}</td>
+                          <td className="px-3 text-right tnum">{formatMoney(presentarLinea(i, p).precio)}{i.descuentoPct ? <span className="block text-[11px] text-muted">−{i.descuentoPct} %</span> : null}</td>
                           <td className="px-3 text-right tnum">{formatMoney(i.subtotal)}</td>
                         </tr>
                       );

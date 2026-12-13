@@ -74,7 +74,7 @@ export function ComprobantesView() {
       key: "arca",
       header: "ARCA",
       cell: (c) =>
-        c.circuito !== 1 || c.tipo === "SALDO_INICIAL" ? <span className="text-disabled">—</span> : c.arcaEstado === "AUTORIZADO" ? <Badge variant="success" title={`CAE ${c.cae}`}>Autorizada</Badge> : c.arcaEstado === "PENDIENTE" ? <Badge variant="warning" title={c.arcaError}>Pendiente</Badge> : <span className="text-disabled">—</span>,
+        c.circuito !== 1 || c.tipo === "SALDO_INICIAL" ? <span className="text-disabled">—</span> : c.arcaEstado === "AUTORIZADO" ? <Badge variant="success" title={`CAE ${c.cae}`}>Autorizada</Badge> : c.arcaEstado === "PENDIENTE" ? <Badge variant="warning" title={c.arcaError}>Pendiente</Badge> : c.arcaEstado === "NO_APLICA" && c.estado !== "ANULADO" && c.tipo === "FACTURA" ? <Badge title="Cargada con su número de otro sistema (Colppy): el CAE está en el original">Otro sistema</Badge> : <span className="text-disabled">—</span>,
       hideOnMobile: true,
     },
   ];

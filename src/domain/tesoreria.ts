@@ -170,7 +170,8 @@ export function porRazonSocial(db: Pick<EstadoInicial, "cobranzas" | "pagosProve
     x[k] = r2(x[k] + imp);
     out.set(key, x);
   };
-  for (const c of db.cobranzas) if (!c.anulado && c.fecha >= desde && c.fecha <= hasta) for (const m of c.medios) if (m.medio !== "COMISION") sumar(m.razonSocialId ?? c.razonSocialId, "cobrado", m.importe);
-  for (const p of db.pagosProveedores) if (!p.anulado && p.fecha >= desde && p.fecha <= hasta) for (const m of p.medios) sumar(m.razonSocialId ?? p.razonSocialId, "pagado", m.importe);
+  for (const c of db.cobranzas) if (!c.anulado && c.fecha >= desde && c.fecha <= hasta) for (const m of c.medios) if (m.medio !== "COMISION" && m.medio !== "COMPENSACION") sumar(m.razonSocialId ?? c.razonSocialId, "cobrado", m.importe);
+  // Las compensaciones de cuentas no son plata que entra o sale.
+  for (const p of db.pagosProveedores) if (!p.anulado && p.fecha >= desde && p.fecha <= hasta) for (const m of p.medios) if (m.medio !== "COMPENSACION") sumar(m.razonSocialId ?? p.razonSocialId, "pagado", m.importe);
   return out;
 }

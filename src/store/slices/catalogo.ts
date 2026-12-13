@@ -3,6 +3,7 @@ import type { Cliente, ListaPrecios, Obra, PrecioProducto, Producto, Proveedor, 
 import { calcularPrecioDesdeMarkup, aplicarCambiosPrecio, calcularActualizacionMasiva, costoEnPesos, type CambioPrecio, type Redondeo } from "@/domain/precios";
 import { validarCUIT, buscarPorCuit } from "@/domain/cuit";
 import { errorUnidadAlternativa } from "@/domain/unidades";
+import { esVendedor } from "@/domain/vendedores";
 import { mensajeNombreRepetido, nombreRepetidoEnRubro, preciosParaCosto } from "@/domain/duplicar";
 import { newId } from "@/lib/utils";
 import { ErrorNegocio, ejecutar, exigir } from "../helpers";
@@ -386,6 +387,14 @@ export function crearSliceCatalogo(set: SetFn, get: GetFn) {
         }
         const dupC = buscarPorCuit(tx.get("clientes"), data.cuit, id);
         if (dupC) throw new ErrorNegocio(`Ya existe el cliente ${dupC.razonSocial} con ese CUIT.`);
+        // También es proveedor: vínculo para compensar cuentas corrientes ("" = quitar el vínculo).
+        if (data.proveedorId !== undefined) {
+          if (data.proveedorId) {
+            tx.must("proveedores", data.proveedorId);
+            const otro = tx.get("clientes").find((c) => c.proveedorId === data.proveedorId && c.id !== id);
+            if (otro) throw new ErrorNegocio(`Ese proveedor ya está vinculado al cliente ${otro.razonSocial}.`);
+          } else data = { ...data, proveedorId: undefined };
+        }
         if (!id && !data.codigo) {
           const max = tx.get("clientes").reduce((m, c) => Math.max(m, Number(c.codigo.replace(/\D/g, "")) || 0), 0);
           data = { ...data, codigo: `C${String(max + 1).padStart(4, "0")}` };
@@ -399,6 +408,43 @@ export function crearSliceCatalogo(set: SetFn, get: GetFn) {
         tx.insert("clientes", nuevo);
         tx.auditar("Creó cliente", "Cliente", nuevo.id, data.razonSocial);
         return nuevo.id;
+      }),
+
+    /**
+     * Vendedores: asigna (o quita, con `vendedorId` null) un vendedor a varios clientes de una vez.
+     * Las ventas nuevas de esos clientes salen a su nombre; las ya hechas no cambian.
+     */
+    asignarClientesVendedor: (vendedorId: string | null, clienteIds: string[]) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "clientes.editar");
+        const v = vendedorId ? tx.must("usuarios", vendedorId) : undefined;
+        if (v && !esVendedor(v)) throw new ErrorNegocio(`${v.nombre} no es vendedor: marcalo como vendedor primero.`);
+        if (v && !v.activo) throw new ErrorNegocio(`${v.nombre} está desactivado.`);
+        const ids = [...new Set(clienteIds)];
+        if (!ids.length) throw new ErrorNegocio("Elegí al menos un cliente.");
+        let cambiados = 0;
+        for (const id of ids) {
+          const c = tx.must("clientes", id);
+          if ((c.vendedorId ?? null) === (vendedorId ?? null)) continue;
+          tx.patch("clientes", id, { vendedorId: vendedorId ?? undefined });
+          cambiados++;
+        }
+        tx.auditar(v ? "Asignó clientes a vendedor" : "Quitó vendedor a clientes", "Usuario", vendedorId ?? "", `${v?.nombre ?? "Sin vendedor"} · ${cambiados} cliente${cambiados === 1 ? "" : "s"}`);
+        return cambiados;
+      }),
+
+    /** Marca (o desmarca) a un usuario como vendedor. Los de rol Ventas siempre lo son. */
+    marcarVendedor: (usuarioId: string, es: boolean) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "config.ver");
+        const u = tx.must("usuarios", usuarioId);
+        if (!es && u.rol === "VENTAS") throw new ErrorNegocio(`${u.nombre} tiene rol Ventas: es vendedor siempre.`);
+        if (!es) {
+          const n = tx.get("clientes").filter((c) => c.vendedorId === u.id).length;
+          if (n) throw new ErrorNegocio(`${u.nombre} tiene ${n} cliente${n === 1 ? "" : "s"} asignado${n === 1 ? "" : "s"}: pasalos a otro vendedor primero.`);
+        }
+        tx.patch("usuarios", u.id, { esVendedor: es });
+        tx.auditar(es ? "Marcó como vendedor" : "Dejó de ser vendedor", "Usuario", u.id, u.nombre);
       }),
 
     /** Alta / edición de obra (también alta rápida desde cualquier selector de obra). */

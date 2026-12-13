@@ -157,6 +157,7 @@ export const MEDIO_PAGO_LABEL: Record<string, string> = {
   TARJETA: "Tarjeta",
   MERCADOPAGO: "Mercado Pago",
   COMISION: "Comisión / retención",
+  COMPENSACION: "Compensación de cuentas",
 };
 
 export const UNIDAD_LABEL: Record<string, string> = {

@@ -74,12 +74,62 @@ export function deBase(cantidadBase: number, p: ConAlternativa | undefined, unid
   return unidad === "UN" ? Math.round(v * 10) / 10 : v;
 }
 
+/** Línea de un documento con la cantidad base y, opcionalmente, lo cargado en su unidad de venta. */
+type LineaConVenta = { cantidad: number; unidadVenta?: Unidad; cantidadVenta?: number };
+
+/** ¿La línea guarda lo cargado en su unidad de venta y coincide con la cantidad base? */
+function ventaCoincide(l: LineaConVenta, p: ConAlternativa | undefined): number | null {
+  if (!(l.cantidadVenta != null && l.cantidadVenta > 0) || !esAlternativa(p, l.unidadVenta)) return null;
+  const exacta = l.cantidadVenta * factorUnidad(p, l.unidadVenta)!;
+  // La cantidad base se guarda con 3 decimales: si no coincide, manda la base (la línea se cambió sin la venta).
+  return Math.abs(exacta - l.cantidad) < 0.0006 ? exacta : null;
+}
+
+/**
+ * Cantidad (en la unidad base) para calcular importes, sin el redondeo a 3 decimales: 50 barras de
+ * hierro del 10 que se lleva en TN son 50/135 = 0,370370… tn (se guarda 0,370, que serían 49,95
+ * barras). Con lo vendido guardado en `cantidadVenta`, el importe es exactamente 50 × precio por barra.
+ */
+export function cantidadExacta(l: LineaConVenta, p: ConAlternativa | undefined): number {
+  return ventaCoincide(l, p) ?? l.cantidad;
+}
+
+/** Cantidad en la unidad de venta de la línea (lo que se cargó: 50 barras), o la base si no hay otra unidad. */
+export function cantidadEnVenta(l: LineaConVenta, p: ConAlternativa | undefined): number {
+  if (!esAlternativa(p, l.unidadVenta)) return l.cantidad;
+  if (ventaCoincide(l, p) != null) return l.cantidadVenta!;
+  return Math.round(deBase(l.cantidad, p, l.unidadVenta) * 1000) / 1000;
+}
+
+/**
+ * Parte de una línea (entrega, factura o devolución parcial de `cantidadBase`): cantidad exacta y lo
+ * que representa en la unidad de venta, proporcional a lo vendido (25 de 50 barras, no 24,97).
+ */
+export function parteDeLinea(cantidadBase: number, l: LineaConVenta, p: ConAlternativa | undefined): { exacta: number; enVenta?: number } {
+  const total = ventaCoincide(l, p);
+  if (total == null || l.cantidad <= 0) return { exacta: cantidadBase };
+  if (Math.abs(cantidadBase - l.cantidad) < 0.0006) return { exacta: total, enVenta: l.cantidadVenta };
+  const f = cantidadBase / l.cantidad;
+  return { exacta: total * f, enVenta: Math.round(l.cantidadVenta! * f * 1000) / 1000 };
+}
+
+/** Kilos de una cantidad: si el artículo se lleva en toneladas o kilos, la propia cantidad; si no, el peso por unidad cargado. */
+export function pesoKgDe(cantidad: number, p: Pick<Producto, "unidad" | "pesoKg"> | undefined): number {
+  return cantidad * (p?.unidad === "TN" ? 1000 : p?.unidad === "KG" ? 1 : (p?.pesoKg ?? 0));
+}
+
+/** Cantidad base (3 decimales) y lo cargado en la unidad de venta, para guardar una línea. */
+export function lineaDesdeVenta(cantidadVenta: number, p: ConAlternativa | undefined, unidad?: Unidad): { cantidad: number; cantidadVenta?: number } {
+  return esAlternativa(p, unidad) ? { cantidad: aBase(cantidadVenta, p, unidad), cantidadVenta: Math.round(cantidadVenta * 1000) / 1000 } : { cantidad: cantidadVenta };
+}
+
 /** Cantidad en la unidad base del artículo a partir de barras (calculadora de hierros). */
-export function baseDesdeBarras(barras: number, p: ConAlternativa & Pick<Producto, "nombre">): { cantidad: number; unidadVenta?: Unidad } {
+export function baseDesdeBarras(barras: number, p: ConAlternativa & Pick<Producto, "nombre">): { cantidad: number; unidadVenta?: Unidad; cantidadVenta?: number } {
   if (p.unidad === "UN") return { cantidad: barras };
   const bpt = barrasPorTonelada(p);
-  // En toneladas: la cantidad se guarda en TN y la línea queda cargada en barras (precio por barra).
-  if (p.unidad === "TN" && bpt) return { cantidad: r3(barras / bpt), unidadVenta: "UN" };
+  // En toneladas: la cantidad se guarda en TN y la línea queda cargada en barras (precio por barra);
+  // las barras quedan guardadas tal cual para que el importe y los documentos digan 50 y no 49,9.
+  if (p.unidad === "TN" && bpt) return { cantidad: r3(barras / bpt), unidadVenta: "UN", cantidadVenta: barras };
   return { cantidad: barras };
 }
 

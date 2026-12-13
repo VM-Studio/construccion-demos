@@ -25,21 +25,33 @@ function leer(): string[] {
 
 const sinQuery = (u: string) => u.split("?")[0];
 
-/** Registra cada pantalla visitada; volver a la anterior la saca de la pila (así "volver" encadena bien). */
+/**
+ * Aplica una visita a la pila: misma pantalla → reemplaza (cambió una solapa o un filtro); volver a
+ * la anterior → la saca; si no, la agrega. Pura: la usan el registro y el link (que puede correr antes).
+ */
+function aplicarVisita(pila: string[], pathname: string, url: string): string[] {
+  const p = [...pila];
+  const ultima = p.at(-1);
+  if (ultima && sinQuery(ultima) === pathname) p[p.length - 1] = url;
+  else if (p.length > 1 && sinQuery(p[p.length - 2]) === pathname) {
+    p.pop();
+    p[p.length - 1] = url;
+  } else p.push(url);
+  return p.slice(-MAX);
+}
+
+/**
+ * Registra cada pantalla visitada; volver a la anterior la saca de la pila (así "volver" encadena bien).
+ * Con useLayoutEffect: corre antes que los efectos de la página (si la página venía de la caché del
+ * navegador se montaba en el mismo instante y el "← Volver" leía la pila sin la pantalla actual).
+ */
 export function RegistroRecorrido() {
   const pathname = usePathname();
   const params = useSearchParams();
   const url = pathname + (params.size ? `?${params.toString()}` : "");
-  React.useEffect(() => {
-    const pila = leer();
-    const ultima = pila.at(-1);
-    if (ultima && sinQuery(ultima) === pathname) pila[pila.length - 1] = url; // misma pantalla (cambió una solapa o un filtro)
-    else if (pila.length > 1 && sinQuery(pila[pila.length - 2]) === pathname) {
-      pila.pop();
-      pila[pila.length - 1] = url;
-    } else pila.push(url);
+  React.useLayoutEffect(() => {
     try {
-      sessionStorage.setItem(CLAVE, JSON.stringify(pila.slice(-MAX)));
+      sessionStorage.setItem(CLAVE, JSON.stringify(aplicarVisita(leer(), pathname, url)));
     } catch {}
   }, [pathname, url]);
   return null;
@@ -75,10 +87,11 @@ export function VolverLink({ href, children }: { href: string; children: React.R
   const pathname = usePathname();
   const [anterior, setAnterior] = React.useState<string | null>(null);
   React.useEffect(() => {
-    const pila = leer();
+    let pila = leer();
+    // Si esta pantalla todavía no quedó registrada, se calcula la pila como quedará.
+    if (sinQuery(pila.at(-1) ?? "") !== pathname) pila = aplicarVisita(pila, pathname, pathname + window.location.search);
     // La última es esta misma pantalla; la anterior es de donde se vino.
-    const i = pila.length - 1 - [...pila].reverse().findIndex((u) => sinQuery(u) === pathname);
-    const prev = i > 0 && i < pila.length ? pila[i - 1] : undefined;
+    const prev = pila.length > 1 ? pila[pila.length - 2] : undefined;
     setAnterior(prev && sinQuery(prev) !== pathname ? prev : null);
   }, [pathname]);
   const destino = anterior ?? href;

@@ -1,7 +1,7 @@
 "use client";
 import { FiltroRazonSocial, coincideRazonSocial, nombreBanco, useColumnaRazonSocial } from "@/components/shared/multiempresa";
 import * as React from "react";
-import { Receipt, Wallet } from "lucide-react";
+import { ArrowLeftRight, Receipt, Wallet } from "lucide-react";
 import { useDb, usePuede, useVeCircuito2 } from "@/store/selectors";
 import type { Comprobante, PagoProveedor } from "@/domain/types";
 import { MEDIO_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
@@ -22,6 +22,7 @@ import { formatDate, formatMoney } from "@/lib/format";
 
 import { cn } from "@/lib/utils";
 import { PagoDialog } from "@/components/modulos/cuentas/pago-dialog";
+import { CompensacionDialog } from "@/components/modulos/cuentas/compensacion-dialog";
 import { OrdenPagoDocumento } from "@/components/modulos/cuentas/documentos";
 import { AvisoAnulado, BotonAnularPago } from "@/components/modulos/cuentas/anular-pago";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +34,10 @@ export function ComprobantesCompraView() {
   const [circuito, setCircuito] = React.useState("");
   const [ver, setVer] = React.useState<Comprobante | null>(null);
   const [razon, setRazon] = React.useState("");
+  const [compensar, setCompensar] = React.useState(false);
+  const puedeCobrarCC = usePuede("ctacte.cobrar");
+  const puedePagarCC = usePuede("ctacte.pagar");
+  const puedeCompensar = puedeCobrarCC && puedePagarCC;
   const colRazon = useColumnaRazonSocial<Comprobante>();
   const hoy = new Date();
   const filas = db.comprobantes.filter((c) => c.proveedorId && (veC2 || c.circuito !== 2) && (!circuito || String(c.circuito) === circuito) && coincideRazonSocial(razon, c.razonSocialId));
@@ -54,7 +59,8 @@ export function ComprobantesCompraView() {
   ];
   return (
     <>
-      <PageHeader titulo="Comprobantes de compra" descripcion="Facturas de proveedores (compras y acopios) y notas de crédito, por circuito." />
+      <PageHeader titulo="Comprobantes de compra" descripcion="Facturas de proveedores (compras y acopios) y notas de crédito, por circuito." acciones={puedeCompensar && <Button variant="secondary" onClick={() => setCompensar(true)}><ArrowLeftRight /> Compensar con cliente</Button>} />
+      {compensar && <CompensacionDialog onClose={() => setCompensar(false)} />}
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
         <KpiCard label="Saldo a pagar" valor={formatMoney(t.s, { compact: true })} acento />
         <KpiCard label="Vencido" valor={formatMoney(filas.filter((c) => estaVencido(c, hoy)).reduce((a, c) => a + c.saldoPendiente, 0), { compact: true })} />

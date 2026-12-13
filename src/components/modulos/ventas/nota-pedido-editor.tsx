@@ -199,10 +199,30 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const usd = (pesos: number) => formatUSD(aDolares(pesos, dolar));
   const { cotizacion: cotizacionFecha } = useTipoCambioFecha(enUSD && fecha < diaLocal(new Date()) ? fecha : null);
   /** Nuevo tipo de cambio: las líneas con precio cargado en USD recalculan su precio en pesos. */
-  const cambiarTipoCambio = (v: number) => {
-    setTcManual(v > 0 ? v : null);
-    if (v > 0) setItems((its) => its.map((i) => (i.precioUSD != null ? { ...i, precio: precioABase(Math.round(i.precioUSD * v * 100) / 100, prod(i.productoId), i.unidadVenta) } : i)));
+  const aplicarTipoCambio = (v: number | null) => {
+    setTcManual(v && v > 0 ? v : null);
+    const tc = v && v > 0 ? v : dolarHoy;
+    if (tc) setItems((its) => its.map((i) => (i.precioUSD != null ? { ...i, precio: precioABase(Math.round(i.precioUSD * tc * 100) / 100, prod(i.productoId), i.unidadVenta) } : i)));
   };
+  // Venta con fecha anterior (p. ej. copiar una factura de Colppy): el dólar arranca con el de esa
+  // fecha, como en el otro sistema; si después se carga otro a mano, ese queda.
+  const [tcDeFecha, setTcDeFecha] = React.useState(false);
+  const cambiarTipoCambio = (v: number) => {
+    setTcDeFecha(false);
+    aplicarTipoCambio(v);
+  };
+  const fechaPasada = fecha < diaLocal(new Date());
+  React.useEffect(() => {
+    if (!enUSD) return;
+    if (fechaPasada && cotizacionFecha && (tcManual == null || tcDeFecha)) {
+      if (tcManual !== cotizacionFecha.venta) aplicarTipoCambio(cotizacionFecha.venta);
+      if (!tcDeFecha) setTcDeFecha(true);
+    } else if (!fechaPasada && tcDeFecha) {
+      setTcDeFecha(false);
+      aplicarTipoCambio(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enUSD, fechaPasada, cotizacionFecha?.venta, cotizacionFecha?.fecha]);
   /** Cambios de la grilla: si se toca el precio en pesos, deja de valer el precio en USD cargado. */
   const cambiarItems = (nuevos: Linea[]) =>
     setItems((prev) => nuevos.map((n) => { const a = prev.find((x) => x.id === n.id); return a && n.precioUSD != null && ((a.precio !== n.precio && a.precioUSD === n.precioUSD) || a.unidadVenta !== n.unidadVenta) ? { ...n, precioUSD: undefined } : n; }));
@@ -426,7 +446,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                         {tcManual != null && dolarHoy != null && Math.abs(tcManual - dolarHoy) > 0.004 && (
                           <button type="button" className="text-[12px] text-muted underline underline-offset-2" onClick={() => cambiarTipoCambio(dolarHoy)}>Usar el de hoy ({formatMoney(dolarHoy)})</button>
                         )}
-                        {cotizacionFecha && fecha < diaLocal(new Date()) && Math.abs(cotizacionFecha.venta - (dolar ?? 0)) > 0.004 && (
+                        {cotizacionFecha && fechaPasada && Math.abs(cotizacionFecha.venta - (dolar ?? 0)) > 0.004 && (
                           <button type="button" className="text-[12px] text-muted underline underline-offset-2" onClick={() => cambiarTipoCambio(cotizacionFecha.venta)}>Usar el del {formatDate(cotizacionFecha.fecha)} ({formatMoney(cotizacionFecha.venta)})</button>
                         )}
                       </label>
@@ -434,7 +454,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                   </div>
                   {enUSD && (
                     <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-muted">
-                      <Info className="size-3.5" /> {tcManual == null ? `Dólar de hoy${dolarHoy ? ` (${formatMoney(dolarHoy)})` : ""}: se puede cambiar.` : "Tipo de cambio cargado a mano: queda fijo en la venta."} Se guarda en pesos; los precios se pueden cargar en USD en cada línea.
+                      <Info className="size-3.5" /> {tcDeFecha && cotizacionFecha ? `Dólar del ${formatDate(deInput(fecha))}, fecha de la venta${cotizacionFecha.fecha.slice(0, 10) !== fecha ? ` (última cotización, del ${formatDate(cotizacionFecha.fecha)})` : ""}: se puede cambiar.` : tcManual == null ? `Dólar de hoy${dolarHoy ? ` (${formatMoney(dolarHoy)})` : ""}: se puede cambiar.` : "Tipo de cambio cargado a mano: queda fijo en la venta."} Se guarda en pesos; los precios se pueden cargar en USD en cada línea.
                     </p>
                   )}
                 </div>
@@ -513,7 +533,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                                 min={0}
                                 disabled={!!acopio || !dolar}
                                 onValueChange={(v) => up({ precioUSD: v, precio: precioABase(Math.round(v * (dolar ?? 0) * 100) / 100, p, i.unidadVenta) })}
-                                className="h-8"
+                                className="h-8 min-w-[96px]"
                               />
                             );
                           },
@@ -521,7 +541,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                         {
                           header: "Subtotal USD",
                           width: 110,
-                          cell: (i: Linea) => <span className="block text-right text-[12px] text-muted tnum">{usd(cantidadExacta(i, db.productos.find((p) => p.id === i.productoId)) * (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100))}</span>,
+                          cell: (i: Linea) => <span className="block whitespace-nowrap text-right text-[12px] text-muted tnum">{usd(cantidadExacta(i, db.productos.find((p) => p.id === i.productoId)) * (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100))}</span>,
                         },
                       ]
                     : []),
@@ -582,7 +602,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                   <>
                     <dt className="text-muted">Total en USD</dt>
                     <dd className="text-right font-medium tnum">{usd(monto)}</dd>
-                    <dt className="col-span-2 text-[11px] text-muted">{tcManual == null ? `Con el dólar de hoy${dolar ? ` (${formatMoney(dolar)})` : ""}; queda fijo al confirmar.` : `Con el tipo de cambio cargado (${formatMoney(tcManual)}).`}</dt>
+                    <dt className="col-span-2 text-[11px] text-muted">{tcDeFecha && cotizacionFecha ? `Con el dólar del ${formatDate(deInput(fecha))} (${formatMoney(cotizacionFecha.venta)}).` : tcManual == null ? `Con el dólar de hoy${dolar ? ` (${formatMoney(dolar)})` : ""}; queda fijo al confirmar.` : `Con el tipo de cambio cargado (${formatMoney(tcManual)}).`}</dt>
                   </>
                 )}
               </dl>

@@ -30,7 +30,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { NumberInput, Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
-import { formatDate, formatMoney, formatPercent } from "@/lib/format";
+import { formatDate, formatMoney, formatNumber, formatPercent, formatQty } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { aDolares, formatUSD, textoTipoCambioAplicado } from "@/lib/tipo-cambio";
 import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
@@ -83,6 +83,13 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
   const facturaACobrar = facturas.find((f) => f.saldoPendiente > 0.009);
   const porFacturar = np.origen === "ACOPIO" ? [] : lineasPorFacturar(np, db.comprobantes);
   const remitos = db.remitos.filter((r) => np.remitoIds.includes(r.id) || r.notaPedidoId === np.id);
+  /** "50 barras · 370 kg" / "1.332 kilos": en la unidad en que se vendió (si es una sola). */
+  const cantidadRemito = (r: (typeof remitos)[number]) => {
+    const unidades = new Set(r.items.map((i) => np.items.find((l) => l.id === i.itemNPId)?.unidadVenta ?? db.productos.find((p) => p.id === i.productoId)?.unidad ?? "UN"));
+    const u = unidades.size === 1 ? [...unidades][0] : null;
+    const cant = u ? formatQty(r.cantidadTotal, u) : `${formatNumber(r.cantidadTotal)} u.`;
+    return u === "KG" || !r.pesoTotalKg ? cant : `${cant} · ${formatNumber(r.pesoTotalKg)} kg`;
+  };
   const devoluciones = db.devoluciones.filter((d) => d.notaPedidoId === np.id);
   const saldos = saldosDeNP(np, db);
   const abierta = np.estado !== "ANULADA";
@@ -258,7 +265,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                     <li key={r.id}>
                       <Link href={`/remitos/${r.id}`} className="flex items-center gap-3 px-4 py-2.5 text-[13px] hover:bg-subtle">
                         <span className="font-mono text-[12px]">{r.numero}</span>
-                        <span className="flex-1 text-muted">{formatDate(r.fechaEntrega ?? r.fecha)} · {r.cantidadTotal} u. · {r.pesoTotalKg} kg</span>
+                        <span className="flex-1 text-muted">{formatDate(r.fechaEntrega ?? r.fecha)} · {cantidadRemito(r)}</span>
                         <ClipContador cantidad={db.adjuntos.filter((a) => a.entidadId === r.id).length} firmado={!!r.firmadoAdjuntoId} />
                         <StatusBadge tipo="REMITO" estado={r.estado} />
                       </Link>
@@ -309,7 +316,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                   np.tipoCambioAplicado ? (
                     <>
                       <dt className="text-muted">Total en USD</dt><dd className="text-right font-medium tnum">{formatUSD(aDolares(np.total, np.tipoCambioAplicado))}</dd>
-                      <dt className="col-span-2 text-[11px] text-muted">{textoTipoCambioAplicado(np.tipoCambioAplicado, np.tipoCambioFecha)}</dt>
+                      <dt className="col-span-2 text-[11px] text-muted">{textoTipoCambioAplicado(np.tipoCambioAplicado, np.tipoCambioFecha, null)}</dt>
                     </>
                   ) : (
                     <dt className="col-span-2 text-[11px] text-muted">Precios en USD · Tipo de cambio: se fija al confirmar</dt>
@@ -487,7 +494,7 @@ export function NotaPedidoDocumento({ np }: { np: NotaPedido }) {
       />
       {usd && (
         <p className="mt-3 text-[11px]">
-          Equivalente en pesos: {formatMoney(np.total)} · {textoTipoCambioAplicado(tc!, np.tipoCambioFecha)}
+          Equivalente en pesos: {formatMoney(np.total)} · {textoTipoCambioAplicado(tc!, np.tipoCambioFecha, null)}
         </p>
       )}
       {np.moneda === "USD" && !tc && <p className="mt-3 text-[11px]">Precios en USD · Tipo de cambio: se fija al confirmar</p>}

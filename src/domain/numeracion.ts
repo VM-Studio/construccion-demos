@@ -37,7 +37,9 @@ export function numeroDocManual(codigo: CodigoDoc, circuito: Circuito, texto: st
   const digitosPv = puntoVentaPorDefecto.length;
   const m = /(\d{1,5})\s*-\s*(\d{1,8})\s*$/.exec(t) ?? /^(?:[A-Z]{1,3}\d?\s*)?()(\d{1,8})$/i.exec(t);
   if (!m) return { error: `«${t}» no es un número válido: escribilo como 0001-00001234.` };
-  const pv = m[1] ? m[1].padStart(digitosPv, "0") : puntoVentaPorDefecto;
+  // El punto de venta queda como se escribió (9999-00004706 de Colppy); los cortos se completan con
+  // ceros y, si es el mismo número que el del sistema (16 → 00016), se escribe igual que ese.
+  const pv = !m[1] ? puntoVentaPorDefecto : Number(m[1]) === Number(puntoVentaPorDefecto) ? puntoVentaPorDefecto : m[1].length >= 4 ? m[1] : m[1].padStart(digitosPv, "0");
   const n = Number(m[2]);
   if (!Number.isInteger(n) || n <= 0) return { error: "El número tiene que ser mayor que cero." };
   return { numero: formatearDoc(codigo, circuito, pv, n) };

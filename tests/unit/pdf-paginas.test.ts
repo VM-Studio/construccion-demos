@@ -46,3 +46,13 @@ describe("nombreArchivoPdf", () => {
     expect(nombreArchivoPdf("  ")).toBe("documento.pdf");
   });
 });
+
+describe("nombreArchivoPdf en Windows", () => {
+  it("no termina en punto ni en espacio", () => {
+    expect(nombreArchivoPdf("Resumen de cuenta al 14/12/2026 ...")).toBe("Resumen de cuenta al 14-12-2026.pdf");
+  });
+
+  it("corta nombres larguísimos", () => {
+    expect(nombreArchivoPdf("x".repeat(400)).length).toBe(154);
+  });
+});

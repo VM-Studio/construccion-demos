@@ -194,8 +194,14 @@ export function PrintPreview({
       const a = document.createElement("a");
       a.href = url;
       a.download = file.name;
+      a.rel = "noopener";
+      a.style.display = "none";
+      // En el documento (Firefox no descarga desde un enlace suelto) y la URL se libera tarde:
+      // en una compu lenta la descarga puede tardar en arrancar.
+      document.body.appendChild(a);
       a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch {
       toast.error("No se pudo generar el PDF. Probá con Imprimir → Guardar como PDF.");
     } finally {
@@ -253,13 +259,51 @@ export function PrintPreview({
             </>
           }
         >
-          <div className="rounded-card bg-subtle p-3 sm:p-6">
-            <div ref={hoja} className="mx-auto max-w-[210mm] border border-border bg-white shadow-pop">{children}</div>
-          </div>
+          <HojaA4>
+            <div ref={hoja} className="border border-border bg-white shadow-pop">{children}</div>
+          </HojaA4>
         </DialogContent>
       </Dialog>
       {montado && open && createPortal(<div className="print-portal">{children}</div>, document.body)}
     </>
+  );
+}
+
+/** 210 mm a 96 ppp: el ancho real de la hoja. */
+const ANCHO_A4 = 794;
+
+/**
+ * La hoja siempre se arma a su ancho real (A4) y, si la pantalla es más angosta (celular,
+ * notebook chica), se muestra entera achicada: lo que se ve es exactamente lo que sale en el PDF.
+ */
+function HojaA4({ children }: { children: React.ReactNode }) {
+  const marco = React.useRef<HTMLDivElement>(null);
+  const contenido = React.useRef<HTMLDivElement>(null);
+  const [escala, setEscala] = React.useState(1);
+  const [alto, setAlto] = React.useState<number>();
+  React.useLayoutEffect(() => {
+    const m = marco.current;
+    const c = contenido.current;
+    if (!m || !c) return;
+    const medir = () => {
+      const e = Math.min(1, m.clientWidth / ANCHO_A4);
+      setEscala(e);
+      setAlto(c.offsetHeight * e);
+    };
+    medir();
+    const obs = new ResizeObserver(medir);
+    obs.observe(m);
+    obs.observe(c);
+    return () => obs.disconnect();
+  }, []);
+  return (
+    <div className="rounded-card bg-subtle p-2 sm:p-6">
+      <div ref={marco} className="mx-auto w-full max-w-[210mm] overflow-hidden" style={{ height: alto }}>
+        <div ref={contenido} style={{ width: ANCHO_A4, transform: escala < 1 ? `scale(${escala})` : undefined, transformOrigin: "top left" }}>
+          {children}
+        </div>
+      </div>
+    </div>
   );
 }
 

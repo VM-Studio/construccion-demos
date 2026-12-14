@@ -409,7 +409,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                 )}
               </div>
 
-              <div className="grid gap-4 border-t border-border pt-4 lg:grid-cols-3">
+              <div className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2">
                 <FormField label="Forma de pago">
                   {acopio ? (
                     <div className="flex h-9 items-center text-[13px] text-muted"><Info className="mr-1.5 size-4" /> Acopio (ya facturado y cobrado)</div>

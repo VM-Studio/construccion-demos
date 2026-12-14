@@ -21,5 +21,12 @@ export function tramosDePagina(alto: number, cortes: number[], porPagina: (indic
 
 /** Nombre de archivo válido en Windows, macOS y celulares. */
 export function nombreArchivoPdf(titulo: string): string {
-  return `${titulo.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim() || "documento"}.pdf`;
+  // Windows no acepta \ / : * ? " < > | ni caracteres de control, ni un nombre que termine en punto o espacio.
+  const limpio = titulo
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[. ]+$/, "")
+    .slice(0, 150);
+  return `${limpio || "documento"}.pdf`;
 }

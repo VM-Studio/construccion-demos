@@ -43,11 +43,12 @@ export function FlotaTab({ onAbrirDespacho }: { onAbrirDespacho: (id: string) =>
 
   return (
     <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
-      <div>
+      {/* min-w-0: la tabla scrollea dentro de su columna en vez de ensanchar la página (celular). */}
+      <div className="min-w-0">
         <h3 className="mb-2 text-[14px] font-semibold">Vehículos</h3>
         <DataTable rows={db.vehiculos} columns={colV} getRowId={(v) => v.id} onRowClick={(v) => setVeh(v.id)} empty={db.vehiculos.length ? { icono: Truck, titulo: "No hay vehículos para la búsqueda" } : <VacioGuiado pagina="vehiculos" icono={Truck} puedeAccion={puede} onAccion={() => setVeh("nuevo")} />} actions={puede && <Button size="sm" onClick={() => setVeh("nuevo")}><Plus /> Nuevo vehículo</Button>} searchText={(v) => `${v.patente} ${v.descripcion}`} />
       </div>
-      <div>
+      <div className="min-w-0">
         <h3 className="mb-2 text-[14px] font-semibold">Choferes</h3>
         <DataTable rows={db.choferes} columns={colC} getRowId={(c) => c.id} onRowClick={(c) => setCho(c.id)} empty={db.choferes.length ? { icono: UserRound, titulo: "No hay choferes para la búsqueda" } : { icono: UserRound, titulo: "Todavía no hay choferes", descripcion: "Cada vehículo puede tener un chofer habitual, que se propone al armar la hoja de ruta.", accion: puede ? <Button size="sm" onClick={() => setCho("nuevo")}><Plus /> Nuevo chofer</Button> : undefined }} actions={puede && <Button size="sm" onClick={() => setCho("nuevo")}><Plus /> Nuevo chofer</Button>} searchText={(c) => c.nombre} />
       </div>

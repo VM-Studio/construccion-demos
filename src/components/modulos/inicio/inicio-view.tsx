@@ -183,18 +183,20 @@ export function InicioView() {
 
 function KpiChico({ icono: Icono, label, valor, sub, href, alerta }: { icono: React.ComponentType<{ className?: string }>; label: string; valor: string; sub?: string; href: string; alerta?: boolean }) {
   return (
-    <Link href={href} className="group flex items-center gap-3 rounded-card border border-border bg-surface px-4 py-3 transition-colors hover:border-border-strong">
+    <Link href={href} className="group flex items-center gap-2.5 rounded-card border border-border bg-surface px-3 py-3 transition-colors hover:border-border-strong sm:gap-3 sm:px-4">
       <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full bg-subtle", alerta ? "text-danger" : "text-muted")}>
         <Icono className="size-4" />
       </span>
+      {/* En el celular el título baja de renglón y el detalle va debajo del valor (no se cortan). */}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12px] text-muted">{label}</span>
+        <span className="block text-[12px] leading-tight text-muted sm:truncate">{label}</span>
         <span className="block text-[17px] font-semibold leading-tight text-ink tnum">
           {valor}
-          {sub && <span className="ml-1.5 text-[12px] font-normal text-muted">{sub}</span>}
+          {sub && <span className="ml-1.5 hidden text-[12px] font-normal text-muted sm:inline">{sub}</span>}
         </span>
+        {sub && <span className="block text-[12px] leading-tight text-muted tnum sm:hidden">{sub}</span>}
       </span>
-      <ArrowRight className="size-3.5 text-disabled transition-colors group-hover:text-ink" />
+      <ArrowRight className="hidden size-3.5 shrink-0 text-disabled transition-colors group-hover:text-ink sm:block" />
     </Link>
   );
 }

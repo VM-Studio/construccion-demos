@@ -71,7 +71,9 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
   const opts = opcionesMedio ?? opciones(MEDIO_PAGO_LABEL).filter((o) => o.value !== "COMPENSACION" && (!sinComision || o.value !== "COMISION") && (permitirCheques || (o.value !== "CHEQUE" && o.value !== "ECHEQ")));
   const cajasDe = (usd: boolean) => cajas.filter((c) => aceptaMoneda(c, usd ? "USD" : "ARS"));
   return (
-    <div className="space-y-2">
+    // Se adapta al ancho de su caja (no al de la pantalla): vive tanto en diálogos anchos como en la
+    // columna angosta del resumen de la venta.
+    <div className="@container space-y-2">
       {medios.map((m) => {
         const esCheque = m.medio === "CHEQUE" || m.medio === "ECHEQ";
         const usd = m.medio === "EFECTIVO" && m.moneda === "USD";
@@ -81,7 +83,7 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
         const conBanco = PASA_POR_BANCO.has(m.medio as MedioPago) || (sentido === "pago" && esCheque && !m.chequeId);
         return (
           <div key={m._id} className="space-y-2 rounded-control border border-border p-2">
-            <div className="grid gap-2 sm:grid-cols-[150px_1fr_auto]">
+            <div className="grid gap-2 @md:grid-cols-[150px_minmax(0,1fr)_auto]">
               {m.chequeId ? (
                 <div className="flex h-8 items-center rounded-control bg-accent-soft px-2 text-[12px] font-medium text-accent">Cheque de cartera</div>
               ) : (
@@ -105,14 +107,14 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
                 )}
                 {usd && !cajasMoneda.length && <span className="text-[12px] text-warning">No hay una caja para dólares: creala en Caja chica.</span>}
               </div>
-              <Button size="icon-sm" variant="ghost" aria-label="Quitar medio" disabled={medios.length === 1} onClick={() => onChange(medios.filter((x) => x._id !== m._id))}>
+              <Button size="icon-sm" variant="ghost" className="justify-self-end" aria-label="Quitar medio" disabled={medios.length === 1} onClick={() => onChange(medios.filter((x) => x._id !== m._id))}>
                 <Trash2 className="text-muted" />
               </Button>
             </div>
             {m.chequeId ? (
               <p className="px-1 text-[12px] text-muted">{m.banco} Nº {m.numeroCheque} · cobro {m.fechaCobro ? diaLocal(m.fechaCobro).split("-").reverse().join("/") : "—"} · endosado</p>
             ) : esCheque ? (
-              <div className={sentido === "pago" ? "grid gap-2 sm:grid-cols-2" : "grid gap-2 sm:grid-cols-3"}>
+              <div className={sentido === "pago" ? "grid gap-2 @sm:grid-cols-2" : "grid gap-2 @md:grid-cols-3"}>
                 {sentido === "cobro" && <Input className="h-8 text-[13px]" aria-label="Banco del cheque" placeholder="Banco del cheque" value={m.banco ?? ""} onChange={(e) => up(m._id, { banco: e.target.value })} />}
                 <Input className="h-8 text-[13px]" aria-label="Número de cheque" placeholder="Número" value={m.numeroCheque ?? ""} onChange={(e) => up(m._id, { numeroCheque: e.target.value })} />
                 <Input className="h-8 text-[13px]" aria-label="Fecha de cobro" type="date" value={m.fechaCobro ? diaLocal(m.fechaCobro) : ""} onChange={(e) => up(m._id, { fechaCobro: e.target.value ? deInput(e.target.value) : undefined })} />

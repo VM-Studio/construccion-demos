@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { useTeclaMod } from "@/lib/teclado";
 import Link from "next/link";
 import { Bell, ChevronRight, CopyPlus, Heart, LogOut, Menu, Search, UserRound } from "lucide-react";
 import { useStore } from "@/store";
@@ -84,7 +85,9 @@ function Breadcrumb() {
     if (doc && pagina && pathname !== pagina.href.split("?")[0]) crumbs.push({ label: doc });
   }
   return (
-    <nav aria-label="Ubicación" className="hidden min-w-0 items-center gap-1 text-[13px] md:flex">
+    // Por debajo de 1360 px (notebooks, Windows con escala 125–150 %) no entra junto al buscador y los
+    // selectores y queda ilegible; el título de cada página ya dice dónde se está.
+    <nav aria-label="Ubicación" className="hidden min-w-0 items-center gap-1 text-[13px] min-[1360px]:flex">
       {crumbs.map((c, i) => (
         <React.Fragment key={`${i}-${c.label}`}>
           {i > 0 && <ChevronRight className="size-3.5 shrink-0 text-disabled" />}
@@ -221,7 +224,7 @@ function Avatar() {
   );
 }
 
-/** Header: empresa, breadcrumb, Explorar (⌘K), sucursal, unidad de negocio, favoritos, alertas y avatar. */
+/** Header: empresa, breadcrumb, Explorar (Ctrl K / ⌘K), sucursal, unidad de negocio, favoritos, alertas y avatar. */
 export function Header() {
   const [menuAbierto, setMenuAbierto] = React.useState(false);
   const [buscarAbierto, setBuscarAbierto] = React.useState(false);
@@ -234,6 +237,7 @@ export function Header() {
   const setSucursal = useStore((s) => s.setSucursalActiva);
   const setUN = useStore((s) => s.setUnidadNegocio);
   const fija = !!usuario?.sucursalId && usuario.rol !== "DUENO" && usuario.rol !== "ADMINISTRACION";
+  const teclaMod = useTeclaMod();
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -255,7 +259,7 @@ export function Header() {
         <Link href="/inicio" className="shrink-0 text-[14px] font-semibold tracking-tight text-ink hover:opacity-80">
           {empresa.empresa}
         </Link>
-        <span className="hidden h-4 w-px bg-border md:block" />
+        <span className="hidden h-4 w-px bg-border min-[1360px]:block" />
         <React.Suspense>
           <Breadcrumb />
         </React.Suspense>
@@ -263,7 +267,7 @@ export function Header() {
       <Button variant="secondary" size="sm" className="h-8 gap-2 px-2 text-muted sm:w-[200px] sm:justify-start sm:px-2.5 xl:w-[260px]" onClick={() => setBuscarAbierto(true)} aria-label="Explorar" data-tour="explorar">
         <Search />
         <span className="hidden sm:inline">Explorar</span>
-        <kbd className="ml-auto hidden rounded border border-border bg-subtle px-1 text-[10px] font-medium sm:inline">⌘K</kbd>
+        <kbd className="ml-auto hidden rounded border border-border bg-subtle px-1 text-[10px] font-medium sm:inline">{teclaMod === "⌘" ? "⌘K" : "Ctrl K"}</kbd>
       </Button>
       <div className="flex items-center gap-1 sm:gap-1.5" data-tour="sucursal">
         <IndicadorDolar />

@@ -43,7 +43,9 @@ export function Segmented<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={cn("inline-flex rounded-control border border-border bg-subtle p-0.5", className)} role="tablist">
+    // max-w-full + botones que se achican: si no entra (columna angosta, notebook), abrevia con "…"
+    // en vez de salirse de su lugar.
+    <div className={cn("inline-flex max-w-full rounded-control border border-border bg-subtle p-0.5", className)} role="tablist">
       {options.map((o) => (
         <button
           key={o.value}
@@ -51,8 +53,9 @@ export function Segmented<T extends string>({
           role="tab"
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
+          title={o.label}
           className={cn(
-            "h-7 whitespace-nowrap rounded-[4px] px-2.5 text-[12px] font-medium text-muted transition-colors",
+            "h-7 min-w-0 truncate whitespace-nowrap rounded-[4px] px-2.5 text-[12px] font-medium text-muted transition-colors",
             value === o.value ? "bg-surface text-ink shadow-[0_0_0_1px_var(--color-border)]" : "hover:text-ink",
           )}
         >

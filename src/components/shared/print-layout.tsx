@@ -1,7 +1,8 @@
 "use client";
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Printer } from "lucide-react";
+import { Download, Loader2, Printer, Share2 } from "lucide-react";
+import { toast } from "sonner";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useDb, useEmpresa } from "@/store/selectors";
@@ -112,6 +113,8 @@ export function PrintTable({ head, rows, foot, className }: { head: React.ReactN
 /**
  * Vista previa + impresión: muestra el documento en un diálogo y lo imprime
  * desde un portal propio (el resto de la app se oculta con @media print).
+ * "Descargar PDF" baja el archivo directo (sin el diálogo de impresión) y "Compartir"
+ * abre el menú del sistema (WhatsApp, mail…) con el PDF adjunto, donde el navegador lo permite.
  */
 export function PrintPreview({
   open,
@@ -120,6 +123,8 @@ export function PrintPreview({
   children,
   onPrint,
   acciones,
+  pdf,
+  archivo,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -128,16 +133,97 @@ export function PrintPreview({
   onPrint?: () => void;
   /** Acciones extra a la izquierda del pie (ej. "Anular recibo"). */
   acciones?: React.ReactNode;
+  /** PDF propio del documento (ej. cotización); si no, se arma desde la vista previa. */
+  pdf?: () => Promise<Blob>;
+  /** Nombre del archivo sin extensión; por defecto, el título. */
+  archivo?: string;
 }) {
   const [montado, setMontado] = React.useState(false);
   React.useEffect(() => setMontado(true), []);
+  const hoja = React.useRef<HTMLDivElement>(null);
+  const cache = React.useRef<Promise<File> | null>(null);
+  const [ocupado, setOcupado] = React.useState<"descargar" | "compartir" | null>(null);
+  const [puedeCompartir, setPuedeCompartir] = React.useState(false);
+  const nombre = archivo ?? titulo;
+  const pdfPropio = React.useRef(pdf);
+  pdfPropio.current = pdf;
+
+  React.useEffect(() => {
+    try {
+      const prueba = new File([new Blob(["%PDF"])], "prueba.pdf", { type: "application/pdf" });
+      setPuedeCompartir(typeof navigator.share === "function" && !!navigator.canShare?.({ files: [prueba] }));
+    } catch {
+      setPuedeCompartir(false);
+    }
+  }, []);
+
+  const generar = React.useCallback((): Promise<File> => {
+    cache.current ??= (async () => {
+      const { pdfDesdeElemento, nombreArchivoPdf } = await import("@/lib/pdf/captura");
+      const blob = pdfPropio.current ? await pdfPropio.current() : await pdfDesdeElemento(hoja.current!);
+      return new File([blob], nombreArchivoPdf(nombre), { type: "application/pdf" });
+    })();
+    cache.current.catch(() => (cache.current = null));
+    return cache.current;
+  }, [nombre]);
+
+  // El PDF se prepara apenas se abre la vista previa (así "Compartir" sale al toque, que los
+  // navegadores exigen) y se descarta si el documento cambia mientras está abierto.
+  React.useEffect(() => {
+    cache.current = null;
+    if (!open) return;
+    let obs: MutationObserver | undefined;
+    const t = setTimeout(() => {
+      if (!hoja.current) return;
+      obs = new MutationObserver(() => (cache.current = null));
+      obs.observe(hoja.current, { subtree: true, childList: true, characterData: true, attributes: true });
+      if (puedeCompartir) generar().catch(() => undefined);
+    }, 400);
+    return () => {
+      clearTimeout(t);
+      obs?.disconnect();
+      cache.current = null;
+    };
+  }, [open, generar, puedeCompartir]);
+
+  const descargar = async () => {
+    setOcupado("descargar");
+    try {
+      const file = await generar();
+      const url = URL.createObjectURL(file);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = file.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      toast.error("No se pudo generar el PDF. Probá con Imprimir → Guardar como PDF.");
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  const compartir = async () => {
+    setOcupado("compartir");
+    try {
+      const file = await generar();
+      await navigator.share({ files: [file], title: nombre });
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return;
+      // Si el navegador no deja compartir (p. ej. tardó en armarse), se descarga.
+      await descargar();
+    } finally {
+      setOcupado(null);
+    }
+  };
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           size="xl"
           title={titulo}
-          description="Vista previa de impresión (A4)"
+          description="Vista previa (A4): descargá el PDF para mandarlo o imprimilo"
           footer={
             <>
               {acciones}
@@ -145,19 +231,30 @@ export function PrintPreview({
                 Cerrar
               </Button>
               <Button
+                variant="secondary"
                 onClick={() => {
                   onPrint?.();
                   window.print();
                 }}
               >
                 <Printer />
-                Imprimir / PDF
+                Imprimir
+              </Button>
+              {puedeCompartir && (
+                <Button variant="secondary" disabled={!!ocupado} onClick={() => void compartir()}>
+                  {ocupado === "compartir" ? <Loader2 className="animate-spin" /> : <Share2 />}
+                  Compartir
+                </Button>
+              )}
+              <Button disabled={!!ocupado} onClick={() => void descargar()}>
+                {ocupado === "descargar" ? <Loader2 className="animate-spin" /> : <Download />}
+                Descargar PDF
               </Button>
             </>
           }
         >
           <div className="rounded-card bg-subtle p-3 sm:p-6">
-            <div className="mx-auto max-w-[210mm] border border-border bg-white shadow-pop">{children}</div>
+            <div ref={hoja} className="mx-auto max-w-[210mm] border border-border bg-white shadow-pop">{children}</div>
           </div>
         </DialogContent>
       </Dialog>

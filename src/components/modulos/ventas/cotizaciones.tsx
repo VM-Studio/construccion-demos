@@ -64,12 +64,19 @@ const listaSugerida = (tipo: string | undefined, db: Db) => {
 // ───────────────────────── PDF ─────────────────────────
 
 export async function descargarPdfCotizacion(cot: Cotizacion, db: Db) {
-  const { generarPdfDocumento, descargarBlob } = await import("@/lib/pdf/documento");
+  const { descargarBlob } = await import("@/lib/pdf/documento");
+  descargarBlob(await generarPdfCotizacion(cot, db), `${archivoCotizacion(cot)}.pdf`);
+}
+
+const archivoCotizacion = (cot: Cotizacion) => `Cotizacion ${cot.numero.replace(/\s+/g, "-")}`;
+
+export async function generarPdfCotizacion(cot: Cotizacion, db: Db): Promise<Blob> {
+  const { generarPdfDocumento } = await import("@/lib/pdf/documento");
   const cli = cot.clienteId ? db.clientes.find((c) => c.id === cot.clienteId) : undefined;
   const usd = cot.moneda === "USD" && !!cot.tipoCambioAplicado;
   const m = (n: number) => (usd ? formatUSD(aDolares(n, cot.tipoCambioAplicado)) : formatMoney(n));
   const neto = cot.subtotal * (1 - cot.descuentoPct / 100);
-  const blob = await generarPdfDocumento({
+  return generarPdfDocumento({
     empresa: db.config.empresa,
     titulo: "Cotización",
     numero: cot.numero,
@@ -96,7 +103,6 @@ export async function descargarPdfCotizacion(cot: Cotizacion, db: Db) {
     observaciones: [cot.observaciones, usd ? `Equivalente en pesos ${formatMoney(cot.total)} · ${textoTipoCambioAplicado(cot.tipoCambioAplicado!, cot.tipoCambioFecha)}` : ""].filter(Boolean).join("\n") || undefined,
     pie: "Precios sujetos a disponibilidad de stock y a modificación sin previo aviso vencida la validez.",
   });
-  descargarBlob(blob, `Cotizacion ${cot.numero.replace(/\s+/g, "-")}.pdf`);
 }
 
 /** Vista previa de la cotización (lo mismo que se manda al cliente). */
@@ -367,7 +373,7 @@ export function CotizacionesView() {
       {aceptar && <AceptarCotizacionDialog cot={aceptar} onClose={() => setAceptar(null)} />}
       {anular && <AnularCotizacionDialog cot={anular} onClose={() => setAnular(null)} />}
       {ver && (
-        <PrintPreview open onOpenChange={(v) => !v && setVer(null)} titulo={`Cotización ${ver.numero}`} acciones={<Button variant="secondary" onClick={() => void descargarPdfCotizacion(ver, db)}><Download /> Descargar PDF</Button>}>
+        <PrintPreview open onOpenChange={(v) => !v && setVer(null)} titulo={`Cotización ${ver.numero}`} archivo={archivoCotizacion(ver)} pdf={() => generarPdfCotizacion(ver, db)}>
           <CotizacionDocumento cot={ver} />
         </PrintPreview>
       )}

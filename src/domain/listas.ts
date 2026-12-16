@@ -150,7 +150,7 @@ export function listaPagos(db: DatosPagos, hoy: string = new Date().toISOString(
   for (const op of db.pagosProveedores) {
     if (op.anulado) continue;
     const facturas = op.imputaciones.map((i) => comp.get(i.comprobanteId)?.numero).filter(Boolean);
-    pagados.push({ clave: `OP:${op.id}`, tipo: "ORDEN_PAGO", fecha: op.fecha, concepto: prov(op.proveedorId), detalle: `${op.numero}${facturas.length ? ` · ${facturas.join(", ")}` : ""}`, importe: r2(op.total), destinos: destinosDeMedios(op.medios, db.bancos, db.cajas, true), razonSocialId: op.razonSocialId, proveedorId: op.proveedorId, refId: op.id, deshacer: "ORDEN_PAGO", href: `/compras/ordenes-pago?id=${op.id}` });
+    pagados.push({ clave: `OP:${op.id}`, tipo: "ORDEN_PAGO", fecha: op.fecha, concepto: prov(op.proveedorId), detalle: `${op.numero}${facturas.length ? ` · ${facturas.join(", ")}` : ""}${op.saldoAFavor ? " · a cuenta" : ""}`, importe: r2(op.total), destinos: destinosDeMedios(op.medios, db.bancos, db.cajas, true), razonSocialId: op.razonSocialId, proveedorId: op.proveedorId, refId: op.id, deshacer: "ORDEN_PAGO", href: `/compras/ordenes-pago?id=${op.id}` });
   }
   for (const v of db.vencimientos ?? []) {
     if (v.estado !== "PAGADO") continue;

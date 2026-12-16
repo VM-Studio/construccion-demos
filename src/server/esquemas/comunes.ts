@@ -156,6 +156,7 @@ export const proveedorInput = z.object({
   contacto: texto,
   plazoEntregaDias: enteroNoNegativo,
   condicionPago,
+  plazoPagoDias: enteroNoNegativo.max(3650).optional(),
   unidadNegocioIds: lista(ref, 50),
   activo: z.boolean(),
   notas: texto.optional(),

@@ -938,6 +938,77 @@ console.log("\nPedido 16/12: acopio por artículos, comentario por línea y reci
   check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
 }
 
+console.log("\nAjustes 16/12: factura de proveedor con IVA, percepciones y plazo de 50 días; pagos a cuenta");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const hoy = new Date().toISOString();
+  const prov = m.db.proveedores.find((p) => p.id === "prov_03")!;
+  paso("Proveedor a 50 días", m.guardarProveedor({ ...prov, plazoPagoDias: 50 }, prov.id));
+  check("Guarda el plazo pactado", m.db.proveedores.find((p) => p.id === "prov_03")!.plazoPagoDias === 50);
+
+  // Pago a cuenta sin facturas: queda a favor.
+  const saldo0 = saldoProveedor("prov_03", m.db.comprobantes);
+  const op = paso("Orden de pago a cuenta (sin facturas)", m.registrarPagoProveedor({ proveedorId: "prov_03", circuito: 1, fecha: hoy, medios: [{ medio: "TRANSFERENCIA", importe: 500_000 }], imputaciones: [] }));
+  const opDoc = m.db.pagosProveedores.find((o) => o.id === op.pagoId)!;
+  check("La OP queda a cuenta", opDoc.saldoAFavor === 500_000);
+  check("Le debemos baja $ 500.000", r2(saldoProveedor("prov_03", m.db.comprobantes)) === r2(saldo0 - 500_000));
+
+  // Factura con artículos, sin OC previa: Acerbrag (20 × 96.752,34 + flete, IVA 21 %, IIBB Bs. As. 0,10 %, CABA 1 %).
+  const prod = m.db.productos.find((p) => p.proveedorHabitualId === "prov_03")!;
+  const fis0 = (posicionesDe(m.db).get(prod.id)?.porDeposito["dep_central"]?.fisico ?? 0);
+  const fac = paso("Cargar factura con artículos", m.cargarFacturaProveedor({
+    proveedorId: "prov_03", circuito: 1, sucursalId: "suc_central", depositoId: "dep_central", numero: "FC A 0007-00649572", fecha: "2026-12-16T12:00:00.000Z",
+    items: [{ productoId: prod.id, cantidad: 20, costoUnitario: 96752.3375 }],
+    otrosConceptos: 57627.93, iva: 418461.68,
+    percepciones: [{ concepto: "IIBB_BA", alicuota: 0.1, importe: 1992.67 }, { concepto: "IIBB_CABA", alicuota: 1, importe: 19926.75 }],
+  }));
+  const fc = m.db.comprobantes.find((c) => c.id === fac.comprobanteId)!;
+  check("Total igual al de la factura ($ 2.433.055,78)", fc.total === 2433055.78, String(fc.total));
+  check("Subtotal neto con flete", fc.subtotal === 1992674.68, String(fc.subtotal));
+  check("Vence a los 50 días (04/02/2027)", fc.vencimiento!.slice(0, 10) === "2027-02-04", fc.vencimiento);
+  check("Guarda las percepciones", fc.percepciones?.length === 2);
+  check("Ingresa al stock", (posicionesDe(m.db).get(prod.id)?.porDeposito["dep_central"]?.fisico ?? 0) === fis0 + 20);
+  check("El costo del artículo es sin IVA ni percepciones (4 decimales)", m.db.productos.find((p) => p.id === prod.id)!.costoUltimo === 96752.3375);
+  check("Descuenta solo el pago a cuenta", fc.saldoPendiente === r2(2433055.78 - 500_000), String(fc.saldoPendiente));
+  rechaza("No se carga dos veces la misma factura", m.cargarFacturaProveedor({ proveedorId: "prov_03", circuito: 1, sucursalId: "suc_central", depositoId: "dep_central", numero: "FC A 0007-00649572", fecha: hoy, items: [], otrosConceptos: 1000, iva: 210 }));
+
+  // Factura sin artículos (flete) con vencimiento a mano.
+  const flete = paso("Cargar factura de servicio", m.cargarFacturaProveedor({ proveedorId: "prov_03", circuito: 1, sucursalId: "suc_central", depositoId: "dep_central", numero: "FC A 0002-00000123", fecha: hoy, vencimiento: "2027-01-20T12:00:00.000Z", items: [], otrosConceptos: 100_000, iva: 21_000, percepciones: [{ concepto: "IIBB_BA", importe: 100 }] }));
+  const fl = m.db.comprobantes.find((c) => c.id === flete.comprobanteId)!;
+  check("Factura de servicio: total y vencimiento", fl.total === 121_100 && fl.vencimiento!.slice(0, 10) === "2027-01-20");
+
+  // Recepción contra OC con IVA y percepciones de la factura.
+  const ocId = paso("OC confirmada", m.confirmarOC({ proveedorId: "prov_03", circuito: 1, origen: "NUEVA", depositoDestinoId: "dep_central", sucursalId: "suc_central", fechaEmision: hoy, fechaEntregaEstimada: hoy, items: [{ id: "x1", productoId: prod.id, cantidadPedida: 10, cantidadRecibida: 0, costoUnitario: 1000, descuentoPct: 0 }] }));
+  const oc = m.db.ordenesCompra.find((o) => o.id === ocId)!;
+  const rec = paso("Recepción con percepción", m.recibirMercaderia({ ordenCompraId: ocId, remitoProveedor: "R 1", facturaProveedor: "FC A 0007-00000001", factura: { iva: 2100, percepciones: [{ concepto: "IIBB_CABA", alicuota: 1, importe: 100 }], plazoPagoDias: 45 }, fecha: "2026-12-16T12:00:00.000Z", depositoId: "dep_central", items: [{ itemOCId: oc.items[0].id, cantidad: 10, costoUnitario: 1000, diferencia: "OK" }] }));
+  const frec = m.db.comprobantes.find((c) => c.id === rec.facturaId)!;
+  check("Factura de la recepción: 10.000 + 2.100 + 100", frec.total === 12_200 && frec.vencimiento!.slice(0, 10) === "2027-01-30", `${frec.total} ${frec.vencimiento}`);
+  paso("Corregir el costo en la OC recalcula IVA y percepción", m.modificarOC(ocId, { proveedorId: "prov_03", circuito: 1, origen: "NUEVA", depositoDestinoId: "dep_central", sucursalId: "suc_central", fechaEmision: hoy, fechaEntregaEstimada: hoy, items: [{ ...m.db.ordenesCompra.find((o) => o.id === ocId)!.items[0], costoUnitario: 2000 }] }));
+  const frec2 = m.db.comprobantes.find((c) => c.id === rec.facturaId)!;
+  check("Factura recalculada: 20.000 + 4.200 + 200", frec2.total === 24_400, String(frec2.total));
+
+  // Pago mayor a lo adeudado: lo imputado + el resto a cuenta.
+  const op2 = paso("Pagar la factura de servicio y $ 50.000 a cuenta", m.registrarPagoProveedor({ proveedorId: "prov_03", circuito: 1, fecha: hoy, medios: [{ medio: "TRANSFERENCIA", importe: 171_100 }], imputaciones: [{ comprobanteId: fl.id, importe: 121_100 }] }));
+  check("Quedan $ 50.000 a favor", m.db.comprobantes.find((c) => c.numero === `${op2.numero} (a favor)`)!.saldoPendiente === -50_000);
+  rechaza("Imputar más de lo pagado", m.registrarPagoProveedor({ proveedorId: "prov_03", circuito: 1, fecha: hoy, medios: [{ medio: "TRANSFERENCIA", importe: 1000 }], imputaciones: [{ comprobanteId: fc.id, importe: 2000 }] }));
+  const aplicado = paso("Descontar lo a favor de las facturas pendientes", m.aplicarSaldoAFavorProveedor("prov_03", 1));
+  check("Se descuentan los $ 50.000", aplicado === 50_000, String(aplicado));
+  paso("Anular la primera OP (a cuenta)", m.anularPagoProveedor(op.pagoId, "prueba"));
+  // Los $ 50.000 a favor fueron primero a la factura que vence antes (24.400) y el resto a la grande.
+  const deLaOP2 = m.db.comprobantes.find((c) => c.numero === `${op2.numero} (a favor)`)!.aplicadoA?.find((x) => x.comprobanteId === fc.id)?.importe ?? 0;
+  check("Primero se cancela la que vence antes", m.db.comprobantes.find((c) => c.id === rec.facturaId)!.saldoPendiente === 0 && deLaOP2 === 25_600, String(deLaOP2));
+  check("La factura vuelve a deber lo que se había descontado del pago anulado", m.db.comprobantes.find((c) => c.id === fc.id)!.saldoPendiente === r2(2433055.78 - deLaOP2), String(m.db.comprobantes.find((c) => c.id === fc.id)!.saldoPendiente));
+  check("El pago anulado ya no deja saldo a favor", m.db.comprobantes.find((c) => c.numero === `${opDoc.numero} (a favor)`)!.estado === "ANULADO");
+
+  // Carga masiva de proveedores con plazo libre.
+  const csv = Papa.parse<Record<string, string>>(readFileSync("public/plantillas/plantilla-proveedores.csv", "utf8"), { header: true, skipEmptyLines: true });
+  const val = validarArchivo("proveedores", csv.data, mapearColumnas("proveedores", csv.meta.fields ?? []), m.db);
+  check("Plantilla de proveedores válida, con plazo de 50 días y dirección", val.every((f) => f.ok) && val[1].datos?.plazoPagoDias === 50 && val[0].datos?.direccion === "Av. Pte. Perón 1200", JSON.stringify(val.map((f) => f.errores)));
+  const res = verificarIntegridad(m.db);
+  check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
+}
+
 if (fallas) {
   console.error(`\n✘ ${fallas} verificaciones fallaron.\n`);
   process.exit(1);

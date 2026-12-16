@@ -110,3 +110,7 @@ export async function pagarDesdeLista(...args: Parameters<AccionesNegocio["pagar
 export async function cobrarDesdeLista(...args: Parameters<AccionesNegocio["cobrarDesdeLista"]>) {
   return correr("cobrarDesdeLista", args);
 }
+
+export async function aplicarSaldoAFavorProveedor(...args: Parameters<AccionesNegocio["aplicarSaldoAFavorProveedor"]>) {
+  return correr("aplicarSaldoAFavorProveedor", args);
+}

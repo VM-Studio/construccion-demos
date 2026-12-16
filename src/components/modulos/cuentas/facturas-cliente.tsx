@@ -13,7 +13,7 @@ import type { Comprobante, EstadoInicial } from "@/domain/types";
 import { imputarAutomaticamente } from "@/domain/cuentasCorrientes";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, NumberInput } from "@/components/ui/input";
+import { NumberInput, DateInput } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/tabs";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -112,8 +112,8 @@ export function FacturasCliente({ clienteId }: { clienteId: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="mr-2 text-[14px] font-semibold">Facturas y pagos</h3>
           <Segmented value={solo} onChange={setSolo} options={[{ value: "P", label: "Solo pendientes" }, { value: "T", label: "Todo" }]} />
-          <label className="flex items-center gap-1 text-[12px] text-muted">Desde<Input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="h-8 w-[140px]" /></label>
-          <label className="flex items-center gap-1 text-[12px] text-muted">Hasta<Input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="h-8 w-[140px]" /></label>
+          <label className="flex items-center gap-1 text-[12px] text-muted">Desde<DateInput value={desde} onChange={(e) => setDesde(e.target.value)} className="h-8 w-[140px]" /></label>
+          <label className="flex items-center gap-1 text-[12px] text-muted">Hasta<DateInput value={hasta} onChange={(e) => setHasta(e.target.value)} className="h-8 w-[140px]" /></label>
         </div>
         <div className="flex gap-2">
           <Button size="sm" variant="secondary" onClick={pdf} disabled={!filas.length}><FileDown /> PDF</Button>

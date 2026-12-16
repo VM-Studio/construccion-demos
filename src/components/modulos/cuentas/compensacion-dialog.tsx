@@ -18,7 +18,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { formatDate, formatMoney } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { cn } from "@/lib/utils";
@@ -137,7 +137,7 @@ export function CompensacionDialog({ clienteId: cIni, proveedorId: pIni, onClose
                   <NumberInput id="cmp-imp" value={importe} min={0} onValueChange={aplicarImporte} className="w-40" />
                 </FormField>
                 <FormField label="Fecha" htmlFor="cmp-f">
-                  <Input id="cmp-f" type="date" value={fecha} max={diaLocal(new Date())} onChange={(e) => setFecha(e.target.value)} className="w-40" />
+                  <DateInput id="cmp-f" value={fecha} max={diaLocal(new Date())} onChange={(e) => setFecha(e.target.value)} className="w-40" />
                 </FormField>
                 <FormField label="Observaciones" htmlFor="cmp-o" className="min-w-[200px] flex-1">
                   <Input id="cmp-o" value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Opcional" />

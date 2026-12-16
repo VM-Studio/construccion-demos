@@ -136,7 +136,9 @@ const medios = mediosMultiempresa(tx, normalizarMedios(data.medios, false, inter
 const total = r2(medios.reduce((a, m) => a + m.importe, 0));
 const imputaciones = data.imputaciones.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
 const imputado = r2(imputaciones.reduce((a, i) => a + i.importe, 0));
-if (Math.abs(imputado - total) > 0.01) throw new ErrorNegocio("En órdenes de pago lo imputado debe ser igual al total pagado.");
+if (imputado > total + 0.01) throw new ErrorNegocio("Lo imputado a facturas supera el total pagado.");
+// Lo que no se imputa a facturas es un pago a cuenta: queda a favor con el proveedor.
+const saldoAFavor = r2(total - imputado);
 const prov = tx.must("proveedores", data.proveedorId);
 const op: PagoProveedor = {
   id: newId("op"),
@@ -148,6 +150,7 @@ const op: PagoProveedor = {
   medios,
   imputaciones,
   total,
+  ...(saldoAFavor > 0.009 ? { saldoAFavor } : {}),
   usuarioId: tx.usuarioId,
   observaciones: data.observaciones,
   ...tx.meta(),
@@ -176,6 +179,25 @@ for (const i of imputaciones) {
     const acp = tx.must("acopiosProveedor", c.acopioProveedorId);
     if (!acp.ordenPagoIds.includes(op.id)) tx.patch("acopiosProveedor", acp.id, { ordenPagoIds: [...acp.ordenPagoIds, op.id] });
   }
+}
+if (saldoAFavor > 0.009) {
+  const saf: Comprobante = {
+    id: newId("cmp"),
+    tipo: "SALDO_A_FAVOR",
+    circuito: data.circuito,
+    numero: `${op.numero} (a favor)`,
+    proveedorId: prov.id,
+    ...(razonSocialId ? { razonSocialId } : {}),
+    fecha: data.fecha,
+    subtotal: saldoAFavor,
+    iva: 0,
+    total: saldoAFavor,
+    saldoPendiente: -saldoAFavor,
+    estado: "PENDIENTE",
+    observaciones: `Pago a cuenta de la orden de pago ${op.numero}`,
+    ...tx.meta(),
+  };
+  tx.insert("comprobantes", saf);
 }
 tx.auditar("Registró orden de pago", "PagoProveedor", op.id, `${op.numero} · ${prov.razonSocial} · ${formatMoney(total)}`);
 return op;
@@ -248,6 +270,11 @@ export function anularOrdenPagoTx(tx: Tx, id: string, motivo: string) {
   if (!motivo.trim()) throw new ErrorNegocio("Indicá el motivo de la anulación.");
   for (const ch of tx.get("cheques").filter((x) => x.pagoProveedorId === op.id))
     tx.patch("cheques", ch.id, { estado: "EN_CARTERA", proveedorId: undefined, pagoProveedorId: undefined });
+  // Pago a cuenta: lo que se había aplicado de su saldo a favor vuelve a quedar adeudado.
+  for (const saf of tx.get("comprobantes").filter((c) => c.tipo === "SALDO_A_FAVOR" && c.proveedorId === op.proveedorId && c.numero === `${op.numero} (a favor)` && c.estado !== "ANULADO")) {
+    for (const ap of saf.aplicadoA ?? []) desaplicarDeComprobante(tx, ap.comprobanteId, ap.importe);
+    tx.patch("comprobantes", saf.id, { estado: "ANULADO", saldoPendiente: 0, aplicadoA: undefined });
+  }
   for (const i of op.imputaciones) {
     desaplicarDeComprobante(tx, i.comprobanteId, i.importe);
     const c = tx.find("comprobantes", i.comprobanteId);
@@ -369,6 +396,35 @@ export function imputarSaldosAFavor(tx: Tx, clienteId: string, filtro: { credito
     let libre = r2(-tx.must("comprobantes", cr.id).saldoPendiente);
     const deudas = delCliente()
       .filter((d) => (d.tipo === "FACTURA" || d.tipo === "NOTA_DEBITO" || d.tipo === "SALDO_INICIAL") && d.saldoPendiente > 0.009 && (!filtro.deudaIds || filtro.deudaIds.includes(d.id)))
+      .sort((a, b) => (a.vencimiento ?? a.fecha).localeCompare(b.vencimiento ?? b.fecha) || a.fecha.localeCompare(b.fecha));
+    const imps: Imputacion[] = [];
+    for (const d of deudas) {
+      if (libre < 0.01) break;
+      const imp = r2(Math.min(libre, d.saldoPendiente));
+      imps.push({ comprobanteId: d.id, importe: imp });
+      libre = r2(libre - imp);
+    }
+    if (!imps.length) continue;
+    aplicarCredito(tx, cr.id, imps);
+    total = r2(total + imps.reduce((a, i) => a + i.importe, 0));
+  }
+  return total;
+}
+
+/**
+ * Descuenta los saldos a favor con un proveedor (pagos a cuenta, notas de crédito, saldos iniciales
+ * a favor) de sus facturas pendientes del mismo circuito, de la más vieja a la más nueva.
+ */
+export function imputarSaldosAFavorProveedor(tx: Tx, proveedorId: string, circuito: Circuito): number {
+  const delProveedor = () => tx.get("comprobantes").filter((c) => c.proveedorId === proveedorId && c.circuito === circuito && c.estado !== "ANULADO");
+  const creditos = delProveedor()
+    .filter((c) => (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  let total = 0;
+  for (const cr of creditos) {
+    let libre = r2(-tx.must("comprobantes", cr.id).saldoPendiente);
+    const deudas = delProveedor()
+      .filter((d) => (d.tipo === "FACTURA" || d.tipo === "NOTA_DEBITO" || d.tipo === "SALDO_INICIAL") && d.saldoPendiente > 0.009)
       .sort((a, b) => (a.vencimiento ?? a.fecha).localeCompare(b.vencimiento ?? b.fecha) || a.fecha.localeCompare(b.fecha));
     const imps: Imputacion[] = [];
     for (const d of deudas) {
@@ -541,6 +597,17 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
         exigir(tx, "ctacte.cobrar");
         const cob = modificarRecibo(tx, id, data);
         return { cobranzaId: cob.id, numero: cob.numero };
+      }),
+
+    /** Descuenta los pagos a cuenta / saldos a favor con un proveedor de sus facturas pendientes (más viejas primero). */
+    aplicarSaldoAFavorProveedor: (proveedorId: string, circuito: Circuito) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "ctacte.pagar");
+        const prov = tx.must("proveedores", proveedorId);
+        const aplicado = imputarSaldosAFavorProveedor(tx, prov.id, circuito);
+        if (aplicado < 0.01) throw new ErrorNegocio("No hay saldo a favor ni facturas pendientes para descontar en este circuito.");
+        tx.auditar("Aplicó saldo a favor con proveedor", "Proveedor", prov.id, `${prov.razonSocial} · AC${circuito} · ${formatMoney(aplicado)}`);
+        return aplicado;
       }),
 
     /** Aplica un pago a cuenta / saldo a favor a facturas pendientes. */

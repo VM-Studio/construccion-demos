@@ -28,7 +28,7 @@ import { medir } from "@/capacitacion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormField } from "@/components/ui/form-field";
@@ -190,8 +190,8 @@ export function AcopioProveedorNuevo() {
               <SelectorRazonSocial label="Razón social" value={razonSocialId} onChange={setRazonSocialId} />
               <FormField label="Sucursal"><Select aria-label="Sucursal" value={sucursalId} onValueChange={(v) => { setSucursalId(v); setDeposito(db.sucursales.find((s) => s.id === v)?.depositoId ?? deposito); }} options={db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))} /></FormField>
               <FormField label="Depósito destino"><Select aria-label="Depósito destino" value={deposito} onValueChange={setDeposito} options={db.depositos.map((d) => ({ value: d.id, label: d.nombre }))} /></FormField>
-              <FormField label="Fecha" htmlFor="acp-f"><Input id="acp-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
-              <FormField label="Vencimiento" htmlFor="acp-v"><Input id="acp-v" type="date" value={vence} onChange={(e) => setVence(e.target.value)} /></FormField>
+              <FormField label="Fecha" htmlFor="acp-f"><DateInput id="acp-f" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
+              <FormField label="Vencimiento" htmlFor="acp-v"><DateInput id="acp-v" value={vence} onChange={(e) => setVence(e.target.value)} /></FormField>
               <FormField label="Modalidad" hint={modalidad === "CANTIDAD" ? "Ej. 2.000 bolsas de cemento a costo congelado" : "Importe a retirar en cualquier artículo del proveedor"}>
                 <Segmented value={modalidad} onChange={setModalidad} options={[{ value: "MONTO", label: "Por monto" }, { value: "CANTIDAD", label: "Por cantidades" }]} />
               </FormField>
@@ -438,7 +438,7 @@ function ExtenderACP({ acopio, onClose }: { acopio: AcopioProveedor; onClose: ()
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent size="sm" title="Extender vencimiento" footer={<><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button onClick={async () => { const r = await medir("extenderVencimientoAcopioProveedor", { proveedorId: acopio.proveedorId, acopioProveedorId: acopio.id }, () => useStore.getState().extenderVencimientoACP(acopio.id, aIso(fecha))); if (r.ok) { toast.success("Vencimiento extendido"); onClose(); } else toast.error(r.error); }}>Extender</Button></>}>
-        <FormField label="Nueva fecha" htmlFor="eacp"><Input id="eacp" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
+        <FormField label="Nueva fecha" htmlFor="eacp"><DateInput id="eacp" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
       </DialogContent>
     </Dialog>
   );

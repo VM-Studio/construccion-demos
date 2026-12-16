@@ -26,7 +26,8 @@ import { CompensacionDialog } from "@/components/modulos/cuentas/compensacion-di
 import { OrdenPagoDocumento } from "@/components/modulos/cuentas/documentos";
 import { AvisoAnulado, BotonAnularPago } from "@/components/modulos/cuentas/anular-pago";
 import { Badge } from "@/components/ui/badge";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { CONCEPTO_PERCEPCION_LABEL } from "@/domain/facturaCompra";
 
 export function ComprobantesCompraView() {
   const db = useDb();
@@ -38,6 +39,8 @@ export function ComprobantesCompraView() {
   const puedeCobrarCC = usePuede("ctacte.cobrar");
   const puedePagarCC = usePuede("ctacte.pagar");
   const puedeCompensar = puedeCobrarCC && puedePagarCC;
+  const puedeCargar = usePuede("compras.recibir");
+  const router = useRouter();
   const colRazon = useColumnaRazonSocial<Comprobante>();
   const hoy = new Date();
   const filas = db.comprobantes.filter((c) => c.proveedorId && (veC2 || c.circuito !== 2) && (!circuito || String(c.circuito) === circuito) && coincideRazonSocial(razon, c.razonSocialId));
@@ -59,7 +62,16 @@ export function ComprobantesCompraView() {
   ];
   return (
     <>
-      <PageHeader titulo="Comprobantes de compra" descripcion="Facturas de proveedores (compras y acopios) y notas de crédito, por circuito." acciones={puedeCompensar && <Button variant="secondary" onClick={() => setCompensar(true)}><ArrowLeftRight /> Compensar con cliente</Button>} />
+      <PageHeader
+        titulo="Comprobantes de compra"
+        descripcion="Facturas de proveedores (compras y acopios) y notas de crédito, por circuito."
+        acciones={
+          <>
+            {puedeCompensar && <Button variant="secondary" onClick={() => setCompensar(true)}><ArrowLeftRight /> Compensar con cliente</Button>}
+            {puedeCargar && <Button onClick={() => router.push("/compras/facturas/nueva")}><Receipt /> Cargar factura</Button>}
+          </>
+        }
+      />
       {compensar && <CompensacionDialog onClose={() => setCompensar(false)} />}
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
         <KpiCard label="Saldo a pagar" valor={formatMoney(t.s, { compact: true })} acento />
@@ -70,6 +82,18 @@ export function ComprobantesCompraView() {
       <Dialog open={!!ver} onOpenChange={(v) => !v && setVer(null)}>
         {ver && (
           <DialogContent size="lg" title={`${TIPO_COMPROBANTE_LABEL[ver.tipo]} ${ver.numero}`} description={`${prov(ver.proveedorId)} · ${formatDate(ver.fecha)} · total ${formatMoney(ver.total)} · saldo ${formatMoney(ver.saldoPendiente)}`}>
+            <div className="mb-4 rounded-card border border-border bg-[#FAFAF8] p-3 text-[13px]">
+              {[
+                ["Neto gravado", ver.subtotal],
+                ...(ver.otrosConceptos ? [["  incluye flete y otros", ver.otrosConceptos] as [string, number]] : []),
+                ["IVA", ver.iva],
+                ...(ver.percepciones ?? []).map((p) => [`${CONCEPTO_PERCEPCION_LABEL[p.concepto]}${p.alicuota ? ` ${String(p.alicuota).replace(".", ",")} %` : ""}`, p.importe] as [string, number]),
+              ].map(([l, v]) => (
+                <div key={String(l)} className="flex justify-between gap-3 py-0.5 text-muted"><span>{l}</span><span className="tnum">{formatMoney(Number(v))}</span></div>
+              ))}
+              <div className="mt-1 flex justify-between gap-3 border-t border-border pt-1 font-semibold"><span>Total</span><span className="tnum">{formatMoney(ver.total)}</span></div>
+              {ver.vencimiento && <div className="mt-1 text-[12px] text-muted">Vence {formatDate(ver.vencimiento)}</div>}
+            </div>
             <AdjuntosPanel entidadTipo="COMPROBANTE" entidadId={ver.id} categoriaDefecto="FACTURA_PROVEEDOR" />
           </DialogContent>
         )}
@@ -93,7 +117,7 @@ export function OrdenesPagoView() {
   const colRazon = useColumnaRazonSocial<PagoProveedor>();
   const filas = db.pagosProveedores.filter((o) => (veC2 || o.circuito !== 2) && coincideRazonSocial(razon, o.razonSocialId));
   const prov = (id: string) => db.proveedores.find((p) => p.id === id)?.razonSocial;
-  const imputado = (o: PagoProveedor) => o.imputaciones.map((i) => { const c = db.comprobantes.find((x) => x.id === i.comprobanteId); return c?.acopioProveedorId ? `Acopio ${db.acopiosProveedor.find((a) => a.id === c.acopioProveedorId)?.numero}` : c?.numero; }).join(", ");
+  const imputado = (o: PagoProveedor) => o.imputaciones.map((i) => { const c = db.comprobantes.find((x) => x.id === i.comprobanteId); return c?.acopioProveedorId ? `Acopio ${db.acopiosProveedor.find((a) => a.id === c.acopioProveedorId)?.numero}` : c?.numero; }).concat(o.saldoAFavor ? ["A cuenta"] : []).join(", ");
   const columnas: Column<PagoProveedor>[] = [
     { key: "n", header: "Número", sortable: true, sortValue: (o) => o.numero, cell: (o) => <span className="flex items-center gap-2 whitespace-nowrap font-mono text-[12px]"><span className={o.anulado ? "text-muted line-through" : undefined}>{o.numero}</span>{o.anulado && <Badge variant="neutral">Anulada</Badge>}</span> },
     { key: "ci", header: "Circuito", cell: (o) => <CircuitoBadge circuito={o.circuito} corto /> },

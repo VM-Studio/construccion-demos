@@ -24,7 +24,7 @@ import { CircuitoBadge } from "@/components/shared/circuito-badge";
 import { SelectorRazonSocial, nombreRazonSocial } from "@/components/shared/multiempresa";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Segmented } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -369,7 +369,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                   <Select aria-label="Depósito" value={depositoId} disabled={!!acopio} onValueChange={setDepositoId} options={db.depositos.map((d) => ({ value: d.id, label: d.nombre }))} />
                 </FormField>
                 <FormField label="Fecha" htmlFor="np-f">
-                  <Input id="np-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+                  <DateInput id="np-f" value={fecha} onChange={(e) => setFecha(e.target.value)} />
                 </FormField>
                 <FormField label="Vendedor">
                   <Select aria-label="Vendedor" value={vendedorId} onValueChange={setVendedorId} options={opcionesVendedor(db.usuarios, [vendedorId, usuario?.id])} />
@@ -469,7 +469,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                     <Segmented value={modalidad} onChange={setModalidad} options={[{ value: "RETIRA", label: "Cliente retira" }, { value: "ENVIO", label: "Envío a obra" }]} />
                   </FormField>
                   <FormField label="Fecha programada" htmlFor="np-fe">
-                    <Input id="np-fe" type="date" value={fechaEntrega} onChange={(e) => setFechaEntrega(e.target.value)} />
+                    <DateInput id="np-fe" value={fechaEntrega} onChange={(e) => setFechaEntrega(e.target.value)} />
                   </FormField>
                   {modalidad === "ENVIO" && (
                     <>

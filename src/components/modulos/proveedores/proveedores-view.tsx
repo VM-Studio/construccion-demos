@@ -1,16 +1,18 @@
 "use client";
+import { textoCondicionPago } from "@/domain/facturaCompra";
 import { useMovimientos } from "@/lib/datos/hooks";
 import * as React from "react";
 import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Boxes, Download, Factory, FileUp, Mail, PackageCheck, Pencil, Plus, ShoppingCart, Wallet } from "lucide-react";
+import { Boxes, ChevronDown, Download, Factory, FileUp, Mail, PackageCheck, Pencil, Plus, Receipt, ShoppingCart, Wallet } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useStore } from "@/store";
 import { medir } from "@/capacitacion";
 import { useAcopiosProveedorResumen, useDb, usePuede, useSaldosProveedores } from "@/store/selectors";
 import type { OrdenCompra, Proveedor, RecepcionMercaderia } from "@/domain/types";
-import { CONDICION_PAGO_LABEL, TIPO_PROVEEDOR_LABEL, opciones } from "@/domain/estados";
+import { TIPO_PROVEEDOR_LABEL, opciones } from "@/domain/estados";
 import { variacionCosto } from "@/domain/costos";
 import { PageHeader } from "@/components/shared/page-header";
 import { DataTable, type Column } from "@/components/shared/data-table";
@@ -112,7 +114,7 @@ export function ProveedoresView() {
     { key: "ci", header: "Circuito", cell: (r) => <CircuitoBadge circuito={r.p.circuitoHabitual} corto /> },
     { key: "co", header: "Contacto", cell: (r) => <span className="whitespace-nowrap text-muted">{r.p.contacto}</span>, hideOnMobile: true },
     { key: "pl", header: "Plazo", align: "right", cell: (r) => <span className="text-muted tnum">{r.p.plazoEntregaDias} d</span>, hideOnMobile: true },
-    { key: "cp", header: "Condición", cell: (r) => <span className="whitespace-nowrap text-muted">{CONDICION_PAGO_LABEL[r.p.condicionPago]}</span>, hideOnMobile: true },
+    { key: "cp", header: "Condición", cell: (r) => <span className="whitespace-nowrap text-muted">{textoCondicionPago(r.p)}</span>, hideOnMobile: true },
     { key: "s", header: "Le debemos", align: "right", sortable: true, sortValue: (r) => r.saldo, footer: <span className="tnum">{formatMoney(t.s, { decimals: false })}</span>, cell: (r) => <span className={cn("tnum", r.vencido > 0.5 && "font-medium text-danger")} title={r.vencido > 0.5 ? `${formatMoney(r.vencido)} vencido` : undefined}>{formatMoney(r.saldo, { decimals: false })}</span> },
     { key: "a", header: "Acopios vigentes", align: "right", sortable: true, sortValue: (r) => r.faltaRetirar, footer: <span className="tnum">{formatMoney(t.f, { decimals: false })}</span>, cell: (r) => (r.acopios ? <span className="whitespace-nowrap tnum">{r.acopios} · {formatMoney(r.faltaRetirar, { decimals: false })} por retirar</span> : <span className="text-disabled">—</span>) },
     { key: "pe", header: "Pendiente de entrega", align: "right", sortable: true, sortValue: (r) => r.pendienteEntrega, footer: <span className="tnum">{formatMoney(t.pe, { decimals: false })}</span>, cell: (r) => (r.pendienteEntrega > 0.5 ? <span className="tnum">{formatMoney(r.pendienteEntrega, { decimals: false })}</span> : <span className="text-disabled">—</span>) },
@@ -186,6 +188,7 @@ export function ProveedorFicha({ id }: { id: string }) {
   const puedeOC = usePuede("compras.editar");
   const puedePagar = usePuede("ctacte.pagar");
   const puedeEditar = usePuede("proveedores.editar");
+  const puedeFactura = usePuede("compras.recibir");
   const [editar, setEditar] = React.useState(false);
   const [pagar, setPagar] = React.useState(false);
   const adjuntos = useAdjuntos("PROVEEDOR", id);
@@ -210,8 +213,34 @@ export function ProveedorFicha({ id }: { id: string }) {
         }
         acciones={
           <>
-            {puedeAcopio && <Button onClick={() => router.push(`/proveedores/acopios/nuevo?proveedor=${id}`)}><Boxes /> Nuevo acopio con proveedor</Button>}
-            {puedeOC && <Button variant="secondary" onClick={() => router.push(`/compras/oc/nueva?proveedor=${id}`)}><ShoppingCart /> Nueva orden de compra</Button>}
+            {puedeFactura && <Button onClick={() => router.push(`/compras/facturas/nueva?proveedor=${id}`)}><Receipt /> Cargar factura</Button>}
+            {(puedeOC || puedeAcopio) && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="secondary"><ShoppingCart /> Nueva compra <ChevronDown /></Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-[340px]">
+                  {puedeOC && (
+                    <DropdownMenuItem onSelect={() => router.push(`/compras/oc/nueva?proveedor=${id}`)} className="h-auto items-start py-2 [&_svg]:shrink-0">
+                      <ShoppingCart className="mt-0.5" />
+                      <span>
+                        <span className="block font-medium">Orden de compra</span>
+                        <span className="block text-[12px] text-muted">Pedido puntual: le pedís mercadería, llega con su factura y se registra el ingreso. Se paga según el plazo pactado.</span>
+                      </span>
+                    </DropdownMenuItem>
+                  )}
+                  {puedeAcopio && (
+                    <DropdownMenuItem onSelect={() => router.push(`/proveedores/acopios/nuevo?proveedor=${id}`)} className="h-auto items-start py-2 [&_svg]:shrink-0">
+                      <Boxes className="mt-0.5" />
+                      <span>
+                        <span className="block font-medium">Acopio con proveedor</span>
+                        <span className="block text-[12px] text-muted">Compra grande por adelantado (un monto o una cantidad, ej. 2.000 bolsas) a precio congelado, que se retira de a poco. Cada retiro es una OC de acopio y no genera deuda nueva.</span>
+                      </span>
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             {puedePagar && <Button variant="secondary" onClick={() => setPagar(true)}><Wallet /> Registrar pago</Button>}
             {puedeEditar && <Button variant="ghost" onClick={() => setEditar(true)}><Pencil /> Editar</Button>}
           </>
@@ -279,7 +308,7 @@ function ResumenProveedorTab({ p }: { p: Proveedor }) {
             ["Email", p.email],
             ["Dirección", p.direccion],
             ["Plazo de entrega", `${p.plazoEntregaDias} días`],
-            ["Condición de pago", CONDICION_PAGO_LABEL[p.condicionPago]],
+            ["Condición de pago", textoCondicionPago(p)],
             ["Unidades de negocio", db.unidadesNegocio.filter((u) => p.unidadNegocioIds.includes(u.id)).map((u) => u.nombre).join(", ")],
           ].map(([l, v]) => (
             <div key={l} className="grid grid-cols-[130px_1fr] gap-2"><dt className="text-muted">{l}</dt><dd>{v}</dd></div>

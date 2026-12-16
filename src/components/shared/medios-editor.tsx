@@ -12,7 +12,7 @@ import { aceptaMoneda, cajaPorDefecto } from "@/domain/caja";
 import { SelectorBanco, SelectorRazonSocial } from "./multiempresa";
 import { useDb } from "@/store/selectors";
 import { Button } from "@/components/ui/button";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Segmented } from "@/components/ui/tabs";
 import { formatMoney } from "@/lib/format";
@@ -117,7 +117,7 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
               <div className={sentido === "pago" ? "grid gap-2 @sm:grid-cols-2" : "grid gap-2 @md:grid-cols-3"}>
                 {sentido === "cobro" && <Input className="h-8 text-[13px]" aria-label="Banco del cheque" placeholder="Banco del cheque" value={m.banco ?? ""} onChange={(e) => up(m._id, { banco: e.target.value })} />}
                 <Input className="h-8 text-[13px]" aria-label="Número de cheque" placeholder="Número" value={m.numeroCheque ?? ""} onChange={(e) => up(m._id, { numeroCheque: e.target.value })} />
-                <Input className="h-8 text-[13px]" aria-label="Fecha de cobro" type="date" value={m.fechaCobro ? diaLocal(m.fechaCobro) : ""} onChange={(e) => up(m._id, { fechaCobro: e.target.value ? deInput(e.target.value) : undefined })} />
+                <DateInput className="h-8 text-[13px]" aria-label="Fecha de cobro" value={m.fechaCobro ? diaLocal(m.fechaCobro) : ""} onChange={(e) => up(m._id, { fechaCobro: e.target.value ? deInput(e.target.value) : undefined })} />
               </div>
             ) : m.medio !== "EFECTIVO" ? (
               <Input className="h-8 text-[13px]" aria-label="Referencia" placeholder={m.medio === "TRANSFERENCIA" ? "Número de operación (opcional)" : m.medio === "TARJETA" ? "Tarjeta y cupón (opcional)" : "Referencia (opcional)"} value={m.referencia ?? ""} onChange={(e) => up(m._id, { referencia: e.target.value })} />

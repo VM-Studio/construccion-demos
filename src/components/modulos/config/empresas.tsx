@@ -15,7 +15,7 @@ import { CONDICION_IVA_LABEL, opciones } from "@/domain/estados";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { FormField } from "@/components/ui/form-field";
@@ -165,7 +165,7 @@ function BancoDialog({ banco, onClose }: { banco?: Banco; onClose: () => void })
           <FormField label="Nombre" required htmlFor="b-n" className="sm:col-span-2"><Input id="b-n" value={f.nombre} placeholder="Ej. Banco Galicia, Mercado Pago" onChange={(e) => setF({ ...f, nombre: e.target.value })} /></FormField>
           <FormField label="CBU, alias o número de cuenta" htmlFor="b-d" className="sm:col-span-2"><Input id="b-d" value={f.descripcion} onChange={(e) => setF({ ...f, descripcion: e.target.value })} /></FormField>
           <FormField label="Saldo inicial" htmlFor="b-s" hint="Lo que había en la cuenta al empezar a usar el sistema"><NumberInput id="b-s" value={f.saldoInicial} onValueChange={(v) => setF({ ...f, saldoInicial: v })} /></FormField>
-          <FormField label="Al día" htmlFor="b-f"><Input id="b-f" type="date" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} /></FormField>
+          <FormField label="Al día" htmlFor="b-f"><DateInput id="b-f" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} /></FormField>
           <FormField label="Titular de la cuenta" className="sm:col-span-2" hint="Solo para ver los saldos agrupados por empresa en la posición financiera"><Select aria-label="Titular de la cuenta" value={f.razonSocialId || "_"} onValueChange={(v) => setF({ ...f, razonSocialId: v === "_" ? "" : v })} options={[{ value: "_", label: "Sin indicar" }, ...razones.map((r) => ({ value: r.id, label: r.nombre }))]} /></FormField>
           <label className="flex items-center gap-2 text-[13px]"><Switch checked={f.activo} onCheckedChange={(v) => setF({ ...f, activo: v })} /> Activo (se puede elegir al cobrar y pagar)</label>
         </div>

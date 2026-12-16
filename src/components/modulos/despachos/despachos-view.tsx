@@ -16,7 +16,7 @@ import { useConfirm } from "@/components/shared/confirm-dialog";
 import { VacioGuiado } from "@/components/shared/vacio-guiado";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
+import { Input, DateInput } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -181,7 +181,7 @@ export function DespachosView() {
         empty={db.despachos.length ? { icono: Truck, titulo: "No hay despachos para el día o el filtro" } : <VacioGuiado pagina="despachos" icono={Truck} />}
         filters={
           <>
-            <Input type="date" aria-label="Fecha" value={fecha} onChange={(e) => setFecha(e.target.value)} className="h-8 w-[150px]" />
+            <DateInput aria-label="Fecha" value={fecha} onChange={(e) => setFecha(e.target.value)} className="h-8 w-[150px]" />
             <div className="w-[170px]"><Select size="sm" aria-label="Depósito" value={deposito} onValueChange={(v) => { setDeposito(v); setPosicion(""); }} options={[{ value: "", label: "Todos los depósitos" }, ...db.depositos.map((d) => ({ value: d.id, label: d.nombre }))]} /></div>
             <div className="w-[140px]"><Select size="sm" aria-label="Posición" value={posicion} onValueChange={setPosicion} options={[{ value: "", label: "Toda posición" }, ...posiciones.map((p) => ({ value: p, label: p }))]} /></div>
             <div className="w-[150px]"><Select size="sm" aria-label="Estado" value={estado} onValueChange={setEstado} options={[{ value: "", label: "Todos los estados" }, { value: "ESPERA", label: "Espera" }, { value: "PREPARACION", label: "Preparación" }, { value: "FINALIZADO", label: "Finalizado" }, { value: "EN_VIAJE", label: "En viaje" }, { value: "ENTREGADO", label: "Entregado" }, { value: "CANCELADO", label: "Cancelado" }]} /></div>
@@ -202,7 +202,7 @@ function ReprogramarDialog({ d, onClose }: { d: Despacho; onClose: () => void })
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent size="sm" title={`Reprogramar ${d.numero}`} footer={<><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button onClick={async () => { const [y, m, dd] = fecha.split("-").map(Number); const r = await medir("reprogramarDespacho", ctxDespacho(d), () => useStore.getState().reprogramarDespacho(d.id, new Date(y, m - 1, dd, 9).toISOString(), motivo || undefined)); if (r.ok) { toast.success("Despacho reprogramado"); onClose(); } else toast.error(r.error); }}>Reprogramar</Button></>}>
         <div className="space-y-3">
-          <FormField label="Nueva fecha" htmlFor="rp-f"><Input id="rp-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
+          <FormField label="Nueva fecha" htmlFor="rp-f"><DateInput id="rp-f" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
           <FormField label="Motivo" htmlFor="rp-m"><Input id="rp-m" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej. lluvia, el cliente pidió otro día" /></FormField>
         </div>
       </DialogContent>

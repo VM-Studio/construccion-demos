@@ -34,3 +34,7 @@ export async function recibirMercaderia(...args: Parameters<AccionesNegocio["rec
 export async function reclamarOC(...args: Parameters<AccionesNegocio["reclamarOC"]>) {
   return correr("reclamarOC", args);
 }
+
+export async function cargarFacturaProveedor(...args: Parameters<AccionesNegocio["cargarFacturaProveedor"]>) {
+  return correr("cargarFacturaProveedor", args);
+}

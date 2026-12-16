@@ -1,9 +1,9 @@
 "use client";
 
+import { textoCondicionPago } from "@/domain/facturaCompra";
 import { useDb } from "@/store/selectors";
 import type { OrdenCompra } from "@/domain/types";
 import { PrintLayout, PrintTable } from "@/components/shared/print-layout";
-import { CONDICION_PAGO_LABEL } from "@/domain/estados";
 import { formatDate, formatMoney, formatQty } from "@/lib/format";
 import { totalesOCUSD } from "@/store/slices/compras";
 import { formatUSD, textoTipoCambioAplicado } from "@/lib/tipo-cambio";
@@ -39,7 +39,7 @@ export function OCDocumento({ oc }: { oc: OrdenCompra }) {
             <div className="font-semibold">{dep?.nombre}</div>
             <div>{dep?.direccion}</div>
             <div>Entrega estimada: {formatDate(oc.fechaEntregaEstimada)}</div>
-            <div>Condición de pago: {prov ? CONDICION_PAGO_LABEL[prov.condicionPago] : ""}</div>
+            <div>Condición de pago: {prov ? textoCondicionPago(prov) : ""}</div>
           </div>
         </div>
       }

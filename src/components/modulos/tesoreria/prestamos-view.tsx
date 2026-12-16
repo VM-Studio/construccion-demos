@@ -20,7 +20,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { SelectorRazonSocial, nombreBanco, nombreRazonSocial } from "@/components/shared/multiempresa";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { FormField } from "@/components/ui/form-field";
@@ -299,7 +299,7 @@ function PrestamoDialog({ prestamo, onClose, onCreado }: { prestamo?: Prestamo; 
         <div className="grid gap-3 sm:grid-cols-4">
           <FormField label="Descripción" required className="sm:col-span-2" htmlFor="pr-d"><Input id="pr-d" value={d.descripcion} placeholder="Ej. Préstamo aguinaldo BAPRO" onChange={(e) => setD({ ...d, descripcion: e.target.value })} /></FormField>
           <FormField label="Banco al que imputa" required><Select aria-label="Banco al que imputa" value={d.bancoId} onValueChange={(v) => setD({ ...d, bancoId: v })} options={bancos.map((b) => ({ value: b.id, label: b.nombre }))} /></FormField>
-          <FormField label="Fecha de otorgamiento" htmlFor="pr-o"><Input id="pr-o" type="date" value={d.otorgado} onChange={(e) => setD({ ...d, otorgado: e.target.value })} /></FormField>
+          <FormField label="Fecha de otorgamiento" htmlFor="pr-o"><DateInput id="pr-o" value={d.otorgado} onChange={(e) => setD({ ...d, otorgado: e.target.value })} /></FormField>
           <FormField label="Capital" required htmlFor="pr-k"><NumberInput id="pr-k" value={d.capital} min={0} onValueChange={(v) => cambiar({ capital: v })} /></FormField>
           <FormField label="Tasa nominal anual (%)" htmlFor="pr-t"><NumberInput id="pr-t" value={d.tna} min={0} onValueChange={(v) => cambiar({ tna: v })} /></FormField>
           <FormField label="Sistema"><Select aria-label="Sistema" value={d.sistema} onValueChange={(v) => cambiar({ sistema: v as SistemaAmortizacion })} options={(Object.keys(SISTEMA_LABEL) as SistemaAmortizacion[]).map((k) => ({ value: k, label: SISTEMA_LABEL[k] }))} /></FormField>
@@ -308,7 +308,7 @@ function PrestamoDialog({ prestamo, onClose, onCreado }: { prestamo?: Prestamo; 
           ) : (
             <div />
           )}
-          <FormField label="Vence la primera cuota" htmlFor="pr-p" hint="Las siguientes, el mismo día de cada mes"><Input id="pr-p" type="date" value={d.primera} onChange={(e) => cambiar({ primera: e.target.value })} /></FormField>
+          <FormField label="Vence la primera cuota" htmlFor="pr-p" hint="Las siguientes, el mismo día de cada mes"><DateInput id="pr-p" value={d.primera} onChange={(e) => cambiar({ primera: e.target.value })} /></FormField>
           <SelectorRazonSocial className="sm:col-span-2" value={d.razonSocialId} onChange={(v) => setD({ ...d, razonSocialId: v })} label="Empresa que lo tomó" />
           <label className="flex items-center gap-2 self-end pb-2 text-[13px]"><Switch checked={d.acreditar} onCheckedChange={(v) => setD({ ...d, acreditar: v })} /> Registrar la acreditación en el banco</label>
           <FormField label="Observaciones" className="sm:col-span-4" htmlFor="pr-ob"><Input id="pr-ob" value={d.observaciones} onChange={(e) => setD({ ...d, observaciones: e.target.value })} /></FormField>
@@ -341,7 +341,7 @@ function PrestamoDialog({ prestamo, onClose, onCreado }: { prestamo?: Prestamo; 
                 return (
                   <tr key={c.numero} className="border-t border-border">
                     <td className="px-2 py-1 tnum">{c.numero}</td>
-                    <td className="px-2 py-1"><Input aria-label={`Vencimiento cuota ${c.numero}`} className="h-7 w-[150px]" type="date" disabled={fija} value={diaLocal(c.vencimiento)} onChange={(e) => e.target.value && editarCuota(i, { vencimiento: deInput(e.target.value) })} /></td>
+                    <td className="px-2 py-1"><DateInput aria-label={`Vencimiento cuota ${c.numero}`} className="h-7 w-[150px]" disabled={fija} value={diaLocal(c.vencimiento)} onChange={(e) => e.target.value && editarCuota(i, { vencimiento: deInput(e.target.value) })} /></td>
                     <td className="px-2 py-1"><NumberInput aria-label={`Capital cuota ${c.numero}`} className="h-7 text-right" disabled={fija} value={c.capital} onValueChange={(v) => editarCuota(i, { capital: v })} /></td>
                     <td className="px-2 py-1"><NumberInput aria-label={`Interés cuota ${c.numero}`} className="h-7 text-right" disabled={fija} value={c.interes} onValueChange={(v) => editarCuota(i, { interes: v })} /></td>
                     <td className="px-2 py-1"><NumberInput aria-label={`Importe cuota ${c.numero}`} className="h-7 text-right font-medium" disabled={fija} value={c.importe} onValueChange={(v) => editarCuota(i, { importe: v })} /></td>
@@ -377,7 +377,7 @@ function PrecancelarDialog({ prestamo: p, onClose }: { prestamo: Prestamo; onClo
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent size="sm" title="Precancelar préstamo" description={`Quedan ${restantes.length} cuotas por vencer. El pago sale del banco del préstamo.`} footer={<><Impacto accion="precancelarPrestamo" /><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button loading={cargando} disabled={!(importe > 0) || !restantes.length} onClick={guardar}>Precancelar</Button></>}>
         <div className="grid gap-3">
-          <FormField label="Fecha" htmlFor="pc-f"><Input id="pc-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
+          <FormField label="Fecha" htmlFor="pc-f"><DateInput id="pc-f" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
           <FormField label="Importe que debita el banco" htmlFor="pc-i" hint="Por defecto, el capital que falta devolver"><NumberInput id="pc-i" value={importe} min={0} onValueChange={setImporte} /></FormField>
         </div>
       </DialogContent>

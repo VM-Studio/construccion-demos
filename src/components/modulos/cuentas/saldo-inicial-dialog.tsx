@@ -8,7 +8,7 @@ import type { Circuito } from "@/domain/types";
 import { SelectorCliente, SelectorProveedor } from "@/components/shared/alta-rapida";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/tabs";
 import { FormField } from "@/components/ui/form-field";
 import { formatMoney } from "@/lib/format";
@@ -104,10 +104,10 @@ export function SaldoInicialDialog({ tipo, open, onOpenChange, entidadId }: { ti
             <Segmented value={String(circuito) as "1" | "2"} onChange={(v) => setCircuito(Number(v) as Circuito)} options={[{ value: "1", label: "AC1 · Fiscal" }, ...(veC2 ? [{ value: "2" as const, label: "AC2 · Interno" }] : [])]} />
           </FormField>
           <FormField label="Fecha" required htmlFor="si-f">
-            <Input id="si-f" type="date" value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value)} />
+            <DateInput id="si-f" value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value)} />
           </FormField>
           <FormField label="Vencimiento" htmlFor="si-v" hint={aFavor ? "No aplica a un saldo a favor" : "Opcional: si no, vence en la fecha"}>
-            <Input id="si-v" type="date" value={aFavor ? "" : vencimiento} disabled={aFavor} min={fecha} onChange={(e) => setVencimiento(e.target.value)} />
+            <DateInput id="si-v" value={aFavor ? "" : vencimiento} disabled={aFavor} min={fecha} onChange={(e) => setVencimiento(e.target.value)} />
           </FormField>
           <FormField label="Observación" htmlFor="si-o" className="sm:col-span-2">
             <Input id="si-o" value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Saldo inicial (sistema anterior)" />

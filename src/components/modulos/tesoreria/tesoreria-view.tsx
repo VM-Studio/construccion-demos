@@ -24,7 +24,7 @@ import { FiltroRazonSocial, SelectorRazonSocial, coincideRazonSocial, nombreRazo
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Segmented } from "@/components/ui/tabs";
 import { FormField } from "@/components/ui/form-field";
@@ -338,7 +338,7 @@ function MovimientoBancoDialog({ tipo: tipoInicial, bancoId, onClose }: { tipo: 
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField label="Tipo" className="sm:col-span-2"><Segmented value={d.tipo} onChange={(v) => setD({ ...d, tipo: v })} options={[{ value: "EGRESO", label: "Sale del banco" }, { value: "INGRESO", label: "Entra al banco" }]} /></FormField>
           <FormField label="Banco"><Select aria-label="Banco" value={d.bancoId} onValueChange={(v) => setD({ ...d, bancoId: v })} options={bancos.map((b) => ({ value: b.id, label: b.nombre }))} /></FormField>
-          <FormField label="Fecha" htmlFor="mb-f"><Input id="mb-f" type="date" value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></FormField>
+          <FormField label="Fecha" htmlFor="mb-f"><DateInput id="mb-f" value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></FormField>
           <FormField label="Importe" htmlFor="mb-i"><NumberInput id="mb-i" value={d.importe} min={0} onValueChange={(v) => setD({ ...d, importe: v })} /></FormField>
           <FormField label="Categoría"><Select aria-label="Categoría" value={d.categoria} onValueChange={(v) => setD({ ...d, categoria: v })} options={[{ value: "", label: "Sin categoría" }, ...CATEGORIAS_BANCO.map((c) => ({ value: c, label: c }))]} /></FormField>
           <FormField label="Concepto" className="sm:col-span-2" htmlFor="mb-c"><Input id="mb-c" value={d.concepto} placeholder={d.categoria || "Ej. Comisión mantenimiento de cuenta"} onChange={(e) => setD({ ...d, concepto: e.target.value })} /></FormField>
@@ -391,7 +391,7 @@ function TransferenciaDialog({ bancoId, onClose }: { bancoId?: string; onClose: 
               <FormField label={d.tipo === "DEPOSITO" ? "Entra al banco" : "Entra a la caja"}>{d.tipo === "DEPOSITO" ? <Select aria-label="Banco" value={d.origen} onValueChange={(v) => setD({ ...d, origen: v })} options={opcionesBanco} /> : <Select aria-label="Caja" value={d.cajaId} onValueChange={(v) => setD({ ...d, cajaId: v })} options={cajas.map((c) => ({ value: c.id, label: c.nombre }))} />}</FormField>
             </>
           )}
-          <FormField label="Fecha" htmlFor="tr-f"><Input id="tr-f" type="date" value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></FormField>
+          <FormField label="Fecha" htmlFor="tr-f"><DateInput id="tr-f" value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></FormField>
           <FormField label="Importe" htmlFor="tr-i"><NumberInput id="tr-i" value={d.importe} min={0} onValueChange={(v) => setD({ ...d, importe: v })} /></FormField>
           <FormField label="Observación" className="sm:col-span-2" htmlFor="tr-c"><Input id="tr-c" value={d.concepto} onChange={(e) => setD({ ...d, concepto: e.target.value })} /></FormField>
           <SelectorRazonSocial className="sm:col-span-2" value={d.razonSocialId} onChange={(v) => setD({ ...d, razonSocialId: v })} />

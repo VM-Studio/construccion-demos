@@ -413,7 +413,19 @@ export const IMPACTOS: Record<string, Impacto> = {
       e("cheques", "si pagaste con un cheque de cartera, queda Entregado", "cambia"),
       e("tablero", "Pagado este mes", "sube"),
     ],
-    porQue: "Cada pago se imputa a facturas concretas: así sabés qué está saldado y qué no.",
+    porQue: "Cada pago se imputa a facturas concretas: así sabés qué está saldado y qué no. Lo que no se imputa queda a cuenta (a favor) y se descuenta solo de la próxima factura.",
+    requiere: ["proveedor"],
+  },
+  cargarFacturaProveedor: {
+    titulo: "Cargar factura de proveedor",
+    resumen: "La factura entra a la cuenta corriente del proveedor con su IVA, percepciones y vencimiento; si trae artículos, la mercadería ingresa al depósito.",
+    efectos: [
+      e("comprobantesCompra", "se crea la factura del proveedor", "crea"),
+      e("ccProveedores", "Le debemos sube (si había pagos a cuenta, se descuentan solos)", "sube"),
+      e("stock", "con artículos: Físico sube", "sube"),
+      e("articulos", "con artículos: costo último y promedio se actualizan (sin IVA ni percepciones)", "cambia"),
+    ],
+    porQue: "La factura es la que fija la deuda y el vencimiento: el plazo pactado con el proveedor define cuándo hay que pagarla.",
     requiere: ["proveedor"],
   },
   crearAcopioProveedor: {

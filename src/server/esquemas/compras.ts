@@ -27,10 +27,47 @@ const ocInput = z.object({
   razonSocialId: ref.optional(),
 });
 
+const percepcion = z.object({
+  concepto: z.enum(["IIBB_BA", "IIBB_CABA", "IIBB_OTRA", "IVA", "GANANCIAS", "OTRO"]),
+  alicuota: z.number().finite().min(0).max(100).optional(),
+  importe: montoNoNegativo,
+  detalle: texto.optional(),
+});
+
+const datosFactura = z.object({
+  fecha: fecha.optional(),
+  vencimiento: fecha.optional(),
+  plazoPagoDias: z.number().int().min(0).max(3650).optional(),
+  otrosConceptos: montoNoNegativo.optional(),
+  iva: montoNoNegativo.optional(),
+  percepciones: z.array(percepcion).max(20).optional(),
+  observaciones: texto.optional(),
+});
+
+const facturaProveedorInput = z.object({
+  proveedorId: ref,
+  circuito,
+  sucursalId: ref,
+  depositoId: ref,
+  numero: texto,
+  fecha,
+  vencimiento: fecha.optional(),
+  plazoPagoDias: z.number().int().min(0).max(3650).optional(),
+  ordenCompraId: id.optional(),
+  remitoProveedor: texto.optional(),
+  items: z.array(z.object({ itemOCId: id.optional(), productoId: ref, cantidad, costoUnitario: montoNoNegativo, descuentoPct: porcentaje.optional() })).max(500),
+  otrosConceptos: montoNoNegativo.optional(),
+  iva: montoNoNegativo,
+  percepciones: z.array(percepcion).max(20).optional(),
+  observaciones: texto.optional(),
+  razonSocialId: ref.optional(),
+});
+
 const recepcionInput = z.object({
   ordenCompraId: id,
   remitoProveedor: texto,
   facturaProveedor: texto.optional(),
+  factura: datosFactura.optional(),
   fecha,
   depositoId: ref,
   observaciones: texto.optional(),
@@ -54,3 +91,4 @@ export const cancelarSaldoOC = z.tuple([id]);
 export const eliminarOC = z.tuple([id]);
 export const recibirMercaderia = z.tuple([recepcionInput]);
 export const reclamarOC = z.tuple([id, texto]);
+export const cargarFacturaProveedor = z.tuple([facturaProveedorInput]);

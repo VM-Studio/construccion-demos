@@ -21,7 +21,7 @@ import { DateRangePicker } from "@/components/shared/filter-bar";
 import { FiltroRazonSocial, coincideRazonSocial, nombreBanco } from "@/components/shared/multiempresa";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Segmented } from "@/components/ui/tabs";
 import { FormField } from "@/components/ui/form-field";
@@ -409,7 +409,7 @@ function MarcarDialog({ modo, filas, onClose, onListo }: { modo: Modo; filas: Fi
               </FormField>
             )}
             <FormField label="Fecha" htmlFor="lm-f" error={futura ? "No puede ser futura" : undefined}>
-              <Input id="lm-f" type="date" value={fecha} max={diaLocal(new Date())} onChange={(e) => setFecha(e.target.value)} />
+              <DateInput id="lm-f" value={fecha} max={diaLocal(new Date())} onChange={(e) => setFecha(e.target.value)} />
             </FormField>
           </div>
           {hayCheques && <p className="-mt-2 text-[12px] text-muted">Los cheques se depositan en un banco. Si el cheque es diferido, entra al banco el día de cobro.</p>}

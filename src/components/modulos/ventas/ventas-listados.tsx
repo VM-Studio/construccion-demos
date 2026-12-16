@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AvisoAnulado, BotonAnularPago } from "@/components/modulos/cuentas/anular-pago";
 import { Select } from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
+import { Input, DateInput } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -214,7 +214,7 @@ export function CambiarFechaDialog({ comprobante, notaPedido, onClose }: { compr
         <div className="space-y-3">
           {conCae && <p className="rounded-control bg-warning-soft px-3 py-2 text-[13px] text-warning">Está autorizada en ARCA (con CAE): la fecha fiscal no se puede cambiar. Anulala con nota de crédito y volvé a facturar.</p>}
           <FormField label="Fecha nueva" htmlFor="cf-fecha">
-            <Input id="cf-fecha" type="date" max={hoy} value={fecha} onChange={(e) => setFecha(e.target.value)} />
+            <DateInput id="cf-fecha" max={hoy} value={fecha} onChange={(e) => setFecha(e.target.value)} />
           </FormField>
           {conVenta && (
             <label className="flex items-start gap-2 text-[13px]">

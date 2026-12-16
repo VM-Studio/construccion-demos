@@ -3,7 +3,7 @@ import { useDb } from "@/store/selectors";
 import type { Remito } from "@/domain/types";
 import { TIPO_REMITO_LABEL } from "@/domain/estados";
 import { contactoEntrega } from "@/domain/ventas";
-import { PrintLayout, PrintTable } from "@/components/shared/print-layout";
+import { ArticuloImpreso, PrintLayout, PrintTable } from "@/components/shared/print-layout";
 import { formatDate, formatNumber } from "@/lib/format";
 import { presentarItemRemito } from "@/lib/lineas";
 import { pesoKgDe } from "@/domain/unidades";
@@ -54,7 +54,8 @@ export function RemitoDocumento({ remito: r, picking }: { remito: Remito; pickin
             const p = db.productos.find((x) => x.id === i.productoId);
             // En la unidad en que se vendió (50 barras, no 0,37 tn).
             const cant = presentarItemRemito(i, np, p).texto;
-            return picking ? [p?.codigo, p?.nombre, cant, db.despachos.find((d) => d.id === r.despachoId)?.posicion ?? "", "☐"] : [p?.codigo, p?.nombre, db.obras.find((o) => o.id === i.obraId)?.nombre ?? "", cant];
+            const nombre = <ArticuloImpreso key="a" nombre={p?.nombre} comentario={np?.items.find((x) => x.id === i.itemNPId)?.observacion} />;
+            return picking ? [p?.codigo, nombre, cant, db.despachos.find((d) => d.id === r.despachoId)?.posicion ?? "", "☐"] : [p?.codigo, nombre, db.obras.find((o) => o.id === i.obraId)?.nombre ?? "", cant];
           })}
       />
       {!picking && (

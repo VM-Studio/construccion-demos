@@ -28,13 +28,15 @@ import { Progress } from "@/components/ui/progress";
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatDate, formatMoney, formatPercent } from "@/lib/format";
+import { formatDate, formatMoney, formatPercent, formatQty } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { cn } from "@/lib/utils";
 import { PendientesTabla } from "@/components/modulos/ventas/pendientes-tabla";
 import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
 import { ArticulosAcopio, MovimientosAcopio } from "./acopio-tablas";
 import { DescargarDesacopio } from "./descargar-desacopio";
+import { ArticulosAcopiadosCard } from "./articulos-acopiados";
+import { articulosAcopiados } from "@/domain/acopios";
 
 /** Cabecera estilo documento + KPIs (compartida con el estado de desacopio). */
 export function CabeceraAcopio({ acopio, acciones }: { acopio: Acopio; acciones?: React.ReactNode }) {
@@ -120,6 +122,7 @@ export function AcopioDetalle({ id }: { id: string }) {
           </>
         }
       />
+      <ArticulosAcopiadosCard acopio={acopio} />
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-3 flex-wrap">
           <TabsTrigger value="movimientos">Movimientos</TabsTrigger>
@@ -309,6 +312,7 @@ export function ConstanciaAcopio({ acopio }: { acopio: Acopio }) {
   const db = useDb();
   const c = db.clientes.find((x) => x.id === acopio.clienteId);
   const prod = new Map(db.productos.map((p) => [p.id, p]));
+  const acopiados = articulosAcopiados(acopio, db.notasPedido, db.devoluciones);
   const lista = [...acopio.preciosCongelados].sort((a, b) => (prod.get(a.productoId)?.codigo ?? "").localeCompare(prod.get(b.productoId)?.codigo ?? "", undefined, { numeric: true }));
   return (
     <PrintLayout
@@ -325,6 +329,20 @@ export function ConstanciaAcopio({ acopio }: { acopio: Acopio }) {
       }
       pie="Los precios quedan congelados hasta el vencimiento para retiros contra este acopio."
     >
+      {acopiados.length > 0 && (
+        <>
+          <h4 className="mb-1 text-[11px] font-semibold uppercase">Artículos acopiados</h4>
+          <PrintTable
+            head={["Código", "Artículo", "Acopiado", "Retirado", "Queda por retirar", "Precio congelado", "Importe"]}
+            rows={acopiados.map((a) => {
+              const p = prod.get(a.productoId);
+              const u = p?.unidad ?? "UN";
+              return [p?.codigo, p?.nombre, formatQty(a.acopiado, u), formatQty(a.retirado, u), formatQty(a.queda, u), formatMoney(a.precio), formatMoney(a.acopiado * a.precio)];
+            })}
+          />
+          <h4 className="mb-1 mt-4 text-[11px] font-semibold uppercase">Lista de precios congelada</h4>
+        </>
+      )}
       <PrintTable head={["Código", "Artículo", "Precio congelado"]} rows={lista.map((p) => [prod.get(p.productoId)?.codigo, prod.get(p.productoId)?.nombre, formatMoney(p.precio)])} />
     </PrintLayout>
   );

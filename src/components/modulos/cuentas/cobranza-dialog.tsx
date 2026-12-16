@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { AlertTriangle, History, Printer, Wand2 } from "lucide-react";
+import { History, Info, Pencil, Printer, Wand2 } from "lucide-react";
 import { useStore } from "@/store";
 import { useDb, usePuede, useVeCircuito2 } from "@/store/selectors";
 import { prerequisitos } from "@/domain/prerequisitos";
-import type { Circuito } from "@/domain/types";
+import type { Circuito, Cobranza } from "@/domain/types";
+import { newId } from "@/lib/utils";
 import { CIRCUITO_LABEL } from "@/domain/estados";
 import { imputarAutomaticamente, diasAtraso } from "@/domain/cuentasCorrientes";
 import { TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
@@ -48,6 +49,7 @@ export function CobranzaDialog({
   comprobanteId,
   importeSugerido,
   onDone,
+  editar,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -55,9 +57,12 @@ export function CobranzaDialog({
   comprobanteId?: string;
   importeSugerido?: number;
   onDone?: (cobranzaId: string) => void;
+  /** Recibo a corregir: se abre con sus datos y al confirmar se modifica (mismo número). */
+  editar?: Cobranza;
 }) {
   const db = useDb();
   const registrar = useStore((s) => s.registrarCobranza);
+  const modificar = useStore((s) => s.modificarCobranza);
   const [clienteId, setClienteId] = React.useState(clienteInicial ?? "");
   const [fecha, setFecha] = React.useState(hoy());
   const [circuito, setCircuito] = React.useState<Circuito>(1);
@@ -71,13 +76,39 @@ export function CobranzaDialog({
   const puedeCobrar = usePuede("ctacte.cobrar");
   const faltan = prerequisitos("recibos", db);
 
+  // Lo que el recibo que se corrige tiene aplicado (en el momento o después, desde su saldo a favor): al
+  // modificarlo eso se libera, así que su saldo cuenta como disponible para volver a imputar.
+  const aplicadoPrevio = React.useMemo(() => {
+    const m = new Map<string, number>();
+    if (!editar) return m;
+    const saf = db.comprobantes.find((c) => c.tipo === "SALDO_A_FAVOR" && c.clienteId === editar.clienteId && c.numero === `${editar.numero} (a favor)` && c.estado !== "ANULADO");
+    for (const i of [...editar.imputaciones, ...(saf?.aplicadoA ?? [])]) m.set(i.comprobanteId, Math.round(((m.get(i.comprobanteId) ?? 0) + i.importe) * 100) / 100);
+    return m;
+  }, [editar, db.comprobantes]);
   const pendientes = React.useMemo(
-    () => db.comprobantes.filter((c) => c.clienteId === clienteId && c.circuito === circuito && c.saldoPendiente > 0.009 && c.estado !== "ANULADO" && (c.tipo === "FACTURA" || c.tipo === "NOTA_DEBITO" || c.tipo === "SALDO_INICIAL")).sort((a, b) => a.fecha.localeCompare(b.fecha)),
-    [db.comprobantes, clienteId, circuito],
+    () =>
+      db.comprobantes
+        .filter((c) => c.clienteId === clienteId && c.circuito === circuito && c.estado !== "ANULADO" && (c.tipo === "FACTURA" || c.tipo === "NOTA_DEBITO" || c.tipo === "SALDO_INICIAL"))
+        .map((c) => (aplicadoPrevio.has(c.id) ? { ...c, saldoPendiente: Math.round((c.saldoPendiente + aplicadoPrevio.get(c.id)!) * 100) / 100 } : c))
+        .filter((c) => c.saldoPendiente > 0.009)
+        .sort((a, b) => a.fecha.localeCompare(b.fecha)),
+    [db.comprobantes, clienteId, circuito, aplicadoPrevio],
   );
 
   React.useEffect(() => {
     if (!open) return;
+    if (editar) {
+      setClienteId(editar.clienteId);
+      setFecha(diaLocal(editar.fecha));
+      setObs(editar.observaciones ?? "");
+      setCircuito(editar.circuito);
+      setRazonSocialId(editar.razonSocialId);
+      // Los cheques se vuelven a cargar con sus datos (el recibo corregido genera los suyos).
+      setMedios(editar.medios.map((m) => ({ ...m, chequeId: undefined, _id: newId("m") })));
+      // Lo aplicado a facturas que después se anularon ya no se puede volver a imputar.
+      setImput(Object.fromEntries([...aplicadoPrevio].filter(([cid]) => db.comprobantes.find((c) => c.id === cid)?.estado !== "ANULADO")));
+      return;
+    }
     const cli = clienteInicial ?? "";
     setClienteId(cli);
     setFecha(hoy());
@@ -105,7 +136,9 @@ export function CobranzaDialog({
     else delete nuevo[id];
     setImput(nuevo);
     const totalImp = Math.round(Object.values(nuevo).reduce((a, v) => a + (v || 0), 0) * 100) / 100;
-    setMedios((ms) => (ms.length === 1 && ms[0].moneda !== "USD" ? [{ ...ms[0], importe: totalImp }] : ms));
+    // El importe acompaña a las facturas elegidas solo si no se escribió otro a mano (sin cargar o igual a lo
+    // imputado), y nunca queda en cero: destildar todo deja el importe para registrarlo a cuenta.
+    setMedios((ms) => (ms.length === 1 && ms[0].moneda !== "USD" && (!ms[0].importe || Math.abs(ms[0].importe - imputado) < 0.01) && totalImp > 0 ? [{ ...ms[0], importe: totalImp }] : ms));
   };
 
   const auto = () => {
@@ -113,17 +146,30 @@ export function CobranzaDialog({
     setImput(Object.fromEntries(r.imputaciones.map((i) => [i.comprobanteId, i.importe])));
   };
 
+  const [guardando, setGuardando] = React.useState(false);
   const confirmar = async () => {
-    const r = await medir("registrarCobro", { clienteId }, () => registrar({
+    const datos = {
       clienteId,
       circuito,
-      fecha: deInput(fecha),
+      // Al corregir, si no se cambió el día se conserva la hora original del recibo.
+      fecha: editar && diaLocal(editar.fecha) === fecha ? editar.fecha : deInput(fecha),
       medios: mediosParaEnviar(medios),
-      imputaciones: Object.entries(imput).map(([comprobanteId, importe]) => ({ comprobanteId, importe })),
+      imputaciones: Object.entries(imput).filter(([, v]) => v > 0).map(([comprobanteId, importe]) => ({ comprobanteId, importe })),
       observaciones: obs || undefined,
       razonSocialId,
-    }));
+    };
+    setGuardando(true);
+    const r = editar
+      ? await medir("modificarRecibo", { clienteId }, () => modificar(editar.id, datos))
+      : await medir("registrarCobro", { clienteId }, () => registrar(datos));
+    setGuardando(false);
     if (!r.ok) return toast.error(r.error);
+    if (editar) {
+      toast.success(`Recibo ${r.data.numero} corregido`, { description: `${formatMoney(total)} de ${cliente?.razonSocial}` });
+      onOpenChange(false);
+      onDone?.(r.data.cobranzaId);
+      return;
+    }
     toast.success(`Recibo ${r.data.numero} registrado`, { description: `${formatMoney(total)} de ${cliente?.razonSocial}` });
     onOpenChange(false);
     onDone?.(r.data.cobranzaId);
@@ -137,15 +183,16 @@ export function CobranzaDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           size="xl"
-          title="Registrar cobro"
-          description="Cargá los medios de pago e imputá a los comprobantes pendientes."
+          title={editar ? `Modificar recibo ${editar.numero}` : "Registrar cobro"}
+          description={editar ? "Corregí el importe, los medios, la fecha o a qué facturas se aplica. El recibo conserva su número." : "Cargá los medios de pago y, si querés, elegí qué facturas paga. Si no elegís ninguna, queda a cuenta."}
           footer={
             <>
               <span className="mr-auto text-[13px] text-muted">
                 Recibido <b className="text-ink tnum">{formatMoney(total)}</b> · imputado <b className="text-ink tnum">{formatMoney(imputado)}</b>
+                {aFavor > 0.01 && <> · a cuenta <b className="text-ink tnum">{formatMoney(aFavor)}</b></>}
               </span>
               <Button variant="secondary" onClick={() => onOpenChange(false)}>Cancelar</Button>
-              <Button onClick={confirmar} disabled={!clienteId || total <= 0 || imputado > total + 0.01 || excedeSaldo}>Confirmar cobro</Button>
+              <Button onClick={confirmar} loading={guardando} disabled={guardando || !clienteId || total <= 0 || imputado > total + 0.01 || excedeSaldo}>{editar ? "Guardar cambios" : aFavor > 0.01 && imputado < 0.01 ? "Registrar a cuenta" : "Confirmar cobro"}</Button>
             </>
           }
         >
@@ -155,7 +202,7 @@ export function CobranzaDialog({
               <FormField label="Cliente" required>
                 <SelectorCliente
                   value={clienteId}
-                  disabled={!!clienteInicial}
+                  disabled={!!clienteInicial || !!editar}
                   onChange={(v) => {
                     setClienteId(v);
                     setImput({});
@@ -172,6 +219,7 @@ export function CobranzaDialog({
               <FormField label="Circuito">
                 <Select
                   aria-label="Circuito"
+                  disabled={!!editar}
                   value={String(circuito)}
                   onValueChange={(v) => {
                     setCircuito(Number(v) as Circuito);
@@ -189,11 +237,16 @@ export function CobranzaDialog({
             </div>
 
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h4 className="text-[13px] font-semibold">¿Qué factura paga?</h4>
-                <Button size="sm" variant="secondary" onClick={auto} disabled={!pendientes.length || total <= 0}>
-                  <Wand2 /> Imputar automáticamente
-                </Button>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-[13px] font-semibold">¿Qué factura paga? <span className="font-normal text-muted">(opcional)</span></h4>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="ghost" onClick={() => setImput({})} disabled={imputado < 0.01}>
+                    Sin aplicar (a cuenta)
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={auto} disabled={!pendientes.length || total <= 0}>
+                    <Wand2 /> Imputar automáticamente
+                  </Button>
+                </div>
               </div>
               {!clienteId ? (
                 <p className="rounded-control border border-dashed border-border py-6 text-center text-[13px] text-muted">Elegí un cliente para ver sus comprobantes pendientes.</p>
@@ -251,8 +304,8 @@ export function CobranzaDialog({
               {imputado > total + 0.01 && <p className="mt-2 text-[12px] text-danger">Lo imputado supera el total recibido.</p>}
               {excedeSaldo && <p className="mt-2 text-[12px] text-danger">Hay imputaciones mayores al saldo del comprobante.</p>}
               {aFavor > 0.01 && clienteId && (
-                <p className="mt-2 flex items-center gap-2 rounded-control border border-warning/30 bg-warning-soft px-3 py-2 text-[12px] text-warning">
-                  <AlertTriangle className="size-4 shrink-0" /> Quedan {formatMoney(aFavor)} sin imputar: se registran como saldo a favor del cliente.
+                <p className="mt-2 flex items-center gap-2 rounded-control border border-border bg-subtle px-3 py-2 text-[12px] text-ink">
+                  <Info className="size-4 shrink-0 text-muted" /> {imputado < 0.01 ? `Se registra a cuenta: ${formatMoney(aFavor)}` : `Quedan ${formatMoney(aFavor)} a cuenta`} (saldo a favor del cliente). Lo aplicás a una factura cuando quieras desde su cuenta corriente, con «Aplicar».
                 </p>
               )}
             </div>
@@ -285,6 +338,21 @@ export function BotonImprimirRecibo({ cobranzaId }: { cobranzaId: string }) {
       <PrintPreview open={open} onOpenChange={setOpen} titulo={`Recibo ${c.numero}`}>
         <ReciboDocumento cobranza={c} />
       </PrintPreview>
+    </>
+  );
+}
+
+/** "Modificar" de un recibo cargado con error (desde su vista o la cuenta corriente). */
+export function BotonModificarRecibo({ cobranza, onModificado, size, variant = "secondary" }: { cobranza: Cobranza; onModificado?: () => void; size?: "sm"; variant?: "secondary" | "ghost" }) {
+  const puede = usePuede("ctacte.cobrar");
+  const [open, setOpen] = React.useState(false);
+  if (!puede || cobranza.anulado || cobranza.medios.some((m) => m.medio === "COMPENSACION")) return null;
+  return (
+    <>
+      <Button size={size} variant={variant} onClick={(e) => { e.stopPropagation(); setOpen(true); }} title={`Modificar recibo ${cobranza.numero}`}>
+        <Pencil /> Modificar
+      </Button>
+      <CobranzaDialog open={open} onOpenChange={setOpen} editar={cobranza} onDone={onModificado} />
     </>
   );
 }

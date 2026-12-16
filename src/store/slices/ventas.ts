@@ -55,6 +55,8 @@ export interface ItemNPInput {
   unidadVenta?: Unidad;
   /** Lo cargado en `unidadVenta` (ej. 50 barras de un hierro en TN): el importe sale de acá. */
   cantidadVenta?: number;
+  /** Comentario de la línea (ej. "Precinto 5514"). */
+  observacion?: string;
 }
 
 export interface NotaPedidoInput {
@@ -241,6 +243,7 @@ function armarNP(tx: Tx, data: NotaPedidoInput, previos: ItemNP[] = []) {
       subtotal: round2(exacta(tx, i) * precio * (1 - desc / 100)),
       unidadVenta: i.unidadVenta,
       cantidadVenta: ventaDe(tx, i),
+      observacion: i.observacion?.trim() || undefined,
     };
   });
   const monto = round2(its.reduce((a, i) => a + i.subtotal, 0));
@@ -398,7 +401,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     if (!pendientes.length) throw new ErrorNegocio("La nota de pedido ya está facturada.");
     const completa = !yaFacturada && pendientes.length === np.items.length && pendientes.every((l) => Math.abs(l.cantidad - l.item.cantidad) < 0.0005);
     // Lo vendido en otra unidad (50 barras) pasa a la factura, proporcional si se factura una parte.
-    const items: ItemVenta[] = pendientes.map(({ item: i, cantidad }) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad, precioUnitario: i.precioUnitario, costoUnitarioSnapshot: i.costoUnitarioSnapshot, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: parteDeLinea(cantidad, i, tx.find("productos", i.productoId)).enVenta }));
+    const items: ItemVenta[] = pendientes.map(({ item: i, cantidad }) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad, precioUnitario: i.precioUnitario, costoUnitarioSnapshot: i.costoUnitarioSnapshot, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: parteDeLinea(cantidad, i, tx.find("productos", i.productoId)).enVenta, observacion: i.observacion }));
     let total = np.total;
     let neto = r2(np.total - np.iva);
     if (!completa) {
@@ -587,7 +590,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     for (const prev of act.items)
       if ((prev.devueltos ?? 0) > 0 && !items.some((i) => i.id === prev.id && i.productoId === prev.productoId && i.cantidad > 0)) {
         items = items.filter((i) => i.id !== prev.id);
-        items.push({ id: prev.id, productoId: prev.productoId, obraId: prev.obraId, cantidad: prev.cantidad, precioUnitario: prev.precioUnitario, descuentoPct: prev.descuentoPct, unidadVenta: prev.unidadVenta, cantidadVenta: prev.cantidadVenta });
+        items.push({ id: prev.id, productoId: prev.productoId, obraId: prev.obraId, cantidad: prev.cantidad, precioUnitario: prev.precioUnitario, descuentoPct: prev.descuentoPct, unidadVenta: prev.unidadVenta, cantidadVenta: prev.cantidadVenta, observacion: prev.observacion });
       }
     return { data: { ...data, items }, devolucion };
   };
@@ -1007,6 +1010,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
             subtotal: round2(exacta(tx, i) * precio * (1 - desc / 100)),
             unidadVenta: i.unidadVenta,
             cantidadVenta: ventaDe(tx, i),
+      observacion: i.observacion?.trim() || undefined,
           };
         });
         const descGeneral = acopio ? 0 : (data.descuentoPct ?? np.descuentoPct);
@@ -1053,6 +1057,17 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
           forzadoSinDisponible: np.forzadoSinDisponible || sinStock.length > 0 || undefined,
         });
         actualizarEstadoNP(tx, np.id);
+        // El comentario de cada línea no es fiscal: si cambió, se actualiza también en sus facturas.
+        for (const cmp of tx.get("comprobantes").filter((x) => np.comprobanteIds.includes(x.id) && x.items?.length)) {
+          let cambio = false;
+          const its = cmp.items!.map((ci) => {
+            const li = items.find((i) => i.id === ci.id);
+            if (!li || (li.observacion ?? undefined) === (ci.observacion ?? undefined)) return ci;
+            cambio = true;
+            return { ...ci, observacion: li.observacion };
+          });
+          if (cambio) tx.patch("comprobantes", cmp.id, { items: its });
+        }
         const antes = formatMoney(np.total);
         tx.auditar("Modificó venta", "NotaPedido", np.id, `${np.numero} · total ${antes} → ${formatMoney(total)}${sinStock.length ? ` · sin disponible: ${sinStock.map((p) => tx.find("productos", p)?.codigo).join(", ")}` : ""}`);
         const out: { numero: string; facturaId?: string; facturaNumero?: string; remitoId?: string; remitoNumero?: string; sinStock?: string[]; porFacturar?: boolean; devolucion?: typeof devolucion } = { numero: np.numero, devolucion };
@@ -1119,7 +1134,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         }
         if (cot && cot.estado !== "RECHAZADA") throw new ErrorNegocio(`Esta venta ya se recuperó en la cotización ${cot.numero}.`);
         const c = tx.must("clientes", np.clienteId);
-        const items: ItemVenta[] = np.items.map((i) => ({ id: newId("icot"), productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precioUnitario, costoUnitarioSnapshot: i.costoUnitarioSnapshot, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta }));
+        const items: ItemVenta[] = np.items.map((i) => ({ id: newId("icot"), productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precioUnitario, costoUnitarioSnapshot: i.costoUnitarioSnapshot, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, observacion: i.observacion }));
         const t = calcularTotales(paraTotales(tx, items), np.descuentoPct, np.circuito === 1 ? tx.config.ivaPct : 0);
         const nueva: Cotizacion = {
           id: newId("cot"),
@@ -1306,7 +1321,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
             circuito: a.circuito,
             origen: "NUEVA",
             formaPago: a.formaPago,
-            items: cot.items.map((i) => ({ productoId: i.productoId, obraId: i.obraId ?? cot.obraId, cantidad: i.cantidad, precioUnitario: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta })),
+            items: cot.items.map((i) => ({ productoId: i.productoId, obraId: i.obraId ?? cot.obraId, cantidad: i.cantidad, precioUnitario: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, observacion: i.observacion })),
             descuentoPct: cot.descuentoPct,
             pendienteEntrega: pendiente,
             modalidadEntrega: a.entrega === "ENVIO" ? "ENVIO" : "RETIRA",

@@ -18,12 +18,15 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { CobranzaDialog } from "./cobranza-dialog";
+import { BotonModificarRecibo, CobranzaDialog } from "./cobranza-dialog";
 import { extracto, type MovimientoCuenta } from "@/domain/extracto";
 import { PagoDialog } from "./pago-dialog";
 import { SaldoInicialDialog } from "./saldo-inicial-dialog";
 import { FacturasCliente } from "./facturas-cliente";
 import { AvisoCompensacion, CompensacionDialog } from "./compensacion-dialog";
+import { AcopiadoCliente } from "@/components/modulos/acopios/articulos-acopiados";
+import { NumeroDescargable, useDescargaPdf } from "@/components/shared/descarga-pdf";
+import { ComprobanteDocumento, OrdenPagoDocumento, ReciboDocumento } from "./documentos";
 
 export { extracto, type MovimientoCuenta } from "@/domain/extracto";
 
@@ -41,6 +44,7 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
   const [compensar, setCompensar] = React.useState(false);
   const entidad = tipo === "cliente" ? db.clientes.find((c) => c.id === id) : db.proveedores.find((p) => p.id === id);
   const movs = React.useMemo(() => extracto(db, tipo, id), [db, tipo, id]);
+  const descarga = useDescargaPdf();
   if (!entidad)
     return (
       <div className="rounded-card border border-border bg-surface">
@@ -58,6 +62,19 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
       {puedeCobrar && puedePagar && <Button variant="secondary" onClick={() => setCompensar(true)}><ArrowLeftRight /> Compensar con {tipo === "cliente" ? "proveedor" : "cliente"}</Button>}
     </>
   );
+  // Documento de cada renglón para bajarlo en PDF con un toque en el número.
+  const documentoDe = (m: MovimientoCuenta) => {
+    if (m.doc?.tipo === "recibo") { const r = db.cobranzas.find((x) => x.id === m.doc!.id); return r ? <ReciboDocumento cobranza={r} /> : null; }
+    if (m.doc?.tipo === "pago") { const o = db.pagosProveedores.find((x) => x.id === m.doc!.id); return o ? <OrdenPagoDocumento pago={o} /> : null; }
+    const c = db.comprobantes.find((x) => x.id === m.doc?.id);
+    return c ? <ComprobanteDocumento comprobante={c} /> : null;
+  };
+  const nombreDoc = (m: MovimientoCuenta) => {
+    if (m.doc?.tipo === "recibo") return `Recibo ${m.numero}`;
+    if (m.doc?.tipo === "pago") return `Orden de pago ${m.numero}`;
+    const c = db.comprobantes.find((x) => x.id === m.doc?.id);
+    return `${c ? TIPO_COMPROBANTE_LABEL[c.tipo] : "Comprobante"} ${m.numero}`;
+  };
   const doc = <ResumenCuentaDocumento tipo={tipo} nombre={entidad.razonSocial} cuit={entidad.cuit} movs={movs} saldo={s.saldo} />;
 
   return (
@@ -101,6 +118,8 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
         )}
       </div>
       {tipo === "cliente" && <FacturasCliente clienteId={id} />}
+      {/* Los acopios no son deuda: se muestran aparte para ver qué le queda por retirar al cliente. */}
+      {tipo === "cliente" && <AcopiadoCliente clienteId={id} compacto />}
       <Card className="mb-4 p-4">
         <h3 className="mb-3 text-[14px] font-semibold">Antigüedad de la deuda</h3>
         <div className="grid grid-cols-4 gap-2">
@@ -130,12 +149,13 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
               {movs.map((m) => (
                 <tr key={m.id} className={cn("h-10 border-t border-border", m.pendiente && (m.atraso ? "bg-danger-soft/50" : "bg-warning-soft/50"))}>
                   <td className="whitespace-nowrap px-3 text-muted">{formatDate(m.fecha)}</td>
-                  <td className="whitespace-nowrap px-3 font-mono text-[12px]">{m.href ? <Link href={m.href} className="hover:underline">{m.numero}</Link> : m.numero}</td>
-                  <td className="px-3">{m.concepto}</td>
+                  <td className="whitespace-nowrap px-3 font-mono text-[12px]">{m.doc ? <NumeroDescargable numero={m.numero} nombre={nombreDoc(m)} documento={() => documentoDe(m)} descarga={descarga} /> : m.href ? <Link href={m.href} className="hover:underline">{m.numero}</Link> : m.numero}</td>
+                  <td className="px-3"><ConceptoConLink m={m} /></td>
                   <td className="px-3 text-right tnum">{m.debe ? formatMoney(m.debe) : ""}</td>
                   <td className="px-3 text-right text-success tnum">{m.haber ? formatMoney(m.haber) : ""}</td>
                   <td className="px-3 text-right font-medium tnum">{formatMoney(m.saldo)}</td>
                   <td className="px-3 text-right">
+                    {m.doc?.tipo === "recibo" && (() => { const r = db.cobranzas.find((x) => x.id === m.doc!.id); return r ? <BotonModificarRecibo cobranza={r} size="sm" variant="ghost" /> : null; })()}
                     {m.pendiente ? (
                       <span className="whitespace-nowrap text-[12px]">
                         <span className="font-medium tnum">{formatMoney(m.pendiente)}</span>
@@ -164,6 +184,7 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
         </div>
       </Card>
       {tipo === "cliente" ? <CobranzaDialog open={accion} onOpenChange={setAccion} clienteId={id} /> : <PagoDialog open={accion} onOpenChange={setAccion} proveedorId={id} />}
+      {descarga.portal}
       <SaldoInicialDialog tipo={tipo} open={saldoInicial} onOpenChange={setSaldoInicial} entidadId={id} />
       <PrintPreview open={imprimir} onOpenChange={setImprimir} titulo="Resumen de cuenta">{doc}</PrintPreview>
       <EmailDialog open={email} onOpenChange={setEmail} para={entidad.email} asunto={`Resumen de cuenta · ${db.config.empresa.empresa}`} mensaje={`Hola,\n\nTe enviamos el resumen de tu cuenta corriente al ${formatDate(new Date())}. Saldo: ${formatMoney(s.saldo)}${s.vencido > 0 ? ` (vencido ${formatMoney(s.vencido)})` : ""}.\n\nSaludos,\nAdministración · ${db.config.empresa.empresa}`} adjunto="resumen-de-cuenta.pdf" documento={doc} />
@@ -176,5 +197,19 @@ export function ResumenCuentaDocumento({ tipo, nombre, cuit, movs, saldo }: { ti
     <PrintLayout titulo="Resumen de cuenta" fecha={formatDate(new Date())} subtitulo={<div><b>{tipo === "cliente" ? "Cliente" : "Proveedor"}:</b> {nombre} · CUIT {cuit}</div>} pie="Ante cualquier diferencia, comunicarse con Administración.">
       <PrintTable head={["Fecha", "Comprobante", "Concepto", "Debe", "Haber", "Saldo"]} rows={movs.map((m) => [formatDate(m.fecha), m.numero, m.concepto, m.debe ? formatMoney(m.debe) : "", m.haber ? formatMoney(m.haber) : "", formatMoney(m.saldo)])} foot={["", "", "Saldo actual", "", "", formatMoney(saldo)]} />
     </PrintLayout>
+  );
+}
+
+/** Concepto del renglón: la referencia (la venta, el acopio, el recibo) lleva a su pantalla. */
+function ConceptoConLink({ m }: { m: MovimientoCuenta }) {
+  if (!m.href) return <>{m.concepto}</>;
+  const i = m.ref ? m.concepto.indexOf(m.ref) : -1;
+  if (i < 0) return <Link href={m.href} className="hover:underline">{m.concepto}</Link>;
+  return (
+    <>
+      {m.concepto.slice(0, i)}
+      <Link href={m.href} className="underline decoration-border-strong underline-offset-2 hover:decoration-ink">{m.ref}</Link>
+      {m.concepto.slice(i + m.ref!.length)}
+    </>
   );
 }

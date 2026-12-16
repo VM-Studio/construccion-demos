@@ -5,7 +5,7 @@
 import { crearMotorMemoria } from "./motor-memoria";
 import { crearSeed } from "../src/data/seed";
 import { verificarIntegridad } from "../src/domain/integridad";
-import { saldoDisponible } from "../src/domain/acopios";
+import { articulosAcopiados, saldoDisponible } from "../src/domain/acopios";
 import { pendienteRetirar } from "../src/domain/acopiosProveedor";
 import { posicionesDe, acopiosResumenDe } from "../src/store/calculos";
 import { minutosPreparacion } from "../src/domain/despachos";
@@ -890,6 +890,50 @@ console.log("\n17) Pedido de los dueños (11/12/2026): 50 barras, dólar a mano,
   check("Quedan vinculados", m.db.clientes.find((c) => c.id === nahuel)!.proveedorId === provN);
   paso("Anular desde la orden de pago", m.anularPagoProveedor(cmp2.ordenPagoId, "Prueba"));
   check("Se anula también el recibo", m.db.cobranzas.find((c) => c.id === cmp2.reciboId)!.anulado === true && r2(sCli()) === 350_000 && r2(sProv()) === 120_000);
+  const res = verificarIntegridad(m.db);
+  check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
+}
+
+console.log("\nPedido 16/12: acopio por artículos, comentario por línea y recibo a cuenta / modificado");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const saldoAco = (id: string) => saldoDisponible(m.db.acopios.find((a) => a.id === id)!, m.db.notasPedido, m.db.devoluciones, m.db.ajustesAcopio);
+  const precioHolcim = m.db.precios.find((x) => x.productoId === HOLCIM && x.listaPreciosId === "lst_may")?.precio ?? 0;
+  const base = { clienteId: "cli_sp2", sucursalId: "suc_central", depositoId: "dep_central", fechaCreacion: hoy, fechaVencimiento: new Date(Date.now() + 180 * 86400000).toISOString(), circuito: 2 as const, obraIds: ["obra_sp2_1"], alicuotaIIBBPct: 0, formaPago: "CUENTA_CORRIENTE" as const, listaPreciosBaseId: "lst_may", unidadNegocioId: "un_cor" };
+  rechaza("Artículo sin cantidad no", m.crearAcopio({ ...base, importe: 0, items: [{ productoId: HOLCIM, cantidad: 0, precio: 100 }] }));
+  const ac = paso("Acopio de 200 bolsas de cemento a $ 9.000", m.crearAcopio({ ...base, importe: 1, items: [{ productoId: HOLCIM, cantidad: 200, precio: 9000 }] }));
+  const aco = m.db.acopios.find((a) => a.id === ac.id)!;
+  check("Importe = 200 × 9.000 (no el que vino)", aco.importe === 1_800_000, `${aco.importe}`);
+  check("Guarda el artículo acopiado", aco.items?.length === 1 && aco.items[0].cantidad === 200);
+  check("Congela el precio del artículo acopiado (no el de lista)", aco.preciosCongelados.find((p) => p.productoId === HOLCIM)?.precio === 9000, `lista ${precioHolcim}`);
+  paso("Retira 50 bolsas", m.crearNotaPedido({ clienteId: "cli_sp2", sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "ACOPIO", acopioId: aco.id, formaPago: "ACOPIO", items: [{ productoId: HOLCIM, obraId: "obra_sp2_1", cantidad: 50, precioUnitario: 1 }], descuentoPct: 0, pendienteEntrega: true, modalidadEntrega: "RETIRA" }));
+  const arts = articulosAcopiados(m.db.acopios.find((a) => a.id === aco.id)!, m.db.notasPedido, m.db.devoluciones);
+  check("Le quedan 150 bolsas por retirar", arts[0]?.retirado === 50 && arts[0]?.queda === 150, JSON.stringify(arts[0]));
+  check("Saldo del acopio $ 1.350.000", r2(saldoAco(aco.id)) === 1_350_000, `${saldoAco(aco.id)}`);
+
+  const v = paso("Venta con comentario en la línea", m.crearVenta({ clienteId: "cli_sp2", sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "NUEVA", formaPago: "CUENTA_CORRIENTE", items: [{ productoId: HOLCIM, cantidad: 2, precioUnitario: 1000, observacion: "Precinto 5514" }], descuentoPct: 0, pendienteEntrega: true, modalidadEntrega: "RETIRA" }, { forzarSinDisponible: true, excepcionCredito: true }, { facturar: true }));
+  const np = m.db.notasPedido.find((n) => n.id === v.npId)!;
+  const fac = m.db.comprobantes.find((c) => c.id === v.facturaId)!;
+  check("La NP guarda el comentario", np.items[0].observacion === "Precinto 5514");
+  check("La factura lo copia", fac.items?.[0].observacion === "Precinto 5514");
+  paso("Cambiar el comentario con Modificar (ya facturada)", m.modificarVenta(np.id, { items: np.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precioUnitario, descuentoPct: i.descuentoPct, observacion: "Precinto 811" })) }));
+  check("La factura toma el comentario nuevo", m.db.comprobantes.find((c) => c.id === fac.id)!.items?.[0].observacion === "Precinto 811");
+
+  const saldo0 = saldoCliente("cli_sp2", m.db.comprobantes);
+  const rc = paso("Pago a cuenta de $ 1.500 sin aplicar a ninguna factura", m.registrarCobranza({ clienteId: "cli_sp2", circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 1500 }], imputaciones: [] }));
+  check("Baja el saldo $ 1.500 y la factura sigue pendiente", r2(saldoCliente("cli_sp2", m.db.comprobantes)) === r2(saldo0 - 1500) && m.db.comprobantes.find((c) => c.id === fac.id)!.saldoPendiente === 2000);
+  const cajaAntes = m.db.movimientosCaja.filter((x) => !x.anulado && x.referenciaId === rc.cobranzaId).reduce((a, x) => a + x.importe, 0);
+  const mod = paso("Modificar el recibo: eran $ 2.000 y paga la factura", m.modificarCobranza(rc.cobranzaId, { clienteId: "cli_sp2", circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 2000 }], imputaciones: [{ comprobanteId: fac.id, importe: 2000 }] }));
+  const rc2 = m.db.cobranzas.find((c) => c.id === rc.cobranzaId)!;
+  check("Mismo recibo y mismo número", mod.numero === rc.numero && !rc2.anulado && rc2.total === 2000);
+  check("La factura queda pagada", m.db.comprobantes.find((c) => c.id === fac.id)!.saldoPendiente === 0);
+  check("Ya no queda saldo a favor del recibo", !m.db.comprobantes.some((c) => c.tipo === "SALDO_A_FAVOR" && c.numero === `${rc.numero} (a favor)` && c.estado !== "ANULADO" && c.saldoPendiente < 0));
+  check("Saldo del cliente: baja $ 2.000 en total", r2(saldoCliente("cli_sp2", m.db.comprobantes)) === r2(saldo0 - 2000), `${saldoCliente("cli_sp2", m.db.comprobantes)}`);
+  check("Caja: queda solo el efectivo nuevo", m.db.movimientosCaja.filter((x) => !x.anulado && x.referenciaId === rc.cobranzaId).reduce((a, x) => a + x.importe, 0) === 2000, `antes ${cajaAntes}`);
+  paso("Volver a modificarlo a cuenta otra vez", m.modificarCobranza(rc.cobranzaId, { clienteId: "cli_sp2", circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 1500 }], imputaciones: [] }));
+  check("La factura vuelve a deber y el recibo queda a cuenta (reutiliza su saldo a favor)", m.db.comprobantes.find((c) => c.id === fac.id)!.saldoPendiente === 2000 && m.db.comprobantes.filter((c) => c.numero === `${rc.numero} (a favor)`).length === 1 && m.db.comprobantes.find((c) => c.numero === `${rc.numero} (a favor)`)!.saldoPendiente === -1500);
+  rechaza("No se puede pasar a otro cliente", m.modificarCobranza(rc.cobranzaId, { clienteId: "cli_ortiz", circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 1500 }], imputaciones: [] }));
   const res = verificarIntegridad(m.db);
   check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
 }

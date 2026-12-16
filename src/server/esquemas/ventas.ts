@@ -11,6 +11,7 @@ const itemNPInput = z.object({
   descuentoPct: porcentaje.optional(),
   unidadVenta: unidad.optional(),
   cantidadVenta: cantidad.optional(),
+  observacion: z.string().max(200).optional(),
 });
 
 const notaPedidoInput = z.object({

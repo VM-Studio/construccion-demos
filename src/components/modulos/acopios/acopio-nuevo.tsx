@@ -15,6 +15,7 @@ import { NuevaObraDialog } from "@/components/shared/obra-select";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
 import { SelectorRazonSocial } from "@/components/shared/multiempresa";
 import { PrintPreview } from "@/components/shared/print-layout";
+import { ItemsGrid, type LineaBase } from "@/components/shared/items-grid";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, NumberInput } from "@/components/ui/input";
@@ -23,9 +24,9 @@ import { Segmented } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatMoney, formatQty } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
-import { cn } from "@/lib/utils";
+import { cn, newId } from "@/lib/utils";
 import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
 import { AvisoFaltantes } from "@/components/shared/aviso-faltantes";
 import { medir } from "@/capacitacion";
@@ -51,7 +52,11 @@ export function AcopioNuevo() {
   const [vence, setVence] = React.useState(diaLocal(new Date(Date.now() + db.config.diasVencimientoAcopio * 86_400_000)));
   const [circuito, setCircuito] = React.useState<Circuito>(c?.circuitoHabitual ?? 2);
   const [obraIds, setObraIds] = React.useState<string[]>(db.obras.filter((o) => o.clienteId === clienteId && o.activa).map((o) => o.id));
-  const [importe, setImporte] = React.useState(0);
+  const [importeManual, setImporte] = React.useState(0);
+  // Artículos que acopia (ej. 200 bolsas de cemento): si hay, el importe sale de ellos.
+  const [articulos, setArticulos] = React.useState<LineaBase[]>([]);
+  const conArticulos = articulos.length > 0;
+  const importe = conArticulos ? Math.round(articulos.reduce((a, i) => a + i.cantidad * (i.precio ?? 0), 0) * 100) / 100 : importeManual;
   const [iibb, setIibb] = React.useState(db.config.alicuotaIIBBPct);
   const [forma, setForma] = React.useState<FormaPagoAcopio>("ANTICIPO");
   const [lista, setLista] = React.useState(c?.listaPreciosId ?? "lst_gen");
@@ -105,18 +110,19 @@ export function AcopioNuevo() {
       listaPreciosBaseId: lista,
       unidadNegocioId: un,
       ajustesPrecio: ajustes,
+      items: conArticulos ? articulos.map((i) => ({ productoId: i.productoId, cantidad: i.cantidad, precio: i.precio ?? 0 })) : undefined,
       observaciones: obs || undefined,
       razonSocialId,
     }));
     if (!r.ok) return toast.error(r.error);
-    toast.success(`Acopio ${r.data.numero} creado`, { description: `${productos.length} precios congelados · ${forma === "ANTICIPO" ? "registrá el cobro del anticipo" : "queda en cuenta corriente"}` });
+    toast.success(`Acopio ${r.data.numero} creado`, { description: `${conArticulos ? `${articulos.length} artículo${articulos.length === 1 ? "" : "s"} acopiado${articulos.length === 1 ? "" : "s"} · ` : ""}${productos.length} precios congelados · ${forma === "ANTICIPO" ? "registrá el cobro del anticipo" : "queda en cuenta corriente"}` });
     setCreado({ id: r.data.id, comprobanteId: r.data.comprobanteId });
     if (forma === "ANTICIPO") setCobrar(true);
     else router.push(`/acopios/${r.data.id}`);
   };
 
   const acopioCreado = creado ? db.acopios.find((a) => a.id === creado.id) : undefined;
-  const header = <PageHeader titulo="Nuevo acopio" descripcion="El cliente deposita o pacta un importe y se le congela toda la lista de precios de la unidad de negocio." favorito={false} />;
+  const header = <PageHeader titulo="Nuevo acopio" descripcion="El cliente deposita o pacta un importe (o acopia artículos puntuales, como cemento) y se le congela toda la lista de precios de la unidad de negocio." favorito={false} />;
   // Sin precios cargados no hay nada que congelar: el formulario no llevaría a ningún lado.
   if (sinListaConPrecios && !creado)
     return (
@@ -144,7 +150,7 @@ export function AcopioNuevo() {
             texto={otraUn ? `No hay nada para congelar en esta unidad de negocio. Cambiá a ${otraUn.nombre} o cargá precios.` : "No hay nada para congelar. Cargá los precios de la lista antes de crear el acopio."}
             acciones={
               <>
-                {otraUn && <Button size="sm" variant="secondary" onClick={() => { setUn(otraUn.id); setAjustes({}); }}>Usar {otraUn.nombre}</Button>}
+                {otraUn && <Button size="sm" variant="secondary" onClick={() => { setUn(otraUn.id); setAjustes({}); setArticulos([]); }}>Usar {otraUn.nombre}</Button>}
                 <Button size="sm" variant="secondary" onClick={() => router.push("/ventas/listas-precios")}>Cargar precios</Button>
               </>
             }
@@ -166,7 +172,7 @@ export function AcopioNuevo() {
             <FormField label="Vendedor"><Select aria-label="Vendedor" value={vendedorId} onValueChange={setVendedorId} options={opcionesVendedor(db.usuarios, [vendedorId, usuario?.id])} /></FormField>
             <FormField label="Fecha de creación" htmlFor="ac-f"><Input id="ac-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
             <FormField label="Vencimiento" htmlFor="ac-v" hint={`Por defecto ${db.config.diasVencimientoAcopio} días`}><Input id="ac-v" type="date" value={vence} onChange={(e) => setVence(e.target.value)} /></FormField>
-            <FormField label="Unidad de negocio"><Select aria-label="Unidad de negocio" value={un} onValueChange={(v) => { setUn(v); setAjustes({}); }} options={db.unidadesNegocio.map((u) => ({ value: u.id, label: u.nombre }))} /></FormField>
+            <FormField label="Unidad de negocio"><Select aria-label="Unidad de negocio" value={un} onValueChange={(v) => { setUn(v); setAjustes({}); setArticulos([]); }} options={db.unidadesNegocio.map((u) => ({ value: u.id, label: u.nombre }))} /></FormField>
             <FormField label="Obras" className="sm:col-span-2 lg:col-span-3">
               <div className="flex flex-wrap gap-2">
                 {db.obras.filter((o) => o.clienteId === clienteId && o.activa).map((o) => (
@@ -177,13 +183,37 @@ export function AcopioNuevo() {
                 {clienteId ? <Button size="sm" variant="ghost" onClick={() => setNuevaObra(true)}>+ Nueva obra</Button> : <span className="text-[12px] text-muted">Elegí el cliente</span>}
               </div>
             </FormField>
-            <FormField label="Importe" required htmlFor="ac-i"><NumberInput id="ac-i" value={importe} min={0} onValueChange={setImporte} /></FormField>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="text-[13px] font-medium text-ink">¿Qué acopia? <span className="font-normal text-muted">(opcional)</span></span>
+                <span className="text-[12px] text-muted">Ej. 200 bolsas de cemento: el importe se calcula solo y en la ficha del cliente se ve cuánto le queda por retirar.</span>
+              </div>
+              <ItemsGrid
+                items={articulos}
+                onChange={(its) => {
+                  setArticulos(its);
+                  // El precio del artículo acopiado es el que se congela.
+                  setAjustes((a) => Object.fromEntries(Object.entries(a).filter(([k]) => !its.some((i) => i.productoId === k))));
+                }}
+                crearItem={(p) => ({ id: newId("l"), productoId: p.id, cantidad: 1, precio: ajustes[p.id] ?? precioHoy(p.id) })}
+                listaId={lista}
+                conDescuento={false}
+                precioLabel="Precio congelado"
+                filtroProductos={(p) => p.activo && p.unidadNegocioId === un}
+                precioDe={(p) => precioHoy(p.id)}
+                ocultarTotales
+                vacio="Si acopia artículos puntuales, agregalos con el buscador. Si deja un importe para lo que necesite, dejalo vacío."
+              />
+            </div>
+            <FormField label="Importe" required htmlFor="ac-i" hint={conArticulos ? "Suma de los artículos acopiados" : undefined}>
+              {conArticulos ? <div id="ac-i" className="flex h-9 items-center font-semibold tnum">{formatMoney(importe)}</div> : <NumberInput id="ac-i" value={importeManual} min={0} onValueChange={setImporte} />}
+            </FormField>
             <FormField label="Alícuota IIBB %" htmlFor="ac-ii" hint="0 si no aplica"><NumberInput id="ac-ii" value={iibb} min={0} onValueChange={setIibb} /></FormField>
             <FormField label="Importe con IIBB"><div className="flex h-9 items-center font-semibold tnum">{formatMoney(conIIBB)}</div></FormField>
             <FormField label="Forma de pago" className="sm:col-span-2" hint={forma === "ANTICIPO" ? "Paga ahora: al crear se abre el recibo con el importe precargado" : "Lo paga después: la factura queda en su cuenta corriente"}>
               <Segmented value={forma} onChange={setForma} options={[{ value: "ANTICIPO", label: "Anticipo" }, { value: "CUENTA_CORRIENTE", label: "Cuenta corriente" }]} />
             </FormField>
-            <FormField label="Lista de precios a congelar"><Select aria-label="Lista de precios" value={lista} onValueChange={(v) => { setLista(v); setAjustes({}); }} options={db.listasPrecios.filter((l) => !l.clienteId).map((l) => ({ value: l.id, label: l.nombre }))} /></FormField>
+            <FormField label="Lista de precios a congelar"><Select aria-label="Lista de precios" value={lista} onValueChange={(v) => { setLista(v); setAjustes({}); setArticulos((its) => its.map((i) => ({ ...i, precio: db.precios.find((x) => x.productoId === i.productoId && x.listaPreciosId === v)?.precio ?? i.precio }))); }} options={db.listasPrecios.filter((l) => !l.clienteId).map((l) => ({ value: l.id, label: l.nombre }))} /></FormField>
             <FormField label="Observaciones" htmlFor="ac-o" className="sm:col-span-2 lg:col-span-3"><Input id="ac-o" value={obs} onChange={(e) => setObs(e.target.value)} /></FormField>
           </CardContent>
         </Card>
@@ -195,12 +225,19 @@ export function AcopioNuevo() {
                 <dt className="text-muted">Cliente</dt><dd className="max-w-[170px] truncate text-right">{c?.nombreFantasia ?? c?.razonSocial ?? "—"}</dd>
                 <dt className="text-muted">Obras</dt><dd className="text-right">{obraIds.length}</dd>
                 <dt className="text-muted">Vence</dt><dd className="text-right">{formatDate(aIso(vence))}</dd>
+                {conArticulos && (
+                  <>
+                    <dt className="text-muted">Acopia</dt>
+                    <dd className="max-w-[190px] text-right text-[12px]">{articulos.map((i) => { const p = db.productos.find((x) => x.id === i.productoId); return <div key={i.id} className="truncate">{formatQty(i.cantidad, p?.unidad ?? "UN")} {p?.nombre}</div>; })}</dd>
+                  </>
+                )}
                 <dt className="text-muted">Precios a congelar</dt><dd className={cn("text-right tnum", conPrecio === 0 && "text-warning")}>{conPrecio}{conPrecio < productos.length ? ` de ${productos.length}` : ""}{Object.keys(ajustes).length ? ` · ${Object.keys(ajustes).length} ajustados` : ""}</dd>
                 <dt className="border-t border-border pt-1.5 font-semibold">Importe con IIBB</dt><dd className="border-t border-border pt-1.5 text-right text-[16px] font-semibold tnum">{formatMoney(conIIBB)}</dd>
               </dl>
               <Button variant="secondary" className="w-full" onClick={() => setVerPrecios(true)}><Eye /> Ver precios que se van a congelar</Button>
               <Button className="w-full" onClick={crear} disabled={!clienteId || !(importe > 0) || !obraIds.length || conPrecio === 0}><Boxes /> Crear acopio</Button>
               {clienteId && importe > 0 && (!obraIds.length || conPrecio === 0) && <p className="text-[12px] text-muted">{!obraIds.length ? "Elegí al menos una obra." : "La lista elegida no tiene precios para congelar."}</p>}
+              {clienteId && !(importe > 0) && <p className="text-[12px] text-muted">{conArticulos ? "Cargá la cantidad y el precio de lo que acopia." : "Cargá el importe o los artículos que acopia."}</p>}
               {acopioCreado && <Button variant="ghost" className="w-full" onClick={() => setConstancia(true)}><Printer /> Constancia de acopio</Button>}
             </CardContent>
           </Card>
@@ -221,7 +258,7 @@ export function AcopioNuevo() {
                     <td className="px-2 py-1 font-mono text-[11px]">{p.codigo}</td>
                     <td className="px-2 py-1">{p.nombre}</td>
                     <td className="px-2 py-1 text-right text-muted tnum">{formatMoney(precioHoy(p.id))}</td>
-                    <td className="px-2 py-1"><NumberInput aria-label={`Precio a congelar de ${p.nombre}`} value={ajustes[p.id] ?? precioHoy(p.id)} min={0} onValueChange={(v) => setAjustes((a) => (v === precioHoy(p.id) ? Object.fromEntries(Object.entries(a).filter(([k]) => k !== p.id)) : { ...a, [p.id]: v }))} className={cn("h-7", ajustes[p.id] !== undefined && "border-accent")} /></td>
+                    <td className="px-2 py-1">{articulos.some((i) => i.productoId === p.id) ? <div className="text-right font-medium tnum" title="Precio del artículo acopiado">{formatMoney(articulos.find((i) => i.productoId === p.id)?.precio ?? 0)}</div> : <NumberInput aria-label={`Precio a congelar de ${p.nombre}`} value={ajustes[p.id] ?? precioHoy(p.id)} min={0} onValueChange={(v) => setAjustes((a) => (v === precioHoy(p.id) ? Object.fromEntries(Object.entries(a).filter(([k]) => k !== p.id)) : { ...a, [p.id]: v }))} className={cn("h-7", ajustes[p.id] !== undefined && "border-accent")} />}</td>
                   </tr>
                 ))}
               </tbody>

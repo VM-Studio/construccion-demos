@@ -25,6 +25,8 @@ export interface AcopioInput {
   unidadNegocioId: string;
   /** Precios ajustados manualmente antes de congelar (productoId → precio). */
   ajustesPrecio?: Record<string, number>;
+  /** Artículos que acopia (ej. 200 bolsas de cemento): si hay, el importe es Σ cantidad × precio. */
+  items?: { productoId: string; cantidad: number; precio: number }[];
   observaciones?: string;
   /** Si es anticipo: medios con los que paga ahora. */
   medios?: MedioCobro[];
@@ -39,16 +41,28 @@ export function crearSliceAcopios(set: SetFn, get: GetFn) {
       ejecutar(get, set, (tx) => {
         exigir(tx, "acopios.editar");
         if (!data.clienteId) throw new ErrorNegocio("Elegí un cliente.");
-        if (!(data.importe > 0)) throw new ErrorNegocio("Ingresá el importe del acopio.");
+        // Acopio por artículos: cada uno con su cantidad y precio; el importe sale de ahí.
+        const items = (data.items ?? []).filter((i) => i.productoId).map((i) => ({ productoId: i.productoId, cantidad: Math.round(i.cantidad * 1000) / 1000, precio: round2(i.precio) }));
+        for (const i of items) {
+          const p = tx.must("productos", i.productoId);
+          if (!(i.cantidad > 0)) throw new ErrorNegocio(`Indicá cuánto acopia de ${p.nombre}.`);
+          if (!(i.precio >= 0)) throw new ErrorNegocio(`Revisá el precio de ${p.nombre}.`);
+        }
+        if (new Set(items.map((i) => i.productoId)).size !== items.length) throw new ErrorNegocio("Hay un artículo repetido: sumá las cantidades en una sola línea.");
+        if (items.length) data = { ...data, importe: round2(items.reduce((a, i) => a + i.cantidad * i.precio, 0)) };
+        if (!(data.importe > 0)) throw new ErrorNegocio(items.length ? "Los artículos acopiados no tienen precio." : "Ingresá el importe del acopio.");
         if (parseISO(data.fechaVencimiento) <= parseISO(data.fechaCreacion)) throw new ErrorNegocio("El vencimiento tiene que ser posterior a la fecha de creación.");
         const c = tx.must("clientes", data.clienteId);
         const precios = new Map(tx.get("precios").filter((p) => p.listaPreciosId === data.listaPreciosBaseId).map((p) => [p.productoId, p.precio]));
         const productos = tx.get("productos").filter((p) => p.activo && p.unidadNegocioId === data.unidadNegocioId);
         const preciosCongelados = productos.map((p) => ({
           productoId: p.id,
-          precio: data.ajustesPrecio?.[p.id] ?? precios.get(p.id) ?? 0,
+          precio: items.find((i) => i.productoId === p.id)?.precio ?? data.ajustesPrecio?.[p.id] ?? precios.get(p.id) ?? 0,
           costoSnapshot: p.costoPromedio,
         }));
+        // Un artículo acopiado de otra unidad de negocio (o inactivo) también queda congelado a su precio.
+        for (const i of items)
+          if (!preciosCongelados.some((p) => p.productoId === i.productoId)) preciosCongelados.push({ productoId: i.productoId, precio: i.precio, costoSnapshot: tx.must("productos", i.productoId).costoPromedio });
         if (!data.obraIds.length) throw new ErrorNegocio("Asociá el acopio a al menos una obra del cliente.");
         if (!preciosCongelados.some((p) => p.precio > 0)) throw new ErrorNegocio("La lista elegida no tiene precios para esta unidad de negocio: no hay nada que congelar.", "SIN_PRECIOS");
         const ajustados = Object.keys(data.ajustesPrecio ?? {}).filter((k) => data.ajustesPrecio![k] !== precios.get(k));
@@ -71,6 +85,7 @@ export function crearSliceAcopios(set: SetFn, get: GetFn) {
           listaPreciosBaseId: data.listaPreciosBaseId,
           unidadNegocioId: data.unidadNegocioId,
           preciosCongelados,
+          ...(items.length ? { items } : {}),
           ...(validarRazonSocial(tx, data.razonSocialId) ? { razonSocialId: data.razonSocialId } : {}),
           comprobanteIds: [],
           reciboIds: [],
@@ -95,7 +110,8 @@ export function crearSliceAcopios(set: SetFn, get: GetFn) {
           a.reciboIds.push(cob.id);
         }
         tx.patch("acopios", a.id, { comprobanteIds: a.comprobanteIds, reciboIds: a.reciboIds });
-        tx.auditar("Creó acopio", "Acopio", a.id, `${a.numero} · ${c.razonSocial} · ${formatMoney(a.importe)} · ${preciosCongelados.length} precios congelados`);
+        const acopiados = items.map((i) => `${tx.find("productos", i.productoId)?.nombre ?? ""} × ${i.cantidad}`).join(", ");
+        tx.auditar("Creó acopio", "Acopio", a.id, `${a.numero} · ${c.razonSocial} · ${formatMoney(a.importe)}${acopiados ? ` · ${acopiados}` : ""} · ${preciosCongelados.length} precios congelados`);
         if (ajustados.length) tx.auditar("Ajustó precios antes de congelar", "Acopio", a.id, `${ajustados.length} productos con precio manual`);
         return { id: a.id, numero: a.numero, comprobanteId: fac.id };
       }),

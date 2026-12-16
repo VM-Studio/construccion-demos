@@ -17,6 +17,7 @@ import { Select } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatDate, formatMoney, formatPercent } from "@/lib/format";
 import { aCSV, cn, descargarArchivo } from "@/lib/utils";
+import { textoAcopiado } from "./articulos-acopiados";
 
 export function AcopiosView() {
   const db = useDb();
@@ -59,6 +60,7 @@ export function AcopiosView() {
     { key: "ci", header: "Circuito", cell: (r) => <CircuitoBadge circuito={r.acopio.circuito} corto /> },
     { key: "c", header: "Cliente", sortable: true, sortValue: (r) => cli(r.acopio.clienteId)?.razonSocial ?? "", cell: (r) => <span className="block min-w-[150px]">{cli(r.acopio.clienteId)?.nombreFantasia ?? cli(r.acopio.clienteId)?.razonSocial}</span> },
     { key: "o", header: "Obras", cell: (r) => <span className="block max-w-[200px] truncate text-[12px] text-muted" title={obras(r)}>{obras(r)}</span>, hideOnMobile: true },
+    { key: "q", header: "Qué acopia", cell: (r) => { const t = textoAcopiado(r.acopio, db); return t ? <span className="block min-w-[160px] max-w-[260px] text-[12px]" title={t}>{t}</span> : <span className="text-[12px] text-muted">Por importe</span>; } },
     { key: "f", header: "Fecha", sortable: true, sortValue: (r) => r.acopio.fechaCreacion, cell: (r) => <span className="text-muted">{formatDate(r.acopio.fechaCreacion)}</span>, hideOnMobile: true },
     { key: "v", header: "Vencimiento", sortable: true, sortValue: (r) => r.acopio.fechaVencimiento, cell: (r) => <span className={cn("whitespace-nowrap", r.estado === "VIGENTE" && r.diasParaVencer <= 30 ? "font-medium text-warning" : r.estado === "VENCIDO" ? "font-medium text-danger" : "text-muted")}>{formatDate(r.acopio.fechaVencimiento)}</span> },
     { key: "i", header: "Importe", align: "right", sortable: true, sortValue: (r) => r.acopio.importe, footer: <span className="tnum">{formatMoney(t.i, { decimals: false })}</span>, cell: (r) => <span className="tnum">{formatMoney(r.acopio.importe, { decimals: false })}</span> },

@@ -808,6 +808,15 @@ export const IMPACTOS: Record<string, Impacto> = {
     ],
     porQue: "Un cobro mal cargado se anula (queda visible y en la auditoría); la numeración no se reutiliza.",
   },
+  modificarRecibo: {
+    titulo: "Modificar recibo",
+    resumen: "Corrige un cobro mal cargado (importe, medios, fecha o a qué facturas se aplica) con el mismo número de recibo.",
+    efectos: [
+      e("ccClientes", "las facturas que cancelaba vuelven a quedar con saldo y se aplica lo nuevo", "cambia"),
+      e("tablero", "Por cobrar se recalcula", "cambia"),
+    ],
+    porQue: "Se deshace lo que había hecho el recibo y se vuelve a registrar con los datos nuevos; el cambio queda en la auditoría.",
+  },
   anularOrdenPago: {
     titulo: "Anular orden de pago",
     resumen: "Al anular, las facturas del proveedor vuelven a quedar con saldo y los cheques de terceros vuelven a cartera.",

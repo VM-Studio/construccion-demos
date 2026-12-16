@@ -285,3 +285,47 @@ export function validarRetiro(saldoActual: number, montoRetiro: number, info?: {
 export function precioCongelado(acopio: Pick<Acopio, "preciosCongelados">, productoId: string) {
   return acopio.preciosCongelados.find((p) => p.productoId === productoId);
 }
+
+export interface ArticuloAcopiado {
+  productoId: string;
+  /** Cantidad acopiada (pactada). */
+  acopiado: number;
+  /** Retirado con notas de pedido, neto de devoluciones. */
+  retirado: number;
+  /** Lo retirado que ya se entregó (remitos hechos). */
+  entregado: number;
+  /** Lo que le queda por retirar: acopiado − retirado (nunca negativo). */
+  queda: number;
+  /** Precio congelado del artículo. */
+  precio: number;
+}
+
+/**
+ * Artículos que acopió el cliente (ej. 200 bolsas de cemento) con lo retirado y lo que le queda.
+ * Vacío si el acopio es solo por importe.
+ */
+export function articulosAcopiados(acopio: Pick<Acopio, "id" | "items" | "preciosCongelados">, notas: NotaPedido[], devoluciones: DevolucionNP[]): ArticuloAcopiado[] {
+  if (!acopio.items?.length) return [];
+  const anuladas = new Set(notas.filter((n) => n.estado === "ANULADA").map((n) => n.id));
+  const retirado = new Map<string, number>();
+  const entregado = new Map<string, number>();
+  const add = (m: Map<string, number>, k: string, q: number) => m.set(k, (m.get(k) ?? 0) + q);
+  for (const n of notasDelAcopio(acopio.id, notas))
+    for (const it of n.items) {
+      add(retirado, it.productoId, it.cantidad);
+      add(entregado, it.productoId, it.entregados);
+    }
+  for (const d of devoluciones) if (d.acopioId === acopio.id && !anuladas.has(d.notaPedidoId)) for (const it of d.items) add(retirado, it.productoId, -it.cantidad);
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  return acopio.items.map((it) => {
+    const ret = r3(Math.max(0, retirado.get(it.productoId) ?? 0));
+    return {
+      productoId: it.productoId,
+      acopiado: it.cantidad,
+      retirado: ret,
+      entregado: r3(entregado.get(it.productoId) ?? 0),
+      queda: r3(Math.max(0, it.cantidad - ret)),
+      precio: precioCongelado(acopio, it.productoId)?.precio ?? it.precio,
+    };
+  });
+}

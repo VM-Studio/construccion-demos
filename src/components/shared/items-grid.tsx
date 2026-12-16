@@ -85,8 +85,8 @@ export function ItemsGrid<T extends LineaBase>({
   ocultarTotales?: boolean;
   /** Si devuelve texto, la línea no se puede quitar (el texto explica por qué). */
   fijo?: (item: T) => string | undefined;
-  /** Campo opcional de observación debajo de cada artículo (con su largo máximo). */
-  observacionLinea?: { max: number; placeholder?: string };
+  /** Campo opcional de observación debajo de cada artículo (con su largo máximo). Plegable: se abre con "+ Comentario". */
+  observacionLinea?: { max: number; placeholder?: string; plegable?: boolean; etiqueta?: string };
 }) {
   const db = useDb();
   const posiciones = usePosiciones();
@@ -101,6 +101,8 @@ export function ItemsGrid<T extends LineaBase>({
   // Barras de la línea: las tipeadas (guardadas en cantidadVenta) o, si no, las que dan las toneladas.
   const barrasDe = (i: T, p: Producto, bpt: number) => (i.unidadVenta === "UN" ? cantidadEnVenta(i, p) : Math.round(i.cantidad * bpt));
 
+  // Líneas con el comentario abierto (cuando el campo es plegable y todavía está vacío).
+  const [conComentario, setConComentario] = React.useState<Set<string>>(new Set());
   // Calculadora de unidades abierta para una línea.
   const [calcDe, setCalcDe] = React.useState<string | null>(null);
   const lineaCalc = calcDe ? items.find((i) => i.id === calcDe) : undefined;
@@ -158,11 +160,16 @@ export function ItemsGrid<T extends LineaBase>({
                     {observacionLinea &&
                       (readOnly ? (
                         i.observacion && <div className="mt-0.5 text-[12px] italic text-muted">{i.observacion}</div>
+                      ) : observacionLinea.plegable && !i.observacion && !conComentario.has(i.id) ? (
+                        <button type="button" onClick={() => setConComentario((x) => new Set(x).add(i.id))} className="mt-1 text-[11.5px] text-muted underline-offset-2 hover:text-ink hover:underline">
+                          + {observacionLinea.etiqueta ?? "Comentario"}
+                        </button>
                       ) : (
                         <input
-                          aria-label={`Observación de ${p.nombre}`}
+                          aria-label={`${observacionLinea.etiqueta ?? "Observación"} de ${p.nombre}`}
                           value={i.observacion ?? ""}
                           maxLength={observacionLinea.max}
+                          autoFocus={observacionLinea.plegable && !i.observacion}
                           placeholder={observacionLinea.placeholder ?? "Observación (opcional)"}
                           onChange={(e) => update(i.id, { observacion: e.target.value } as Partial<T>)}
                           className="mt-1 h-7 w-full rounded-control border border-border bg-surface px-2 text-[12px] placeholder:text-disabled focus:border-ink focus:outline-none"

@@ -4,6 +4,7 @@ import { ajustesSugeridos, conciliar, type LineaExtracto } from "@/domain/concil
 import { aceptaMoneda, cajaPorDefecto, saldoCaja, prestamosPendientes } from "@/domain/caja";
 import { estadoPorSaldo } from "@/domain/cuentasCorrientes";
 import { formatMoney } from "@/lib/format";
+import { MEDIO_PAGO_LABEL } from "@/domain/estados";
 import { newId } from "@/lib/utils";
 import { ErrorNegocio, ejecutar, exigir, r2 } from "../helpers";
 import { anularMovimientosDe, aplicarAComprobante, desaplicarDeComprobante, mediosMultiempresa, movimientoCajaDeMedio, normalizarMedios, puntoVentaDe, validarRazonSocial } from "../ops";
@@ -40,7 +41,7 @@ export interface PagoInput {
  * Registra un recibo (RC1/RC2): imputa a comprobantes (facturas de venta o de acopio),
  * actualiza saldos y la cartera de cheques. Lo no imputado queda como saldo a favor.
  */
-export function registrarCobro(tx: Tx, data: CobranzaInput, interno: { compensacion?: boolean } = {}): Cobranza {
+export function registrarCobro(tx: Tx, data: CobranzaInput, interno: { compensacion?: boolean; existente?: Cobranza } = {}): Cobranza {
   const razonSocialId = validarRazonSocial(tx, data.razonSocialId);
   const medios = mediosMultiempresa(tx, normalizarMedios(data.medios, true, interno.compensacion), razonSocialId);
   const total = r2(medios.reduce((a, m) => a + m.importe, 0));
@@ -49,9 +50,11 @@ export function registrarCobro(tx: Tx, data: CobranzaInput, interno: { compensac
   if (imputado > total + 0.01) throw new ErrorNegocio("Lo imputado supera el total recibido.");
   const cliente = tx.must("clientes", data.clienteId);
   const sucursalId = data.sucursalId ?? cliente.sucursalPreferidaId;
+  const previo = interno.existente;
   const cob: Cobranza = {
-    id: newId("cob"),
-    numero: tx.numero("RC", data.circuito, puntoVentaDe(tx, sucursalId)),
+    id: previo?.id ?? newId("cob"),
+    // Al modificar un recibo se conserva su número.
+    numero: previo?.numero ?? tx.numero("RC", data.circuito, puntoVentaDe(tx, sucursalId)),
     circuito: data.circuito,
     clienteId: cliente.id,
     sucursalId,
@@ -61,9 +64,10 @@ export function registrarCobro(tx: Tx, data: CobranzaInput, interno: { compensac
     imputaciones,
     total,
     saldoAFavor: r2(total - imputado) || undefined,
-    usuarioId: tx.usuarioId,
+    usuarioId: previo?.usuarioId ?? tx.usuarioId,
     observaciones: data.observaciones,
     ...tx.meta(),
+    ...(previo ? { creadoEn: previo.creadoEn } : {}),
   };
   for (const m of cob.medios)
     if (m.medio === "CHEQUE" || m.medio === "ECHEQ") {
@@ -83,7 +87,8 @@ export function registrarCobro(tx: Tx, data: CobranzaInput, interno: { compensac
       m.chequeId = ch.id;
     }
   for (const m of cob.medios) movimientoCajaDeMedio(tx, m, { signo: 1, fecha: data.fecha, concepto: `Cobro ${cob.numero} · ${cliente.nombreFantasia ?? cliente.razonSocial}`, referenciaTipo: "RECIBO", referenciaId: cob.id, sucursalId });
-  tx.insert("cobranzas", cob);
+  if (previo) tx.patch("cobranzas", cob.id, { ...cob, razonSocialId: cob.razonSocialId, saldoAFavor: cob.saldoAFavor, observaciones: cob.observaciones, anulado: undefined, motivoAnulacion: undefined });
+  else tx.insert("cobranzas", cob);
   for (const i of imputaciones) {
     const c = tx.must("comprobantes", i.comprobanteId);
     if (c.clienteId !== cliente.id) throw new ErrorNegocio("Hay comprobantes de otro cliente en la imputación.");
@@ -94,8 +99,10 @@ export function registrarCobro(tx: Tx, data: CobranzaInput, interno: { compensac
     }
   }
   if (cob.saldoAFavor && cob.saldoAFavor > 0) {
+    // Al modificar, el saldo a favor anterior del recibo (anulado al revertirlo) se reutiliza: el número es único.
+    const safPrevio = previo ? tx.get("comprobantes").find((c) => c.tipo === "SALDO_A_FAVOR" && c.numero === `${cob.numero} (a favor)`) : undefined;
     const saf: Comprobante = {
-      id: newId("cmp"),
+      id: safPrevio?.id ?? newId("cmp"),
       tipo: "SALDO_A_FAVOR",
       circuito: data.circuito,
       numero: `${cob.numero} (a favor)`,
@@ -109,10 +116,12 @@ export function registrarCobro(tx: Tx, data: CobranzaInput, interno: { compensac
       estado: "PENDIENTE",
       observaciones: `Saldo a favor del recibo ${cob.numero}`,
       ...tx.meta(),
+      ...(safPrevio ? { creadoEn: safPrevio.creadoEn } : {}),
     };
-    tx.insert("comprobantes", saf);
+    if (safPrevio) tx.patch("comprobantes", saf.id, { ...saf, aplicadoA: undefined });
+    else tx.insert("comprobantes", saf);
   }
-  tx.auditar("Registró recibo", "Cobranza", cob.id, `${cob.numero} · ${cliente.razonSocial} · ${formatMoney(total)}`);
+  if (!previo) tx.auditar("Registró recibo", "Cobranza", cob.id, `${cob.numero} · ${cliente.razonSocial} · ${formatMoney(total)}`);
   return cob;
 }
 
@@ -181,6 +190,38 @@ export function anularRecibo(tx: Tx, id: string, motivo: string) {
   const cob = tx.must("cobranzas", id);
   if (cob.anulado) throw new ErrorNegocio("El recibo ya está anulado.");
   if (!motivo.trim()) throw new ErrorNegocio("Indicá el motivo de la anulación.");
+  revertirRecibo(tx, cob, `Recibo anulado: ${motivo.trim()}`);
+  tx.patch("cobranzas", cob.id, { anulado: true, motivoAnulacion: motivo.trim() });
+  const cliente = tx.find("clientes", cob.clienteId);
+  tx.auditar("Anuló recibo", "Cobranza", cob.id, `${cob.numero} · ${cliente?.razonSocial ?? ""} · ${formatMoney(cob.total)} · ${motivo.trim()}`);
+  // Compensación: la orden de pago del otro lado se anula con el recibo (las dos cuentas vuelven a deber).
+  for (const m of cob.medios)
+    if (m.medio === "COMPENSACION" && m.referencia) {
+      const op = tx.get("pagosProveedores").find((p) => !p.anulado && p.numero === m.referencia && p.medios.some((x) => x.medio === "COMPENSACION" && x.referencia === cob.numero));
+      if (op) anularOrdenPagoTx(tx, op.id, `Compensación anulada con el recibo ${cob.numero}`);
+    }
+}
+
+/**
+ * Modifica un recibo cargado con error (importe, medios, fecha, a qué facturas se aplica, observaciones):
+ * deshace lo que hizo y lo vuelve a registrar con los datos nuevos, con el mismo número.
+ */
+export function modificarRecibo(tx: Tx, id: string, data: CobranzaInput) {
+  const cob = tx.must("cobranzas", id);
+  if (cob.anulado) throw new ErrorNegocio("El recibo está anulado: registrá uno nuevo.");
+  if (cob.medios.some((m) => m.medio === "COMPENSACION")) throw new ErrorNegocio("Es una compensación de cuentas: anulala y volvé a compensar.");
+  if (data.clienteId !== cob.clienteId) throw new ErrorNegocio("No se puede cambiar el cliente de un recibo: anulalo y registralo en el cliente correcto.");
+  if (data.circuito !== cob.circuito) throw new ErrorNegocio(`No se puede pasar el recibo a otro circuito (es ${cob.numero.slice(0, 3)}): anulalo y registrá uno nuevo.`);
+  const antes = `${formatMoney(cob.total)} · ${cob.medios.map((m) => MEDIO_PAGO_LABEL[m.medio] ?? m.medio).join(", ")}`;
+  revertirRecibo(tx, cob, `Recibo ${cob.numero} modificado`);
+  const nuevo = registrarCobro(tx, { ...data, sucursalId: data.sucursalId ?? cob.sucursalId }, { existente: cob });
+  const cliente = tx.find("clientes", cob.clienteId);
+  tx.auditar("Modificó recibo", "Cobranza", cob.id, `${cob.numero} · ${cliente?.razonSocial ?? ""} · antes ${antes} → ${formatMoney(nuevo.total)} · ${nuevo.medios.map((m) => MEDIO_PAGO_LABEL[m.medio] ?? m.medio).join(", ")}`);
+  return nuevo;
+}
+
+/** Deshace los efectos de un recibo (imputaciones, saldos a favor, cheques en cartera y caja) sin marcarlo anulado. */
+function revertirRecibo(tx: Tx, cob: Cobranza, motivoMovimientos: string) {
   const cheques = tx.get("cheques").filter((ch) => ch.cobranzaId === cob.id);
   const usado = cheques.find((ch) => ch.estado !== "EN_CARTERA");
   if (usado) throw new ErrorNegocio(`El cheque ${usado.banco} Nº ${usado.numero} ya no está en cartera: anulá primero la orden de pago o revertí su estado.`);
@@ -197,16 +238,7 @@ export function anularRecibo(tx: Tx, id: string, motivo: string) {
     const a = c?.acopioId ? tx.find("acopios", c.acopioId) : undefined;
     if (a?.reciboIds.includes(cob.id)) tx.patch("acopios", a.id, { reciboIds: a.reciboIds.filter((x) => x !== cob.id) });
   }
-  anularMovimientosDe(tx, cob.id, `Recibo anulado: ${motivo.trim()}`);
-  tx.patch("cobranzas", cob.id, { anulado: true, motivoAnulacion: motivo.trim() });
-  const cliente = tx.find("clientes", cob.clienteId);
-  tx.auditar("Anuló recibo", "Cobranza", cob.id, `${cob.numero} · ${cliente?.razonSocial ?? ""} · ${formatMoney(cob.total)} · ${motivo.trim()}`);
-  // Compensación: la orden de pago del otro lado se anula con el recibo (las dos cuentas vuelven a deber).
-  for (const m of cob.medios)
-    if (m.medio === "COMPENSACION" && m.referencia) {
-      const op = tx.get("pagosProveedores").find((p) => !p.anulado && p.numero === m.referencia && p.medios.some((x) => x.medio === "COMPENSACION" && x.referencia === cob.numero));
-      if (op) anularOrdenPagoTx(tx, op.id, `Compensación anulada con el recibo ${cob.numero}`);
-    }
+  anularMovimientosDe(tx, cob.id, motivoMovimientos);
 }
 
 /** Anula una orden de pago: las facturas de compra vuelven a tener saldo y los cheques de terceros vuelven a cartera. */
@@ -501,6 +533,14 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
         // Si es una compensación, también se anula la orden de pago del otro lado.
         if (tx.must("cobranzas", id).medios.some((m) => m.medio === "COMPENSACION")) exigir(tx, "ctacte.pagar");
         anularRecibo(tx, id, motivo);
+      }),
+
+    /** Corrige un recibo cargado con error: mismo número, con los datos nuevos. */
+    modificarCobranza: (id: string, data: CobranzaInput) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "ctacte.cobrar");
+        const cob = modificarRecibo(tx, id, data);
+        return { cobranzaId: cob.id, numero: cob.numero };
       }),
 
     /** Aplica un pago a cuenta / saldo a favor a facturas pendientes. */

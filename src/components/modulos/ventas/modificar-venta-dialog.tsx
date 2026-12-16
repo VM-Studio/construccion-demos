@@ -43,7 +43,7 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
   const cliente = db.clientes.find((c) => c.id === np.clienteId);
   const acopio = np.acopioId ? db.acopios.find((a) => a.id === np.acopioId) : undefined;
   const lista = cliente?.listaPreciosId ?? "lst_gen";
-  const desdeNP = React.useCallback(() => np.items.map<Linea>((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: neto(i), precio: i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: parteDeLinea(neto(i), i, db.productos.find((p) => p.id === i.productoId)).enVenta })), [np.items, db.productos]);
+  const desdeNP = React.useCallback(() => np.items.map<Linea>((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: neto(i), precio: i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: parteDeLinea(neto(i), i, db.productos.find((p) => p.id === i.productoId)).enVenta, observacion: i.observacion })), [np.items, db.productos]);
   const [items, setItems] = React.useState<Linea[]>(desdeNP);
   const [obs, setObs] = React.useState(np.observaciones ?? "");
   const [motivoDev, setMotivoDev] = React.useState("");
@@ -95,7 +95,7 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
     const r = await medir("modificarVenta", { clienteId: np.clienteId, productoIds: items.map((i) => i.productoId), depositoIds: [np.depositoId], acopioId: np.acopioId, notaPedidoId: np.id }, () =>
       useStore.getState().modificarVenta(
         np.id,
-        { items: items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta })), observaciones: obs, motivoDevolucion: motivoDev.trim() || undefined },
+        { items: items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, observacion: i.observacion?.trim() || undefined })), observaciones: obs, motivoDevolucion: motivoDev.trim() || undefined },
         { facturar, entregarAhora },
       ),
     );
@@ -135,6 +135,7 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
       >
         <div className="space-y-4">
           <ItemsGrid<Linea>
+            observacionLinea={{ max: 200, plegable: true, etiqueta: "Comentario", placeholder: "Comentario que sale debajo del artículo (ej. Precinto 5514)" }}
             items={items}
             onChange={setItems}
             crearItem={(p: Producto) => ({

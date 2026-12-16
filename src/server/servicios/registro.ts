@@ -237,6 +237,7 @@ export const REGISTRO: Registro = {
   registrarCobranza: { modulo: "finanzas", permiso: "ctacte.cobrar", accionId: "registrarCobro", rutas: [...R.finanzas, ...R.acopios] },
   registrarPagoProveedor: { modulo: "finanzas", permiso: "ctacte.pagar", accionId: "crearOrdenPago", rutas: R.finanzas },
   anularCobranza: { modulo: "finanzas", permiso: "ctacte.cobrar", accionId: "anularRecibo", rutas: [...R.finanzas, ...R.acopios] },
+  modificarCobranza: { modulo: "finanzas", permiso: "ctacte.cobrar", accionId: "modificarRecibo", rutas: [...R.finanzas, ...R.acopios] },
   anularPagoProveedor: { modulo: "finanzas", permiso: "ctacte.pagar", accionId: "anularOrdenPago", rutas: R.finanzas },
   compensarCuentas: { modulo: "finanzas", permiso: "ctacte.cobrar", accionId: "compensarCuentas", rutas: [...R.finanzas, ...R.clientes, ...R.proveedores] },
   cargarSaldoInicial: { modulo: "finanzas", permiso: ["ctacte.cobrar", "ctacte.pagar"], accionId: "cargarSaldoInicial", rutas: R.finanzas },

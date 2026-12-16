@@ -74,6 +74,7 @@ const HIJOS_SIN_ID = new Set([
   "ItemRecepcion",
   "CostoCongelado",
   "ItemAcopioProveedor",
+  "ItemAcopio",
   "ImputacionComprobante",
   "MedioRecibo",
   "ImputacionRecibo",

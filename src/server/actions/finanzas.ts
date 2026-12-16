@@ -23,6 +23,10 @@ export async function anularCobranza(...args: Parameters<AccionesNegocio["anular
   return correr("anularCobranza", args);
 }
 
+export async function modificarCobranza(...args: Parameters<AccionesNegocio["modificarCobranza"]>) {
+  return correr("modificarCobranza", args);
+}
+
 export async function compensarCuentas(...args: Parameters<AccionesNegocio["compensarCuentas"]>) {
   return correr("compensarCuentas", args);
 }

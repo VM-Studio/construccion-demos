@@ -377,10 +377,19 @@ export interface Acopio extends Entidad {
   unidadNegocioId: string;
   /** Toda la lista de precios de la unidad de negocio al momento del acopio. */
   preciosCongelados: PrecioCongelado[];
+  /** Artículos que acopia (ej. 200 bolsas de cemento); si hay, el importe es Σ cantidad × precio. */
+  items?: ItemAcopio[];
   comprobanteIds: string[];
   reciboIds: string[];
   estado: EstadoAcopio;
   observaciones?: string;
+}
+
+/** Artículo acopiado: cantidad pactada a precio congelado. */
+export interface ItemAcopio {
+  productoId: string;
+  cantidad: number;
+  precio: number;
 }
 
 export interface ItemNP {
@@ -399,6 +408,8 @@ export interface ItemNP {
   unidadVenta?: Unidad;
   /** Cantidad tal como se cargó en `unidadVenta` (ej. 50 barras de hierro que se lleva en TN): el importe sale de acá. */
   cantidadVenta?: number;
+  /** Comentario de la línea (ej. "Precinto 5514"): sale debajo del artículo en la NP, la factura y el remito. */
+  observacion?: string;
 }
 
 /** Nota de pedido: retiro de acopio o venta nueva. Es la fuente de verdad de las ventas. */
@@ -501,7 +512,7 @@ export interface ItemVenta {
   unidadVenta?: Unidad;
   /** Cantidad tal como se cargó en `unidadVenta` (ej. 50 barras): el importe sale de acá. */
   cantidadVenta?: number;
-  /** Cotización: observación de la línea para el cliente (opcional, sale en el documento). */
+  /** Comentario de la línea para el cliente (cotización o factura; sale en el documento). */
   observacion?: string;
 }
 

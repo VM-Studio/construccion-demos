@@ -18,7 +18,7 @@ import { DateRangePicker } from "@/components/shared/filter-bar";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -229,7 +229,7 @@ function MovimientoDialog({ tipo, cajaId, onClose }: { tipo: "INGRESO" | "EGRESO
       <DialogContent size="md" title={tipo === "INGRESO" ? "Ingreso de caja" : "Egreso de caja"} footer={<><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button loading={cargando} onClick={guardar}>Guardar</Button></>}>
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField label="Caja"><Select value={d.cajaId} onValueChange={(v) => { const c = db.cajas.find((x) => x.id === v); setD({ ...d, cajaId: v, moneda: c?.moneda ?? d.moneda }); }} options={db.cajas.filter((c) => c.activa).map((c) => ({ value: c.id, label: c.nombre }))} /></FormField>
-          <FormField label="Fecha" htmlFor="mc-f"><Input id="mc-f" type="date" value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></FormField>
+          <FormField label="Fecha" htmlFor="mc-f"><DateInput id="mc-f" value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></FormField>
           <FormField label="Moneda">{cajaSel?.moneda ? <div className="flex h-9 items-center text-[13px]">{cajaSel.moneda === "USD" ? "Dólares" : "Pesos"}</div> : <Segmented value={d.moneda} onChange={(v) => setD({ ...d, moneda: v })} options={[{ value: "ARS", label: "Pesos" }, { value: "USD", label: "Dólares" }]} />}</FormField>
           <FormField label={d.moneda === "USD" ? "Dólares" : "Importe"} htmlFor="mc-i"><NumberInput id="mc-i" value={d.importe} min={0} onValueChange={(v) => setD({ ...d, importe: v })} /></FormField>
           {d.moneda === "USD" && (

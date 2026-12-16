@@ -179,6 +179,8 @@ export interface Proveedor extends Entidad {
   contacto: string;
   plazoEntregaDias: number;
   condicionPago: CondicionPago;
+  /** Plazo de pago pactado en días cuando no es 15/30/60 (ej. 50): manda sobre la condición. */
+  plazoPagoDias?: number;
   unidadNegocioIds: string[];
   activo: boolean;
   notas?: string;
@@ -781,10 +783,22 @@ export interface Comprobante extends Entidad {
   arcaNumero?: number;
   arcaTipo?: number;
   arcaError?: string;
+  /** Factura de proveedor: flete, seguro y otros conceptos gravados (ya incluidos en el subtotal). */
+  otrosConceptos?: number;
+  /** Factura de proveedor: percepciones (IIBB Bs. As., IIBB CABA, IVA…), incluidas en el total. */
+  percepciones?: Percepcion[];
   /** Venta por Mercado Libre. */
   ventaML?: string;
   compradorNombre?: string;
   compradorDoc?: string;
+}
+
+export interface Percepcion {
+  concepto: "IIBB_BA" | "IIBB_CABA" | "IIBB_OTRA" | "IVA" | "GANANCIAS" | "OTRO";
+  /** Alícuota en % (ej. 0,10 · 1,00): informativa, para recalcular si cambia el neto. */
+  alicuota?: number;
+  importe: number;
+  detalle?: string;
 }
 
 export type EstadoArca = "NO_APLICA" | "PENDIENTE" | "AUTORIZADO" | "RECHAZADO";
@@ -845,6 +859,8 @@ export interface PagoProveedor extends Entidad {
   medios: MedioCobro[];
   imputaciones: Imputacion[];
   total: number;
+  /** Pago a cuenta: lo que no se imputó a facturas queda a favor con el proveedor. */
+  saldoAFavor?: number;
   usuarioId: string;
   observaciones?: string;
   anulado?: boolean;

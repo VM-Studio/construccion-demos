@@ -196,7 +196,7 @@ const separar = (href: string) => {
 };
 
 /** Rutas de documentos que pertenecen a una página con otro path (ej. /compras/oc/:id → Órdenes de compra). */
-const ALIAS: [string, string][] = [["/compras/oc", "/compras/ordenes"]];
+const ALIAS: [string, string][] = [["/compras/oc", "/compras/ordenes"], ["/compras/facturas", "/compras/comprobantes"]];
 const normalizar = (pathname: string) => {
   for (const [de, a] of ALIAS) if (pathname === de || pathname.startsWith(de + "/")) return a + pathname.slice(de.length);
   return pathname;

@@ -8,6 +8,7 @@ import { useDb, usePuede } from "@/store/selectors";
 import type { CondicionIVA, CondicionPago, Proveedor, TipoProveedor } from "@/domain/types";
 import { validarCUIT, formatearCUIT } from "@/domain/cuit";
 import { completarDesdePadron, type DatosPadron } from "@/domain/padron";
+import { diasPagoProveedor } from "@/domain/facturaCompra";
 import { CuitPadron } from "@/components/shared/cuit-padron";
 import { CONDICION_IVA_LABEL, CONDICION_PAGO_LABEL, TIPO_PROVEEDOR_LABEL, opciones } from "@/domain/estados";
 import { Button } from "@/components/ui/button";
@@ -105,8 +106,34 @@ export function FormProveedor({ proveedor, onSaved }: { proveedor?: Proveedor; o
           <NumberInput id="pv-plazo" disabled={ro} value={f.plazoEntregaDias} min={0} onValueChange={(v) => set("plazoEntregaDias", Math.round(v))} />
         </FormField>
         <FormField label="Condición de pago">
-          <Select disabled={ro} value={f.condicionPago} onValueChange={(v) => set("condicionPago", v as CondicionPago)} options={opciones(CONDICION_PAGO_LABEL)} />
+          <Select
+            disabled={ro}
+            value={f.condicionPago}
+            onValueChange={(v) => {
+              set("condicionPago", v as CondicionPago);
+              set("plazoPagoDias", undefined);
+            }}
+            options={opciones(CONDICION_PAGO_LABEL)}
+          />
         </FormField>
+        {f.condicionPago.startsWith("CTA_CTE") && (
+          <FormField label="Plazo de pago (días)" htmlFor="pv-plazo-pago" hint="El que pactaste (ej. 50): las facturas vencen solas a ese plazo" className="sm:col-start-2">
+            <NumberInput
+              id="pv-plazo-pago"
+              disabled={ro}
+              value={diasPagoProveedor(f)}
+              min={0}
+              onValueChange={(v) => {
+                const dias = Math.round(v);
+                const fija = ({ 15: "CTA_CTE_15", 30: "CTA_CTE_30", 60: "CTA_CTE_60" } as Record<number, CondicionPago>)[dias];
+                if (fija) {
+                  set("condicionPago", fija);
+                  set("plazoPagoDias", undefined);
+                } else set("plazoPagoDias", dias);
+              }}
+            />
+          </FormField>
+        )}
       </div>
       <FormField label="Unidades de negocio que provee">
         <div className="flex gap-3">

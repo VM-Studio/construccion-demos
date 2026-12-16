@@ -22,7 +22,7 @@ import { PrintLayout, PrintPreview, PrintTable } from "@/components/shared/print
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
 import { FormField } from "@/components/ui/form-field";
@@ -281,7 +281,7 @@ function ExtenderDialog({ acopio, onClose }: { acopio: Acopio; onClose: () => vo
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent size="sm" title="Extender vencimiento" description={`Vence actualmente el ${formatDate(acopio.fechaVencimiento)}.`} footer={<><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button onClick={confirmar}>Extender</Button></>}>
         <div className="space-y-3">
-          <FormField label="Nueva fecha de vencimiento" htmlFor="ex-f"><Input id="ex-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
+          <FormField label="Nueva fecha de vencimiento" htmlFor="ex-f"><DateInput id="ex-f" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
         </div>
       </DialogContent>
     </Dialog>

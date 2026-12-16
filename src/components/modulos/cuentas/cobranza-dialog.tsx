@@ -13,7 +13,7 @@ import { imputarAutomaticamente, diasAtraso } from "@/domain/cuentasCorrientes";
 import { TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { FormField } from "@/components/ui/form-field";
 import { SelectorCliente } from "@/components/shared/alta-rapida";
@@ -214,7 +214,7 @@ export function CobranzaDialog({
                 />
               </FormField>
               <FormField label="Fecha" htmlFor="cob-fecha">
-                <Input id="cob-fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+                <DateInput id="cob-fecha" value={fecha} onChange={(e) => setFecha(e.target.value)} />
               </FormField>
               <FormField label="Circuito">
                 <Select

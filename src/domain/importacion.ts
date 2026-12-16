@@ -248,6 +248,11 @@ export const COLUMNAS: Record<TipoImportacion, ColumnaPlantilla[]> = {
     col("plazo_entrega_dias", "Plazo de entrega (días)", ["plazo_entrega", "plazo", "dias_entrega", "demora"]),
     col("condicion_pago", "Condición de pago", ["cond_pago", "forma_pago", "forma_de_pago"]),
     col("circuito_habitual", "Circuito habitual", ["circuito"]),
+    col("direccion", "Dirección", ["domicilio", "calle"]),
+    col("localidad", "Localidad", ["ciudad", "partido"]),
+    col("provincia", "Provincia", ["prov"]),
+    col("codigo_postal", "Código postal", ["cp", "cod_postal"]),
+    col("notas", "Notas", ["observaciones", "obs", "comentarios"]),
   ],
 };
 
@@ -568,8 +573,15 @@ export function validarFilaProveedor(f: FilaSistema, db: DbImportacion, ctx: Con
     if (!condicionIVA) errores.push(`Condición de IVA desconocida: "${f.condicion_iva}".`);
   }
   let condicionPago: CondicionPago | null = "CTA_CTE_30";
+  let plazoPagoDias: number | undefined;
   if (f.condicion_pago) {
     condicionPago = parsearCondicionPago(f.condicion_pago);
+    // Proveedores: cualquier plazo en días ("50 días", "a 45 días fecha factura").
+    const dias = normalizarClave(f.condicion_pago).match(/\d+/)?.[0];
+    if (!condicionPago && dias && Number(dias) > 0 && Number(dias) <= 3650) {
+      condicionPago = "CTA_CTE_30";
+      plazoPagoDias = Number(dias);
+    }
     if (!condicionPago) errores.push(`Condición de pago desconocida: "${f.condicion_pago}".`);
   }
   let circuitoHabitual: Circuito | null = 1;
@@ -594,10 +606,15 @@ export function validarFilaProveedor(f: FilaSistema, db: DbImportacion, ctx: Con
       circuitoHabitual,
       email,
       telefono: (f.telefono ?? "").trim(),
-      direccion: "",
+      direccion: (f.direccion ?? "").trim(),
+      ...((f.localidad ?? "").trim() ? { localidad: f.localidad.trim() } : {}),
+      ...((f.provincia ?? "").trim() ? { provincia: f.provincia.trim() } : {}),
+      ...((f.codigo_postal ?? "").trim() ? { codigoPostal: f.codigo_postal.trim() } : {}),
+      ...((f.notas ?? "").trim() ? { notas: f.notas.trim() } : {}),
       contacto: (f.contacto ?? "").trim(),
       plazoEntregaDias,
       condicionPago,
+      ...(plazoPagoDias ? { plazoPagoDias } : {}),
       // La plantilla no trae rubros: se habilita para todas las unidades de negocio.
       unidadNegocioIds: db.unidadesNegocio.map((u) => u.id),
       activo: true,
@@ -654,8 +671,8 @@ const EJEMPLOS: Record<TipoImportacion, string[][]> = {
     ["", "Martín Gómez", "", "Particular", "", "Consumidor final", "martin.gomez@gmail.com", "11 5523-8890", "Calle 14 N° 1532", "Berazategui", "Público", "Contado", "0", "2", "Casa Hudson"],
   ],
   proveedores: [
-    ["", "Cementos Avellaneda S.A.", "Fabricante", "30-52087314-3", "Responsable Inscripto", "ventas@cavellaneda.com.ar", "(011) 4319-4500", "Lucía Fernández", "5", "30 días", "1"],
-    ["", "Distribuidora Ferretera Norte S.R.L.", "Distribuidor", "30-71904456-1", "RI", "pedidos@ferreteranorte.com.ar", "(011) 4740-2210", "Hernán Castro", "2", "15 días", "2"],
+    ["", "Cementos Avellaneda S.A.", "Fabricante", "30-52087314-3", "Responsable Inscripto", "ventas@cavellaneda.com.ar", "(011) 4319-4500", "Lucía Fernández", "5", "30 días", "1", "Av. Pte. Perón 1200", "Olavarría", "Buenos Aires", "7400", ""],
+    ["", "Distribuidora Ferretera Norte S.R.L.", "Distribuidor", "30-71904456-1", "RI", "pedidos@ferreteranorte.com.ar", "(011) 4740-2210", "Hernán Castro", "2", "50 días", "2", "", "San Martín", "Buenos Aires", "", "Entrega martes y jueves"],
   ],
 };
 

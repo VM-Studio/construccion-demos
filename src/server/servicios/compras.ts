@@ -9,3 +9,4 @@ export const cancelarSaldoOC = servicio("cancelarSaldoOC");
 export const eliminarOC = servicio("eliminarOC");
 export const recibirMercaderia = servicio("recibirMercaderia");
 export const reclamarOC = servicio("reclamarOC");
+export const cargarFacturaProveedor = servicio("cargarFacturaProveedor");

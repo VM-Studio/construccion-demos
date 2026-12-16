@@ -11,7 +11,7 @@ import type { DiferenciaRecepcion } from "@/domain/types";
 import { DIFERENCIA_LABEL, opciones } from "@/domain/estados";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
@@ -22,6 +22,7 @@ import { medir } from "@/capacitacion";
 import { BotonCalculadora, CalculadoraUnidades } from "@/components/shared/calculadora-unidades";
 import { equivalenteAlternativa, unidadEquivalente, unidadesDe } from "@/domain/unidades";
 import { formatUSD, useTipoCambio } from "@/lib/tipo-cambio";
+import { ImpuestosFactura, datosFacturaDeForm, impuestosIniciales, type ImpuestosForm } from "./impuestos-factura";
 
 interface Linea {
   itemOCId: string;
@@ -62,6 +63,7 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
   const [avisos, setAvisos] = React.useState<AvisoSubaCosto[] | null>(null);
   const [masiva, setMasiva] = React.useState(false);
   const { valor: tcHoy } = useTipoCambio();
+  const [imp, setImp] = React.useState<ImpuestosForm | null>(null);
 
   React.useEffect(() => {
     if (!open || !oc) return;
@@ -71,6 +73,7 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
     setFecha(hoyInput());
     setDeposito(oc.depositoDestinoId);
     setObs("");
+    setImp(oc.origen === "ACOPIO" ? null : impuestosIniciales(db.proveedores.find((p) => p.id === oc.proveedorId), oc.circuito, db.config.ivaPct, db.comprobantes));
     setLineas(
       oc.items
         .map((i) => {
@@ -89,6 +92,7 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
         })
         .filter((l) => l.pendiente > 0),
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir: la sincronización no debe pisar lo cargado
   }, [open, oc]);
 
   const inicialMasiva = React.useMemo(
@@ -121,6 +125,7 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
       ordenCompraId: oc.id,
       remitoProveedor: remito,
       facturaProveedor: factura || undefined,
+      factura: imp && verCostos ? datosFacturaDeForm(imp, fecha, Math.round(neto * 100) / 100) : undefined,
       fecha: f,
       depositoId: deposito,
       observaciones: obs || undefined,
@@ -173,7 +178,7 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
                 </FormField>
               )}
               <FormField label="Fecha" htmlFor="rec-fecha">
-                <Input id="rec-fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+                <DateInput id="rec-fecha" value={fecha} onChange={(e) => setFecha(e.target.value)} />
               </FormField>
               <FormField label="Depósito">
                 <Select value={deposito} onValueChange={setDeposito} options={db.depositos.map((x) => ({ value: x.id, label: x.nombre }))} />
@@ -254,6 +259,14 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
                 </tbody>
               </table>
             </div>
+            {imp && verCostos && (
+              <details className="rounded-card border border-border p-3" open>
+                <summary className="cursor-pointer text-[13px] font-semibold">Factura: vencimiento, IVA y percepciones</summary>
+                <div className="mt-3">
+                  <ImpuestosFactura value={imp} onChange={setImp} netoArticulos={Math.round(neto * 100) / 100} fecha={fecha} conIva={oc.circuito === 1} />
+                </div>
+              </details>
+            )}
             <FormField label="Observaciones" htmlFor="rec-obs">
               <Input id="rec-obs" value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ej. 2 bolsas rotas, el chofer firmó la diferencia" />
             </FormField>

@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, parseISO } from "date-fns";
-import type { Cliente, Comprobante } from "./types";
+import type { Circuito, Cliente, Comprobante } from "./types";
 
 const TIPOS_DEUDA = new Set(["FACTURA", "NOTA_DEBITO", "SALDO_INICIAL"]);
 
@@ -23,6 +23,11 @@ export function saldoCliente(clienteId: string, comprobantes: Comprobante[]): nu
 export function saldoAFavorCliente(clienteId: string, comprobantes: Pick<Comprobante, "clienteId" | "tipo" | "estado" | "saldoPendiente">[]): number {
   const s = comprobantes.filter((c) => c.clienteId === clienteId && c.estado !== "ANULADO" && (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009).reduce((a, c) => a - c.saldoPendiente, 0);
   return Math.round(s * 100) / 100;
+}
+
+/** Saldo a favor libre con un proveedor (pagos a cuenta y notas de crédito sin aplicar), por circuito. */
+export function saldoAFavorProveedor(comprobantes: Comprobante[], proveedorId: string, circuito?: Circuito): number {
+  return Math.round(-comprobantes.filter((c) => c.proveedorId === proveedorId && (circuito === undefined || c.circuito === circuito) && c.estado !== "ANULADO" && (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009).reduce((a, c) => a + c.saldoPendiente, 0) * 100) / 100;
 }
 
 export function saldoProveedor(proveedorId: string, comprobantes: Comprobante[]): number {

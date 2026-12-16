@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
-import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/tabs";
 import { formatDate, formatMoney } from "@/lib/format";
 import { presentarItemRemito } from "@/lib/lineas";
@@ -98,7 +98,7 @@ export function ProgramarEntregaDialog({ filas, open, onOpenChange, onListo }: {
             <Segmented value={modalidad} onChange={setModalidad} options={[{ value: "ENVIO", label: "Envío a obra" }, { value: "RETIRA", label: "Cliente retira" }]} />
           </FormField>
           <FormField label="Fecha programada" htmlFor="pe-f">
-            <Input id="pe-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+            <DateInput id="pe-f" value={fecha} onChange={(e) => setFecha(e.target.value)} />
           </FormField>
         </div>
       </DialogContent>

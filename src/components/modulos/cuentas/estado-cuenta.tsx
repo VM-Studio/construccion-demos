@@ -1,5 +1,6 @@
 "use client";
 
+import { textoCondicionPago } from "@/domain/facturaCompra";
 import * as React from "react";
 import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
@@ -8,7 +9,7 @@ import { ArrowLeftRight, History, Mail, Printer, Wallet } from "lucide-react";
 import { useDb, usePuede, useSaldosClientes, useSaldosProveedores } from "@/store/selectors";
 import type { EstadoInicial } from "@/domain/types";
 import { antiguedadDeuda, diasAtraso, esNCAnulacion } from "@/domain/cuentasCorrientes";
-import { MEDIO_PAGO_LABEL, TIPO_COMPROBANTE_LABEL, CONDICION_PAGO_LABEL } from "@/domain/estados";
+import { MEDIO_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -93,7 +94,7 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
       ) : (
       <PageHeader
           titulo={`Estado de cuenta · ${tipo === "cliente" ? (entidad as EstadoInicial["clientes"][number]).nombreFantasia ?? entidad.razonSocial : entidad.razonSocial}`}
-          descripcion={`${entidad.razonSocial} · CUIT ${entidad.cuit} · ${CONDICION_PAGO_LABEL[entidad.condicionPago]}`}
+          descripcion={`${entidad.razonSocial} · CUIT ${entidad.cuit} · ${textoCondicionPago(entidad)}`}
           acciones={
             <>
               {botonSaldo}
@@ -114,7 +115,7 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
         {tipo === "cliente" ? (
           <KpiCard label="Límite de crédito" valor={limite ? formatMoney(limite, { decimals: false }) : "Contado"} subtexto={limite ? <span className={s.saldo > limite ? "font-medium text-danger" : ""}>uso {Math.round((s.saldo / limite) * 100)} %</span> : undefined} />
         ) : (
-          <KpiCard label="Plazo de pago" valor={CONDICION_PAGO_LABEL[entidad.condicionPago]} />
+          <KpiCard label="Plazo de pago" valor={textoCondicionPago(entidad)} />
         )}
       </div>
       {tipo === "cliente" && <FacturasCliente clienteId={id} />}

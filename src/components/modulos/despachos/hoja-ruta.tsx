@@ -15,7 +15,7 @@ import { SelectorChofer, SelectorVehiculo } from "@/components/shared/alta-rapid
 import { PrintLayout, PrintPreview, PrintTable } from "@/components/shared/print-layout";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { formatDate, formatNumber } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
@@ -45,7 +45,7 @@ export function HojaRutaView() {
 
   return (
     <>
-      <PageHeader titulo="Hoja de ruta" descripcion="Envíos del día por vehículo: se cargan al finalizar en el depósito y salen en recorrido." acciones={<Input type="date" aria-label="Fecha" value={fecha} onChange={(e) => setFecha(e.target.value)} className="h-9 w-[160px]" />} />
+      <PageHeader titulo="Hoja de ruta" descripcion="Envíos del día por vehículo: se cargan al finalizar en el depósito y salen en recorrido." acciones={<DateInput aria-label="Fecha" value={fecha} onChange={(e) => setFecha(e.target.value)} className="h-9 w-[160px]" />} />
       {(!vehiculos.length || (!db.hojasRuta.length && !sinAsignar.length)) && (
         <div className="mb-4 rounded-card border border-border bg-surface">
           <VacioGuiado pagina="hojaRuta" icono={Route} className="py-6" />

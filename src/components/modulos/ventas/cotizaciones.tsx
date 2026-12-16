@@ -34,7 +34,7 @@ import { ComprobanteDocumento, ReciboDocumento } from "@/components/modulos/cuen
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input, NumberInput, Textarea } from "@/components/ui/input";
+import { Input, NumberInput, Textarea, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Segmented } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -859,7 +859,7 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
               </p>
             )}
             {entrega !== "RETIRA_AHORA" && (
-              <FormField label="Fecha de entrega" htmlFor="ac-fe"><Input id="ac-fe" type="date" value={fechaEntrega} onChange={(e) => setFechaEntrega(e.target.value)} /></FormField>
+              <FormField label="Fecha de entrega" htmlFor="ac-fe"><DateInput id="ac-fe" value={fechaEntrega} onChange={(e) => setFechaEntrega(e.target.value)} /></FormField>
             )}
             {entrega === "ENVIO" && (
               <FormField label="Dirección de entrega" htmlFor="ac-dir"><Input id="ac-dir" value={direccion} onChange={(e) => setDireccion(e.target.value)} placeholder={[cli?.direccion, cli?.localidad].filter(Boolean).join(", ") || undefined} /></FormField>

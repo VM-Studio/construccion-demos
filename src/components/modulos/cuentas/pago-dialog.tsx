@@ -8,10 +8,10 @@ import { useDb } from "@/store/selectors";
 import type { MedioPago } from "@/domain/types";
 import { MediosEditor, mediosParaEnviar, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
 import { SelectorRazonSocial } from "@/components/shared/multiempresa";
-import { imputarAutomaticamente, diasAtraso } from "@/domain/cuentasCorrientes";
+import { imputarAutomaticamente, diasAtraso, saldoAFavorProveedor } from "@/domain/cuentasCorrientes";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input, NumberInput } from "@/components/ui/input";
+import { NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { FormField } from "@/components/ui/form-field";
 import { PrintPreview } from "@/components/shared/print-layout";
@@ -65,6 +65,18 @@ export function PagoDialog({ open, onOpenChange, proveedorId }: { open: boolean;
 
   const total = Math.round(medios.reduce((a, m) => a + pesosDe(m), 0) * 100) / 100;
   const imputado = Math.round(Object.values(imput).reduce((a, v) => a + (v || 0), 0) * 100) / 100;
+  const aCuenta = Math.round((total - imputado) * 100) / 100;
+  const excede = imputado - total > 0.01;
+  const aFavor = saldoAFavorProveedor(db.comprobantes, proveedorId, circuito);
+  const [aplicando, setAplicando] = React.useState(false);
+  const aplicarAFavor = async () => {
+    setAplicando(true);
+    const r = await useStore.getState().aplicarSaldoAFavorProveedor(proveedorId, circuito);
+    setAplicando(false);
+    if (!r.ok) return toast.error(r.error);
+    setImput({});
+    toast.success(`Se descontaron ${formatMoney(r.data)} a favor de las facturas pendientes`);
+  };
   const usados = new Set(medios.map((m) => m.chequeId).filter(Boolean));
 
   const confirmar = async () => {
@@ -77,7 +89,7 @@ export function PagoDialog({ open, onOpenChange, proveedorId }: { open: boolean;
       imputaciones: Object.entries(imput).map(([comprobanteId, importe]) => ({ comprobanteId, importe })),
     }));
     if (!r.ok) return toast.error(r.error);
-    toast.success(`Orden de pago ${r.data.numero} registrada`, { description: `${formatMoney(total)} a ${prov?.razonSocial}` });
+    toast.success(`Orden de pago ${r.data.numero} registrada`, { description: `${formatMoney(total)} a ${prov?.razonSocial}${aCuenta > 0.01 ? ` · ${formatMoney(aCuenta)} a cuenta (a favor)` : ""}` });
     onOpenChange(false);
     setOp(r.data.pagoId);
   };
@@ -92,15 +104,18 @@ export function PagoDialog({ open, onOpenChange, proveedorId }: { open: boolean;
           description="Podés combinar transferencia, eCheq propio y cheques de terceros en cartera."
           footer={
             <>
-              <span className="mr-auto text-[13px] text-muted">Pagado <b className="text-ink tnum">{formatMoney(total)}</b> · imputado <b className={cn("tnum", Math.abs(imputado - total) > 0.01 ? "text-danger" : "text-ink")}>{formatMoney(imputado)}</b></span>
+              <span className="mr-auto text-[13px] text-muted">
+                Pagado <b className="text-ink tnum">{formatMoney(total)}</b> · a facturas <b className={cn("tnum", excede ? "text-danger" : "text-ink")}>{formatMoney(imputado)}</b>
+                {aCuenta > 0.01 && <> · a cuenta <b className="text-ink tnum">{formatMoney(aCuenta)}</b></>}
+              </span>
               <Button variant="secondary" onClick={() => onOpenChange(false)}>Cancelar</Button>
-              <Button onClick={confirmar} disabled={total <= 0 || Math.abs(imputado - total) > 0.01}>Confirmar pago</Button>
+              <Button onClick={confirmar} disabled={total <= 0 || excede}>{imputado < 0.01 && total > 0 ? "Confirmar pago a cuenta" : "Confirmar pago"}</Button>
             </>
           }
         >
           <div className="space-y-5">
             <div className="flex flex-wrap gap-3">
-              <FormField label="Fecha" htmlFor="op-f" className="max-w-[200px]"><Input id="op-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
+              <FormField label="Fecha" htmlFor="op-f" className="max-w-[200px]"><DateInput id="op-f" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
               <FormField label="Circuito" className="max-w-[200px]">
                 <Select aria-label="Circuito" value={String(circuito)} onValueChange={(v) => { setCircuito(Number(v) as 1 | 2); setImput({}); }} options={[{ value: "1", label: "AC1 · Fiscal" }, { value: "2", label: "AC2 · Interno" }]} />
               </FormField>
@@ -129,12 +144,18 @@ export function PagoDialog({ open, onOpenChange, proveedorId }: { open: boolean;
               <MediosEditor medios={medios} onChange={setMedios} sentido="pago" opcionesMedio={MEDIOS_PAGO} razonSocialId={razonSocialId} />
             </div>
             <div>
+              {aFavor > 0.01 && (
+                <div className="mb-3 flex flex-wrap items-center gap-2 rounded-control border border-border bg-[#FAFAF8] p-2.5 text-[12px]">
+                  <span className="mr-auto">Hay <b className="tnum">{formatMoney(aFavor)}</b> a favor con este proveedor (pagos a cuenta o notas de crédito) en este circuito.</span>
+                  {pendientes.length > 0 && <Button size="sm" variant="secondary" loading={aplicando} onClick={aplicarAFavor}>Descontar de las facturas pendientes</Button>}
+                </div>
+              )}
               <div className="mb-2 flex items-center justify-between">
-                <h4 className="text-[13px] font-semibold">Facturas a cancelar</h4>
+                <h4 className="text-[13px] font-semibold">Facturas a cancelar <span className="font-normal text-muted">(opcional: si no imputás, queda a cuenta)</span></h4>
                 <Button size="sm" variant="secondary" disabled={!pendientes.length || total <= 0} onClick={() => setImput(Object.fromEntries(imputarAutomaticamente(total, pendientes).imputaciones.map((i) => [i.comprobanteId, i.importe])))}><Wand2 /> Imputar automáticamente</Button>
               </div>
               {pendientes.length === 0 ? (
-                <p className="rounded-control border border-dashed border-border py-6 text-center text-[13px] text-muted">No hay facturas pendientes con este proveedor en este circuito. Si ya se le debía de antes, cargalo con «Cargar saldo inicial» en su cuenta corriente.</p>
+                <p className="rounded-control border border-dashed border-border px-4 py-6 text-center text-[13px] text-muted">No hay facturas pendientes con este proveedor en este circuito: el pago queda <b className="text-ink">a cuenta</b>, a favor con el proveedor, y se descuenta solo de la próxima factura que cargues. Si ya se le debía de antes, cargalo con «Cargar saldo inicial» en su cuenta corriente.</p>
               ) : (
                 <div className="overflow-x-auto rounded-card border border-border">
                   <table className="w-full min-w-[600px] text-table">
@@ -161,7 +182,8 @@ export function PagoDialog({ open, onOpenChange, proveedorId }: { open: boolean;
                   </table>
                 </div>
               )}
-              {Math.abs(imputado - total) > 0.01 && <p className="mt-2 text-[12px] text-danger">En pagos a proveedores lo imputado tiene que ser igual al total pagado.</p>}
+              {excede && <p className="mt-2 text-[12px] text-danger">Lo imputado a facturas no puede superar lo que se paga.</p>}
+              {!excede && aCuenta > 0.01 && pendientes.length > 0 && <p className="mt-2 text-[12px] text-muted">Lo que no imputes a facturas ({formatMoney(aCuenta)}) queda <b className="text-ink">a cuenta</b>, a favor con el proveedor: se descuenta solo de la próxima factura.</p>}
             </div>
           </div>
         </DialogContent>

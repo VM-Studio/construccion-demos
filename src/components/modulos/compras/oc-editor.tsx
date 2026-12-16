@@ -1,5 +1,6 @@
 "use client";
 
+import { textoCondicionPago } from "@/domain/facturaCompra";
 import * as React from "react";
 import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
@@ -16,7 +17,6 @@ import { SelectorRazonSocial, nombreRazonSocial } from "@/components/shared/mult
 import { AdjuntosPanel } from "@/components/shared/adjuntos-panel";
 import type { ItemOC } from "@/domain/types";
 import { cantidadReposicion } from "@/domain/productos";
-import { CONDICION_PAGO_LABEL } from "@/domain/estados";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ItemsGrid, type LineaBase } from "@/components/shared/items-grid";
@@ -27,7 +27,7 @@ import { useConfirm } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, NumberInput, Textarea } from "@/components/ui/input";
+import { Input, NumberInput, Textarea, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { FormField } from "@/components/ui/form-field";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -277,13 +277,13 @@ export function OCEditor({ id }: { id: string }) {
                 <Select disabled={!cabecera} value={depositoId} onValueChange={setDepositoId} options={db.depositos.map((d) => ({ value: d.id, label: d.nombre }))} />
               </FormField>
               <FormField label="Fecha de emisión" htmlFor="oc-fecha">
-                <Input id="oc-fecha" type="date" disabled={!editable || modificando} value={fecha} onChange={(e) => setFecha(e.target.value)} />
+                <DateInput id="oc-fecha" disabled={!editable || modificando} value={fecha} onChange={(e) => setFecha(e.target.value)} />
               </FormField>
               <FormField label="Entrega estimada" htmlFor="oc-entrega" hint={prov ? `Plazo del proveedor: ${prov.plazoEntregaDias} días` : undefined} error={atrasada ? "La fecha de entrega ya pasó." : undefined}>
-                <Input id="oc-entrega" type="date" disabled={!editable} value={entrega} onChange={(e) => setEntrega(e.target.value)} />
+                <DateInput id="oc-entrega" disabled={!editable} value={entrega} onChange={(e) => setEntrega(e.target.value)} />
               </FormField>
               <FormField label="Condición de pago">
-                <Input disabled value={prov ? CONDICION_PAGO_LABEL[prov.condicionPago] : "—"} />
+                <Input disabled value={prov ? textoCondicionPago(prov) : "—"} />
               </FormField>
               <FormField label="Origen">
                 {cabecera ? (

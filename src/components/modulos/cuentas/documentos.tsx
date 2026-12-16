@@ -103,10 +103,13 @@ export function OrdenPagoDocumento({ pago }: { pago: PagoProveedor }) {
       <h4 className="mb-1 mt-4 text-[11px] font-semibold uppercase">Facturas canceladas</h4>
       <PrintTable
         head={["Factura", "Fecha", "Importe"]}
-        rows={pago.imputaciones.map((i) => {
-          const c = db.comprobantes.find((x) => x.id === i.comprobanteId);
-          return [`Factura ${c?.numero ?? ""}`, formatDate(c?.fecha), formatMoney(i.importe)];
-        })}
+        rows={[
+          ...pago.imputaciones.map((i) => {
+            const c = db.comprobantes.find((x) => x.id === i.comprobanteId);
+            return [`Factura ${c?.numero ?? ""}`, formatDate(c?.fecha), formatMoney(i.importe)];
+          }),
+          ...(pago.saldoAFavor ? [["Pago a cuenta (queda a favor)", "", formatMoney(pago.saldoAFavor)]] : []),
+        ]}
         foot={["Total", "", formatMoney(pago.total)]}
       />
     </PrintLayout>

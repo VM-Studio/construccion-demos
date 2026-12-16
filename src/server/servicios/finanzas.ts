@@ -10,6 +10,7 @@ export const compensarCuentas = servicio("compensarCuentas");
 export const cargarSaldoInicial = servicio("cargarSaldoInicial");
 export const cambiarEstadoCheque = servicio("cambiarEstadoCheque");
 export const aplicarSaldoAFavor = servicio("aplicarSaldoAFavor");
+export const aplicarSaldoAFavorProveedor = servicio("aplicarSaldoAFavorProveedor");
 export const guardarCaja = servicio("guardarCaja");
 export const registrarMovimientoCaja = servicio("registrarMovimientoCaja");
 export const transferirEntreCajas = servicio("transferirEntreCajas");

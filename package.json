@@ -30,6 +30,7 @@
     "padron:probar": "tsx scripts/padron-probar.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@neondatabase/serverless": "^1.2.0",
     "@prisma/adapter-neon": "^6.19.3",
     "@prisma/client": "^6.19.3",
@@ -70,6 +71,7 @@
     "sonner": "^2.0.8",
     "swr": "^2.5.1",
     "tailwind-merge": "^3.7.0",
+    "unpdf": "^3.1.0",
     "ws": "^8.22.0",
     "zod": "^4.6.5",
     "zustand": "^5.0.15"

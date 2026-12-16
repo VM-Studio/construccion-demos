@@ -1,4 +1,5 @@
 "use client";
+import { DateInput } from "@/components/ui/input";
 import * as React from "react";
 import { CalendarDays } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -77,11 +78,11 @@ export function DateRangePicker({
           <div className="grid gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="rango-desde">Desde</Label>
-              <input id="rango-desde" type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="h-9 rounded-control border border-border-strong px-2 text-[13px]" />
+              <DateInput id="rango-desde" value={desde} onChange={(e) => setDesde(e.target.value)} className="w-[150px]" />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="rango-hasta">Hasta</Label>
-              <input id="rango-hasta" type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="h-9 rounded-control border border-border-strong px-2 text-[13px]" />
+              <DateInput id="rango-hasta" value={hasta} onChange={(e) => setHasta(e.target.value)} className="w-[150px]" />
             </div>
             <Button
               size="sm"

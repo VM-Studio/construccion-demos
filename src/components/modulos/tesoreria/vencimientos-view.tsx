@@ -22,7 +22,7 @@ import { FiltroRazonSocial, SelectorRazonSocial, coincideRazonSocial, nombreBanc
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Segmented } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -420,7 +420,7 @@ export function VencimientoDialog({ vencimiento, onClose }: { vencimiento?: Venc
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField label="Concepto" required className="sm:col-span-2" htmlFor="vn-c"><Input id="vn-c" value={d.concepto} placeholder="Ej. Alquiler San Cayetano, Cargas sociales noviembre" onChange={(e) => setD({ ...d, concepto: e.target.value })} /></FormField>
           <FormField label="Categoría"><Select aria-label="Categoría" value={d.categoria} onValueChange={(v) => setD({ ...d, categoria: v })} options={CATEGORIAS_VENCIMIENTO.map((c) => ({ value: c, label: c }))} /></FormField>
-          <FormField label="Vence" htmlFor="vn-f"><Input id="vn-f" type="date" value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></FormField>
+          <FormField label="Vence" htmlFor="vn-f"><DateInput id="vn-f" value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></FormField>
           <FormField label="Importe" required htmlFor="vn-i"><NumberInput id="vn-i" value={d.importe} min={0} onValueChange={(v) => setD({ ...d, importe: v })} /></FormField>
           <FormField label="Cómo se paga"><Select aria-label="Cómo se paga" value={d.medio} onValueChange={(v) => setD({ ...d, medio: v as MedioVencimiento })} options={(Object.keys(MEDIO_VENCIMIENTO_LABEL) as MedioVencimiento[]).map((k) => ({ value: k, label: MEDIO_VENCIMIENTO_LABEL[k] }))} /></FormField>
           {conBanco && <FormField label={d.medio === "VEP" ? "Banco (opcional)" : "Sale del banco"}><Select aria-label="Sale del banco" value={d.bancoId || "_"} onValueChange={(v) => setD({ ...d, bancoId: v === "_" ? "" : v })} options={[...(d.medio === "VEP" ? [{ value: "_", label: "A definir" }] : []), ...bancos.map((b) => ({ value: b.id, label: b.nombre }))]} /></FormField>}
@@ -460,7 +460,7 @@ export function PagarVencimientoDialog({ vencimiento: v, onClose }: { vencimient
     <Dialog open onOpenChange={(x) => !x && onClose()}>
       <DialogContent size="sm" title={`Pagar · ${v.concepto}`} footer={<><Impacto accion="pagarVencimiento" /><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button loading={cargando} disabled={!(d.importe > 0) || (efectivo ? !d.cajaId : !d.bancoId)} onClick={guardar}>Registrar pago</Button></>}>
         <div className="grid gap-3">
-          <FormField label="Fecha de pago" htmlFor="pv-f"><Input id="pv-f" type="date" value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></FormField>
+          <FormField label="Fecha de pago" htmlFor="pv-f"><DateInput id="pv-f" value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></FormField>
           <FormField label="Importe pagado" htmlFor="pv-i"><NumberInput id="pv-i" value={d.importe} min={0} onValueChange={(x) => setD({ ...d, importe: x })} /></FormField>
           {efectivo ? (
             <FormField label="Sale de la caja" hint={saldo !== undefined ? `Hay ${formatMoney(saldo)}` : undefined}><Select aria-label="Sale de la caja" value={d.cajaId} onValueChange={(x) => setD({ ...d, cajaId: x })} options={cajas.map((c) => ({ value: c.id, label: c.nombre }))} /></FormField>

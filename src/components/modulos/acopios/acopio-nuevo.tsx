@@ -18,7 +18,7 @@ import { PrintPreview } from "@/components/shared/print-layout";
 import { ItemsGrid, type LineaBase } from "@/components/shared/items-grid";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, NumberInput } from "@/components/ui/input";
+import { Input, NumberInput, DateInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Segmented } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -170,8 +170,8 @@ export function AcopioNuevo() {
             <FormField label="Sucursal"><Select aria-label="Sucursal" value={sucursalId} onValueChange={(v) => { setSucursalId(v); setDepositoId(db.sucursales.find((s) => s.id === v)?.depositoId ?? depositoId); }} options={db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))} /></FormField>
             <FormField label="Depósito de entrega"><Select aria-label="Depósito" value={depositoId} onValueChange={setDepositoId} options={db.depositos.map((d) => ({ value: d.id, label: d.nombre }))} /></FormField>
             <FormField label="Vendedor"><Select aria-label="Vendedor" value={vendedorId} onValueChange={setVendedorId} options={opcionesVendedor(db.usuarios, [vendedorId, usuario?.id])} /></FormField>
-            <FormField label="Fecha de creación" htmlFor="ac-f"><Input id="ac-f" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
-            <FormField label="Vencimiento" htmlFor="ac-v" hint={`Por defecto ${db.config.diasVencimientoAcopio} días`}><Input id="ac-v" type="date" value={vence} onChange={(e) => setVence(e.target.value)} /></FormField>
+            <FormField label="Fecha de creación" htmlFor="ac-f"><DateInput id="ac-f" value={fecha} onChange={(e) => setFecha(e.target.value)} /></FormField>
+            <FormField label="Vencimiento" htmlFor="ac-v" hint={`Por defecto ${db.config.diasVencimientoAcopio} días`}><DateInput id="ac-v" value={vence} onChange={(e) => setVence(e.target.value)} /></FormField>
             <FormField label="Unidad de negocio"><Select aria-label="Unidad de negocio" value={un} onValueChange={(v) => { setUn(v); setAjustes({}); setArticulos([]); }} options={db.unidadesNegocio.map((u) => ({ value: u.id, label: u.nombre }))} /></FormField>
             <FormField label="Obras" className="sm:col-span-2 lg:col-span-3">
               <div className="flex flex-wrap gap-2">

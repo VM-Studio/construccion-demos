@@ -54,6 +54,7 @@ export const cargarSaldoInicial = z.tuple([saldoInicialInput]);
 export const cambiarEstadoCheque = z.tuple([id, estadoCheque, ref.optional(), fecha.optional()]);
 
 export const aplicarSaldoAFavor = z.tuple([id, lista(imputacion)]);
+export const aplicarSaldoAFavorProveedor = z.tuple([ref, circuito]);
 export const guardarCaja = z.tuple([z.object({ nombre: texto, descripcion: texto.optional(), sucursalId: ref.optional(), activa: z.boolean(), moneda: moneda.optional() }), id.optional()]);
 export const registrarMovimientoCaja = z.tuple([
   z.object({ cajaId: id, fecha, tipo: z.enum(["INGRESO", "EGRESO", "APERTURA"]), moneda, importe: monto, tipoCambio: z.number().finite().positive().max(1e7).optional(), concepto: texto, categoria: texto.optional(), observaciones: texto.optional() }),

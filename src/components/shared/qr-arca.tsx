@@ -18,7 +18,7 @@ export function QrArca({ url, size = 96, className }: { url: string; size?: numb
     };
   }, [url, size]);
 
-  if (!src) return <div className={cn("bg-subtle", className)} style={{ width: size, height: size }} aria-hidden />;
+  if (!src) return <div className={cn("bg-subtle", className)} style={{ width: size, height: size }} aria-hidden data-cargando="" />;
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={src} width={size} height={size} alt="Código QR de ARCA" className={className} />;
 }

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Boxes, FileText, Pencil, Plus, ShoppingCart, Wallet, PackageOpen, Check, X } from "lucide-react";
 import { useStore } from "@/store";
 import { useAcopiosResumen, useDb, usePendientes, usePuede, useRentabilidadNP, useSaldosClientes } from "@/store/selectors";
-import { CONDICION_IVA_LABEL, CONDICION_PAGO_LABEL, FORMA_PAGO_LABEL, nombreTipoCliente } from "@/domain/estados";
+import { CONDICION_IVA_LABEL, CONDICION_PAGO_LABEL, FORMA_PAGO_LABEL, TIPO_COMPROBANTE_LABEL, nombreTipoCliente } from "@/domain/estados";
 import { porcentajeEntregado } from "@/domain/ventas";
 import type { Obra } from "@/domain/types";
 import { PageHeader } from "@/components/shared/page-header";
@@ -29,6 +29,9 @@ import { formatDate, formatMoney, formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { EditarClienteDialog } from "@/components/modulos/ventas/cliente-form";
 import { PendientesTabla } from "@/components/modulos/ventas/pendientes-tabla";
+import { AcopiadoCliente, textoAcopiado } from "@/components/modulos/acopios/articulos-acopiados";
+import { NumeroDescargable, useDescargaPdf } from "@/components/shared/descarga-pdf";
+import { ComprobanteDocumento } from "@/components/modulos/cuentas/documentos";
 import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
 import { EstadoCuenta } from "@/components/modulos/cuentas/estado-cuenta";
 import { DescargarDesacopio } from "@/components/modulos/acopios/descargar-desacopio";
@@ -278,6 +281,7 @@ function AcopiosCliente({ id }: { id: string }) {
     { key: "f", header: "Fecha", cell: (f) => <span className="text-muted">{formatDate(f.acopio.fechaCreacion)}</span> },
     { key: "v", header: "Vencimiento", cell: (f) => <span className={cn("whitespace-nowrap", f.estado === "VIGENTE" && f.diasParaVencer <= 30 ? "font-medium text-warning" : f.estado === "VENCIDO" ? "text-danger" : "text-muted")}>{formatDate(f.acopio.fechaVencimiento)}</span> },
     { key: "o", header: "Obras", cell: (f) => <span className="block min-w-[140px] text-[12px] text-muted">{db.obras.filter((o) => f.acopio.obraIds.includes(o.id)).map((o) => o.nombre).join(", ")}</span> },
+    { key: "q", header: "Qué acopia", cell: (f) => { const t = textoAcopiado(f.acopio, db); return t ? <span className="block min-w-[160px] max-w-[260px] text-[12px]">{t}</span> : <span className="text-[12px] text-muted">Por importe</span>; } },
     { key: "i", header: "Importe", align: "right", footer: <span className="tnum">{formatMoney(t.i, { decimals: false })}</span>, cell: (f) => <span className="tnum">{formatMoney(f.acopio.importe, { decimals: false })}</span> },
     { key: "r", header: "Retirado", align: "right", footer: <span className="tnum">{formatMoney(t.r, { decimals: false })}</span>, cell: (f) => <span className="tnum">{formatMoney(f.retirado, { decimals: false })}</span> },
     { key: "s", header: "Saldo disponible", align: "right", footer: <span className="tnum text-accent">{formatMoney(t.s)}</span>, cell: (f) => <span className="font-medium tnum">{formatMoney(f.saldo)}</span> },
@@ -296,6 +300,8 @@ function AcopiosCliente({ id }: { id: string }) {
     },
   ];
   return (
+    <>
+    <AcopiadoCliente clienteId={id} />
     <DataTable
       rows={filas}
       columns={columnas}
@@ -310,6 +316,7 @@ function AcopiosCliente({ id }: { id: string }) {
         accion: puedeAcopiar ? <Button size="sm" onClick={() => router.push(`/acopios/nuevo?cliente=${id}`)}><Plus /> Nuevo acopio</Button> : undefined,
       }}
     />
+    </>
   );
 }
 
@@ -317,8 +324,14 @@ function VentasCliente({ id }: { id: string }) {
   const db = useDb();
   const router = useRouter();
   const puedeVender = usePuede("ventas.editar");
-  const filas = db.notasPedido.filter((n) => n.clienteId === id && n.estado !== "BORRADOR");
+  const descarga = useDescargaPdf();
+  // Las anuladas no suman nada: se ocultan salvo que se pidan.
+  const [verAnuladas, setVerAnuladas] = React.useState(false);
+  const todas = db.notasPedido.filter((n) => n.clienteId === id && n.estado !== "BORRADOR");
+  const anuladas = todas.filter((n) => n.estado === "ANULADA").length;
+  const filas = verAnuladas ? todas : todas.filter((n) => n.estado !== "ANULADA");
   type F = (typeof filas)[number];
+  const facturas = (n: F) => db.comprobantes.filter((c) => n.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && (c.estado !== "ANULADO" || n.estado === "ANULADA"));
   const columnas: Column<F>[] = [
     { key: "n", header: "Número", sortable: true, sortValue: (n) => n.numero, cell: (n) => <span className="whitespace-nowrap font-mono text-[12px]">{n.numero}</span> },
     { key: "f", header: "Fecha", sortable: true, sortValue: (n) => n.fecha, cell: (n) => <span className="text-muted">{formatDate(n.fecha)}</span> },
@@ -326,12 +339,53 @@ function VentasCliente({ id }: { id: string }) {
     { key: "fp", header: "Forma de pago", cell: (n) => <span className="whitespace-nowrap text-muted">{FORMA_PAGO_LABEL[n.formaPago]}</span> },
     { key: "ob", header: "Obra", cell: (n) => <span className="text-[12px] text-muted">{[...new Set(n.items.map((i) => db.obras.find((o) => o.id === i.obraId)?.nombre).filter(Boolean))].join(", ")}</span> },
     { key: "t", header: "Total", align: "right", sortable: true, sortValue: (n) => n.total, cell: (n) => <span className="tnum">{formatMoney(n.total, { decimals: false })}</span> },
+    {
+      key: "sp",
+      header: "Adeudado",
+      align: "right",
+      sortable: true,
+      sortValue: (n) => facturas(n).reduce((a, c) => a + (c.estado === "ANULADO" ? 0 : c.saldoPendiente), 0),
+      cell: (n) => {
+        if (n.estado === "ANULADA" || n.origen === "ACOPIO") return <span className="text-disabled">—</span>;
+        const fs = facturas(n);
+        if (!fs.length) return <span className="text-[12px] text-muted">Sin facturar</span>;
+        const s = fs.reduce((a, c) => a + c.saldoPendiente, 0);
+        return s > 0.009 ? <span className="font-medium tnum">{formatMoney(s, { decimals: false })}</span> : <Badge variant="success">Cobrada</Badge>;
+      },
+    },
     { key: "e", header: "Entregado", cell: (n) => <div className="flex min-w-[90px] items-center gap-2"><Progress value={porcentajeEntregado(n)} className="w-14" /><span className="text-[11px] text-muted tnum">{Math.round(porcentajeEntregado(n) * 100)} %</span></div> },
     { key: "s", header: "Estado", cell: (n) => <StatusBadge tipo="NP" estado={n.estado} /> },
-    { key: "c", header: "Comprobante", cell: (n) => <span className="whitespace-nowrap font-mono text-[11px] text-muted">{db.comprobantes.find((c) => n.comprobanteIds.includes(c.id) && c.tipo === "FACTURA")?.numero ?? (n.origen === "ACOPIO" ? "Acopio" : "—")}</span> },
+    {
+      key: "c",
+      header: "Comprobante",
+      cell: (n) => {
+        const fs = facturas(n);
+        if (!fs.length) return <span className="whitespace-nowrap font-mono text-[11px] text-muted">{n.origen === "ACOPIO" ? "Acopio" : "—"}</span>;
+        // Tocar el número baja la factura en PDF (sin entrar a la venta).
+        return (
+          <span className="flex flex-col items-start gap-0.5">
+            {fs.map((c) => <NumeroDescargable key={c.id} numero={c.numero} nombre={`${TIPO_COMPROBANTE_LABEL[c.tipo]} ${c.numero}`} documento={() => <ComprobanteDocumento comprobante={c} />} descarga={descarga} className="text-[11px]" />)}
+          </span>
+        );
+      },
+    },
     { key: "r", header: "Remitos", cell: (n) => <span className="text-[12px] text-muted tnum">{n.remitoIds.length}</span> },
   ];
-  return <DataTable rows={filas} columns={columnas} getRowId={(n) => n.id} rowHref={(n) => `/ventas/notas-pedido/${n.id}`} searchText={(n) => n.numero} initialSort={{ key: "f", dir: "desc" }} empty={{ icono: ShoppingCart, titulo: "Todavía no le vendiste nada", descripcion: "Las notas de pedido del cliente, nuevas o retiros de acopio, aparecen acá.", accion: puedeVender ? <Button size="sm" onClick={() => router.push(`/ventas/notas-pedido/nueva?cliente=${id}`)}><Plus /> Nueva venta</Button> : undefined }} />;
+  return (
+    <>
+      <DataTable
+        rows={filas}
+        columns={columnas}
+        getRowId={(n) => n.id}
+        rowHref={(n) => `/ventas/notas-pedido/${n.id}`}
+        searchText={(n) => `${n.numero} ${facturas(n).map((c) => c.numero).join(" ")}`}
+        initialSort={{ key: "f", dir: "desc" }}
+        filters={anuladas > 0 ? <label className="flex items-center gap-2 text-[12.5px] text-muted"><Switch checked={verAnuladas} onCheckedChange={setVerAnuladas} aria-label="Ver anuladas" /> Ver anuladas ({anuladas})</label> : undefined}
+        empty={todas.length ? { icono: ShoppingCart, titulo: "Todas sus ventas están anuladas", descripcion: "Activá “Ver anuladas” para verlas." } : { icono: ShoppingCart, titulo: "Todavía no le vendiste nada", descripcion: "Las notas de pedido del cliente, nuevas o retiros de acopio, aparecen acá.", accion: puedeVender ? <Button size="sm" onClick={() => router.push(`/ventas/notas-pedido/nueva?cliente=${id}`)}><Plus /> Nueva venta</Button> : undefined }}
+      />
+      {descarga.portal}
+    </>
+  );
 }
 
 function RemitosCliente({ id }: { id: string }) {

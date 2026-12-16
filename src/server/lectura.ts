@@ -93,7 +93,7 @@ export async function estadoPara(actor: Usuario): Promise<{ version: bigint; db:
       devoluciones: v.devoluciones.map((d) => sinCostos(d, ["monto"])),
       ajustesAcopio: v.ajustesAcopio.map((a) => sinCostos(a, ["monto"])),
       notasPedido: v.notasPedido.map((n) => ({ ...sinCostos(n, ["monto", "iva", "total"]), items: n.items.map((i) => sinCostos(i, ["precioUnitario", "subtotal", "costoUnitarioSnapshot"])) })),
-      acopios: v.acopios.map((a) => ({ ...sinCostos(a, ["importe", "importeConIIBB"]), preciosCongelados: a.preciosCongelados.map((p) => sinCostos(p, ["precio", "costoSnapshot"])) })),
+      acopios: v.acopios.map((a) => ({ ...sinCostos(a, ["importe", "importeConIIBB"]), preciosCongelados: a.preciosCongelados.map((p) => sinCostos(p, ["precio", "costoSnapshot"])), ...(a.items ? { items: a.items.map((i) => sinCostos(i, ["precio"])) } : {}) })),
       cotizaciones: [],
       remitos: v.remitos.map((r) => sinCostos(r, ["valorDeclarado"])),
       clientes: v.clientes.map((c) => sinCostos(c, ["limiteCredito"])),

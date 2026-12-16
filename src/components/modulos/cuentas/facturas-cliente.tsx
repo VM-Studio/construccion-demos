@@ -20,6 +20,8 @@ import { formatDate, formatMoney } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { aDolares, formatUSD } from "@/lib/tipo-cambio";
 import { cn } from "@/lib/utils";
+import { NumeroDescargable, useDescargaPdf } from "@/components/shared/descarga-pdf";
+import { ComprobanteDocumento } from "./documentos";
 
 export interface FilaFactura {
   id: string;
@@ -66,6 +68,7 @@ export function FacturasCliente({ clienteId }: { clienteId: string }) {
   const [desde, setDesde] = React.useState("");
   const [hasta, setHasta] = React.useState("");
   const [aplicar, setAplicar] = React.useState<Comprobante | null>(null);
+  const descarga = useDescargaPdf();
   const cli = db.clientes.find((c) => c.id === clienteId);
   const filas = React.useMemo(() => filasFacturas(db, clienteId, { soloPendientes: solo === "P", desde: desde || undefined, hasta: hasta || undefined }), [db, clienteId, solo, desde, hasta]);
   const tot = filas.reduce((a, f) => ({ total: a.total + f.total, cobrado: a.cobrado + f.cobrado, pendiente: a.pendiente + f.pendiente }), { total: 0, cobrado: 0, pendiente: 0 });
@@ -130,7 +133,7 @@ export function FacturasCliente({ clienteId }: { clienteId: string }) {
               <tr key={f.id} className="h-9 border-t border-border">
                 <td className="px-3 font-medium">{f.tipo}</td>
                 <td className="px-3 text-muted">{formatDate(f.fecha)}</td>
-                <td className="px-3 font-mono text-[12px]">{f.referencia}</td>
+                <td className="px-3 font-mono text-[12px]">{f.credito ? f.referencia : <NumeroDescargable numero={f.referencia} nombre={`${f.tipo.startsWith("FAC") ? "Factura" : f.tipo === "ND" ? "Nota de débito" : "Comprobante"} ${f.referencia}`} documento={() => { const c = db.comprobantes.find((x) => x.id === f.id); return c ? <ComprobanteDocumento comprobante={c} /> : null; }} descarga={descarga} />}</td>
                 <td className="px-3 text-muted">{f.vencimiento ? formatDate(f.vencimiento) : ""}</td>
                 <td className="px-3 text-right tnum">{formatMoney(f.total)}</td>
                 <td className="px-3 text-right text-muted tnum">{f.totalME ? formatUSD(f.totalME) : ""}</td>
@@ -162,6 +165,7 @@ export function FacturasCliente({ clienteId }: { clienteId: string }) {
         </table>
       </div>
       {aplicar && <AplicarCreditoDialog credito={aplicar} onClose={() => setAplicar(null)} />}
+      {descarga.portal}
     </Card>
   );
 }

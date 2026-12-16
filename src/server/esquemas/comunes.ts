@@ -105,6 +105,7 @@ export const itemVenta = z.object({
   descuentoPct: porcentaje,
   unidadVenta: unidad.optional(),
   cantidadVenta: cantidad.optional(),
+  observacion: z.string().max(200).optional(),
 });
 
 /** Líneas de entrega parcial (remito, despacho, devolución). */

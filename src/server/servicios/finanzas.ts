@@ -4,6 +4,7 @@ import { servicio } from "./base";
 export const registrarCobranza = servicio("registrarCobranza");
 export const registrarPagoProveedor = servicio("registrarPagoProveedor");
 export const anularCobranza = servicio("anularCobranza");
+export const modificarCobranza = servicio("modificarCobranza");
 export const anularPagoProveedor = servicio("anularPagoProveedor");
 export const compensarCuentas = servicio("compensarCuentas");
 export const cargarSaldoInicial = servicio("cargarSaldoInicial");

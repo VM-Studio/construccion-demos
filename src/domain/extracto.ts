@@ -8,7 +8,12 @@ export interface MovimientoCuenta {
   fecha: string;
   concepto: string;
   numero: string;
+  /** Pantalla del documento de origen (venta, acopio, recibo…): el concepto lleva ahí. */
   href?: string;
+  /** Parte del concepto que es el link (ej. "NP2 0001-00000055"); si no, todo el concepto. */
+  ref?: string;
+  /** Documento imprimible del renglón: tocar el número lo baja en PDF. */
+  doc?: { tipo: "comprobante" | "recibo" | "pago"; id: string };
   debe: number;
   haber: number;
   saldo: number;
@@ -39,6 +44,9 @@ export function extracto(db: EstadoInicial, tipo: "cliente" | "proveedor", id: s
       fecha: c.fecha,
       concepto: `${TIPO_COMPROBANTE_LABEL[c.tipo]}${ref ? ` · ${ref}` : ""}${c.estado === "ANULADO" ? " (anulada)" : ""}`,
       numero: c.numero,
+      ref,
+      // Solo los comprobantes de venta tienen documento propio (las facturas de compra son del proveedor).
+      doc: tipo === "cliente" && c.tipo !== "SALDO_A_FAVOR" ? { tipo: "comprobante", id: c.id } : undefined,
       href: c.notaPedidoId ? `/ventas/notas-pedido/${c.notaPedidoId}` : c.acopioId ? `/acopios/${c.acopioId}` : c.recepcionId ? `/compras/recepciones?id=${c.recepcionId}` : undefined,
       debe: esDebe ? c.total : 0,
       haber: esDebe ? 0 : c.total,
@@ -49,10 +57,10 @@ export function extracto(db: EstadoInicial, tipo: "cliente" | "proveedor", id: s
   }
   if (tipo === "cliente")
     for (const cob of db.cobranzas.filter((x) => !x.anulado && x.clienteId === id))
-      out.push({ id: cob.id, fecha: cob.fecha, concepto: `Recibo · ${cob.medios.map((m) => MEDIO_PAGO_LABEL[m.medio]).join(", ")}`, numero: cob.numero, href: `/ventas/recibos?id=${cob.id}`, debe: 0, haber: cob.total });
+      out.push({ id: cob.id, fecha: cob.fecha, concepto: `Recibo · ${cob.medios.map((m) => MEDIO_PAGO_LABEL[m.medio]).join(", ")}`, numero: cob.numero, doc: { tipo: "recibo", id: cob.id }, href: `/ventas/recibos?id=${cob.id}`, debe: 0, haber: cob.total });
   else
     for (const op of db.pagosProveedores.filter((x) => !x.anulado && x.proveedorId === id))
-      out.push({ id: op.id, fecha: op.fecha, concepto: `Orden de pago · ${op.medios.map((m) => (m.chequeId ? "Cheque de terceros" : MEDIO_PAGO_LABEL[m.medio])).join(", ")}`, numero: op.numero, href: `/compras/ordenes-pago?id=${op.id}`, debe: 0, haber: op.total });
+      out.push({ id: op.id, fecha: op.fecha, concepto: `Orden de pago · ${op.medios.map((m) => (m.chequeId ? "Cheque de terceros" : MEDIO_PAGO_LABEL[m.medio])).join(", ")}`, numero: op.numero, doc: { tipo: "pago", id: op.id }, href: `/compras/ordenes-pago?id=${op.id}`, debe: 0, haber: op.total });
   // Las facturas anuladas: la NC espejo las compensa, se muestran ambas.
   out.sort((a, b) => a.fecha.localeCompare(b.fecha) || b.debe - a.debe);
   let saldo = 0;

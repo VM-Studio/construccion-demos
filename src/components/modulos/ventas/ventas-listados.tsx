@@ -32,9 +32,10 @@ import { formatDate, formatMoney } from "@/lib/format";
 import { medir } from "@/capacitacion";
 import { PRESETS_LISTADO, periodoDesdePreset, type Periodo } from "@/lib/periodos";
 import { cn } from "@/lib/utils";
-import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
+import { BotonModificarRecibo, CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
 import { ComprobanteDocumento, ReciboDocumento } from "@/components/modulos/cuentas/documentos";
 import { DevolucionDialog } from "./nota-pedido-detalle";
+import { NumeroDescargable, useDescargaPdf } from "@/components/shared/descarga-pdf";
 
 const useCliente = () => {
   const db = useDb();
@@ -57,11 +58,12 @@ export function ComprobantesView() {
   const [tipo, setTipo] = React.useState("");
   const [razon, setRazon] = React.useState("");
   const colRazon = useColumnaRazonSocial<Comprobante>();
+  const descarga = useDescargaPdf();
   const filas = db.comprobantes.filter((c) => c.clienteId && c.tipo !== "SALDO_A_FAVOR" && (veC2 || c.circuito !== 2) && (!sucursal || c.sucursalId === sucursal) && c.fecha >= periodo.desde && c.fecha <= periodo.hasta && (!circuito || String(c.circuito) === circuito) && (!tipo || c.tipo === tipo) && coincideRazonSocial(razon, c.razonSocialId));
   const tot = filas.reduce((a, c) => ({ f: a.f + (c.tipo === "NOTA_CREDITO" ? -c.total : c.total), s: a.s + c.saldoPendiente }), { f: 0, s: 0 });
   const columnas: Column<Comprobante>[] = [
     { key: "t", header: "Tipo", cell: (c) => <span className="whitespace-nowrap">{TIPO_COMPROBANTE_LABEL[c.tipo]}{c.letra ? ` ${c.letra}` : ""}</span> },
-    { key: "n", header: "Número", sortable: true, sortValue: (c) => c.numero, cell: (c) => <span className="whitespace-nowrap font-mono text-[12px]">{c.numero}</span> },
+    { key: "n", header: "Número", sortable: true, sortValue: (c) => c.numero, cell: (c) => <NumeroDescargable numero={c.numero} nombre={`${TIPO_COMPROBANTE_LABEL[c.tipo]} ${c.numero}`} documento={() => <ComprobanteDocumento comprobante={c} />} descarga={descarga} /> },
     { key: "ci", header: "Circuito", cell: (c) => <CircuitoBadge circuito={c.circuito} corto /> },
     { key: "f", header: "Fecha", sortable: true, sortValue: (c) => c.fecha, cell: (c) => <span className="text-muted">{formatDate(c.fecha)}</span> },
     { key: "c", header: "Cliente", cell: (c) => <span className="block min-w-[150px]">{cliente(c.clienteId)?.nombreFantasia ?? cliente(c.clienteId)?.razonSocial}</span> },
@@ -99,6 +101,7 @@ export function ComprobantesView() {
           </>
         }
       />
+      {descarga.portal}
       {ver && (
         <PrintPreview
           open
@@ -292,7 +295,7 @@ export function RecibosView() {
       />
       <CobranzaDialog open={nuevo} onOpenChange={setNuevo} />
       {ver && (
-        <PrintPreview open onOpenChange={(v) => !v && setVer(null)} titulo={`Recibo ${ver.numero}${ver.anulado ? " · ANULADO" : ""}`} acciones={<BotonAnularPago tipo="recibo" doc={ver} onAnulado={() => setVer(null)} />}>
+        <PrintPreview open onOpenChange={(v) => !v && setVer(null)} titulo={`Recibo ${ver.numero}${ver.anulado ? " · ANULADO" : ""}`} acciones={<><BotonAnularPago tipo="recibo" doc={ver} onAnulado={() => setVer(null)} /><BotonModificarRecibo cobranza={ver} /></>}>
           {ver.anulado && <AvisoAnulado motivo={ver.motivoAnulacion} />}
           <ReciboDocumento cobranza={ver} />
         </PrintPreview>

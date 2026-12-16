@@ -10,7 +10,8 @@ import { posicionEn, useAcopiosResumen, useDb, usePendientes, usePosiciones, use
 import type { Circuito, FormaPagoVenta, ModalidadEntrega, Moneda, NotaPedido, OrigenVenta, Producto } from "@/domain/types";
 import { precioLista } from "@/domain/precios";
 import { calcularTotales } from "@/domain/ventas";
-import { precioCongelado } from "@/domain/acopios";
+import { articulosAcopiados, precioCongelado } from "@/domain/acopios";
+import { textoAcopiado } from "@/components/modulos/acopios/articulos-acopiados";
 import { puede } from "@/domain/permisos";
 import type { OpcionesConfirmacion } from "@/store/slices/ventas";
 import { PageHeader } from "@/components/shared/page-header";
@@ -30,7 +31,7 @@ import { Switch } from "@/components/ui/switch";
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
-import { formatDate, formatMoney, formatPercent } from "@/lib/format";
+import { formatDate, formatMoney, formatPercent, formatQty } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { cn, newId } from "@/lib/utils";
 import { AvisoFaltantes } from "@/components/shared/aviso-faltantes";
@@ -98,15 +99,15 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const dolar = tcManual ?? dolarHoy;
   const [items, setItems] = React.useState<Linea[]>(
     () =>
-      borrador?.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta })) ??
+      borrador?.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, observacion: i.observacion })) ??
       repetir?.items
         .filter((i) => db.productos.some((p) => p.id === i.productoId && p.activo))
         .map((i) => {
           const listaRep = db.clientes.find((c) => c.id === repetir.clienteId)?.listaPreciosId ?? "lst_gen";
           const hoy = repetir.origen === "ACOPIO" ? 0 : precioLista(i.productoId, listaRep, db);
-          return { id: newId("l"), productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: hoy > 0 ? hoy : i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta };
+          return { id: newId("l"), productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: hoy > 0 ? hoy : i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, observacion: i.observacion };
         }) ??
-      cotizacion?.items.map((i) => ({ id: newId("l"), productoId: i.productoId, obraId: i.obraId ?? cotizacion.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta })) ??
+      cotizacion?.items.map((i) => ({ id: newId("l"), productoId: i.productoId, obraId: i.obraId ?? cotizacion.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, observacion: i.observacion })) ??
       [],
   );
   const [nuevaObra, setNuevaObra] = React.useState(false);
@@ -163,6 +164,8 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     precio: acopio ? (precioCongelado(acopio, p.id)?.precio ?? 0) : precioLista(p.id, lista, db),
     descuentoPct: 0,
   });
+  // Acopio por artículos: lo que le queda por retirar de cada uno (sin contar esta misma nota si se está modificando).
+  const acopiados = React.useMemo(() => (acopio ? articulosAcopiados(acopio, db.notasPedido.filter((n) => n.id !== borrador?.id), db.devoluciones) : []), [acopio, db.notasPedido, db.devoluciones, borrador?.id]);
   const congelados = React.useMemo(() => new Set(acopio?.preciosCongelados.map((p) => p.productoId) ?? []), [acopio]);
   const filtroProductos = React.useCallback((p: Producto) => (acopio ? congelados.has(p.id) : !unActiva || p.unidadNegocioId === unActiva), [acopio, congelados, unActiva]);
 
@@ -237,7 +240,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     origen,
     acopioId: acopio?.id,
     formaPago: (acopio ? "ACOPIO" : formaPago) as FormaPagoVenta,
-    items: items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta })),
+    items: items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, observacion: i.observacion?.trim() || undefined })),
     descuentoPct: acopio ? 0 : descuento,
     pendienteEntrega: pend,
     modalidadEntrega: pend ? modalidad : "RETIRA",
@@ -397,6 +400,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                               <CircuitoBadge circuito={a.acopio.circuito} corto />
                             </div>
                             <div className="mt-1 truncate text-[12px] text-muted">{db.obras.filter((o) => a.acopio.obraIds.includes(o.id)).map((o) => o.nombre).join(" · ")}</div>
+                            {a.acopio.items?.length ? <div className="mt-1 text-[12px] text-ink">{textoAcopiado(a.acopio, db)}</div> : null}
                             <div className="mt-1.5 flex items-baseline justify-between text-[12px]">
                               <span>Saldo <span className="font-semibold tnum">{formatMoney(a.saldo)}</span></span>
                               <span className={cn("text-muted", a.diasParaVencer <= 30 && "text-warning")}>vence {formatDate(a.acopio.fechaVencimiento)}</span>
@@ -501,6 +505,25 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                   {calc && <CalculadoraHierros unidadNegocioId={unActiva} onAgregar={agregarDeCalculadora} destino="la nota de pedido" />}
                 </div>
               )}
+              {acopiados.length > 0 && (
+                <div className="mb-3 flex flex-wrap items-center gap-2 rounded-control border border-border bg-subtle px-3 py-2 text-[12.5px]">
+                  <span className="font-medium">Acopiado:</span>
+                  {acopiados.map((a) => {
+                    const p = prod(a.productoId);
+                    const ya = items.some((i) => i.productoId === a.productoId);
+                    return (
+                      <span key={a.productoId} className="flex items-center gap-1.5">
+                        {p?.nombre} · <b className="tnum">quedan {formatQty(a.queda, p?.unidad ?? "UN")}</b> de {formatQty(a.acopiado, p?.unidad ?? "UN")}
+                        {p && a.queda > 0 && !ya && (
+                          <Button size="sm" variant="secondary" className="h-6 px-2 text-[12px]" onClick={() => setItems((its) => [...its, { ...crearItem(p), cantidad: a.queda }])}>
+                            <Plus /> Agregar
+                          </Button>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
               <ItemsGrid<Linea>
                 items={items}
                 onChange={cambiarItems}
@@ -509,6 +532,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                 listaId={acopio ? undefined : lista}
                 conDescuento={!acopio}
                 ocultarTotales
+                observacionLinea={{ max: 200, plegable: true, etiqueta: "Comentario", placeholder: "Comentario que sale debajo del artículo (ej. Precinto 5514)" }}
                 filtroProductos={filtroProductos}
                 precioDe={acopio ? (p) => precioCongelado(acopio, p.id)?.precio : undefined}
                 precioFijo={acopio ? () => `Precio congelado del acopio el ${formatDate(acopio.fechaCreacion)}` : undefined}
@@ -547,6 +571,8 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                     : []),
                 ]}
                 avisoLinea={(i, p) => {
+                  const ac = acopiados.find((a) => a.productoId === p.id);
+                  if (ac && i.cantidad > ac.queda + 1e-9) return { texto: `Supera lo acopiado: le quedan ${formatQty(ac.queda, p.unidad)} (la diferencia se descuenta del saldo en pesos del acopio)`, tono: "warning" };
                   const disp = posicionEn(posiciones.get(p.id), depositoId).disponible;
                   if (i.cantidad > disp + 1e-9) return { texto: pendiente ? "Sin disponible suficiente: se vende igual y queda pendiente de entrega hasta que ingrese mercadería" : "Sin disponible suficiente: se vende igual; lo que no hay queda pendiente de entrega (se lleva ahora solo lo que hay)", tono: "warning" };
                   const costoU = acopio ? precioCongelado(acopio, p.id)?.costoSnapshot : p.costoPromedio;

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Ban, CalendarDays, CalendarPlus, Copy, Pencil, Printer, Receipt, Truck, Undo2, Wallet } from "lucide-react";
+import { Ban, CalendarDays, CalendarPlus, Copy, Download, Loader2, Pencil, Printer, Receipt, Truck, Undo2, Wallet } from "lucide-react";
 import { CambiarFechaDialog } from "./ventas-listados";
 import { useStore } from "@/store";
 import { useDb, usePuede, useRentabilidadNP } from "@/store/selectors";
@@ -18,7 +18,8 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { CircuitoBadge } from "@/components/shared/circuito-badge";
 import { AdjuntosPanel, ClipContador, useAdjuntos } from "@/components/shared/adjuntos-panel";
 import { HistorialEntidad } from "@/components/shared/historial-entidad";
-import { PrintLayout, PrintPreview, PrintTable } from "@/components/shared/print-layout";
+import { ArticuloImpreso, PrintLayout, PrintPreview, PrintTable } from "@/components/shared/print-layout";
+import { NumeroDescargable, useDescargaPdf } from "@/components/shared/descarga-pdf";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { medir } from "@/capacitacion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -73,6 +74,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
   const [cobrar, setCobrar] = React.useState(false);
   const [devolver, setDevolver] = React.useState(false);
   const [verFactura, setVerFactura] = React.useState<string | null>(null);
+  const descarga = useDescargaPdf();
   const [programar, setProgramar] = React.useState(false);
   const [tab, setTab] = React.useState("articulos");
   const cliente = db.clientes.find((c) => c.id === np.clienteId);
@@ -231,7 +233,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                       const pend = np.estado === "ANULADA" ? 0 : pendienteLinea(i);
                       return (
                         <tr key={i.id} className="h-10 border-t border-border">
-                          <td className="px-3"><span className="mr-1.5 font-mono text-[11px] text-muted">{p?.codigo}</span>{p?.nombre}</td>
+                          <td className="px-3 py-1.5"><span className="mr-1.5 font-mono text-[11px] text-muted">{p?.codigo}</span>{p?.nombre}{i.observacion && <span className="block text-[12px] text-muted">{i.observacion}</span>}</td>
                           <td className="px-3 text-[12px] text-muted">{db.obras.find((o) => o.id === i.obraId)?.nombre ?? "—"}</td>
                           <td className="px-3 text-right tnum">{presentarLinea(i, p).texto}</td>
                           <td className="px-3 text-right tnum">{textoParte(i.entregados, i, p)}</td>
@@ -281,7 +283,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                 {db.comprobantes.filter((c) => np.comprobanteIds.includes(c.id)).map((c) => (
                   <li key={c.id} className="flex items-center gap-3 px-4 py-2.5 text-[13px]">
                     <span className="font-medium">{TIPO_COMPROBANTE_LABEL[c.tipo]}{c.letra ? ` ${c.letra}` : ""}</span>
-                    <span className="font-mono text-[12px]">{c.numero}</span>
+                    <NumeroDescargable numero={c.numero} nombre={`${TIPO_COMPROBANTE_LABEL[c.tipo]} ${c.numero}`} documento={() => <ComprobanteDocumento comprobante={c} />} descarga={descarga} />
                     <span className="flex-1 text-muted">{formatDate(c.fecha)} · saldo {formatMoney(c.saldoPendiente)}</span>
                     <span className="tnum">{formatMoney(c.total)}</span>
                     <StatusBadge tipo="COMPROBANTE" estado={c.estado} />
@@ -344,10 +346,15 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                 </div>
               )}
               {facturas.map((f) => (
-                <button key={f.id} onClick={() => setVerFactura(f.id)} className="flex w-full items-center justify-between rounded-control border border-border px-3 py-2 text-left text-[13px] hover:bg-subtle">
-                  <span><span className="block font-medium">Factura {f.numero}</span><span className="block text-[12px] text-muted">Total {formatMoney(f.total)} · saldo {formatMoney(f.saldoPendiente)}</span></span>
+                <div key={f.id} className="flex w-full items-center gap-2 rounded-control border border-border px-3 py-2 text-[13px]">
+                  <button onClick={() => setVerFactura(f.id)} className="min-w-0 flex-1 text-left hover:underline">
+                    <span className="block font-medium">Factura {f.numero}</span><span className="block text-[12px] text-muted">Total {formatMoney(f.total)} · saldo {formatMoney(f.saldoPendiente)}</span>
+                  </button>
                   <StatusBadge tipo="COMPROBANTE" estado={f.estado} />
-                </button>
+                  <Button size="icon-sm" variant="ghost" aria-label={`Descargar factura ${f.numero} en PDF`} title="Descargar PDF" disabled={!!descarga.generando} onClick={() => descarga.descargar(<ComprobanteDocumento comprobante={f} />, `Factura ${f.numero}`)}>
+                    {descarga.generando === `Factura ${f.numero}` ? <Loader2 className="animate-spin" /> : <Download />}
+                  </Button>
+                </div>
               ))}
               {factura && porFacturar.length > 0 && abierta && <p className="text-[12px] text-warning">Hay artículos agregados sin facturar.</p>}
               {np.cotizacionId && <p className="text-[12px] text-muted">Desde la cotización {db.cotizaciones.find((c) => c.id === np.cotizacionId)?.numero}</p>}
@@ -359,6 +366,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
         </aside>
       </div>
 
+      {descarga.portal}
       <PrintPreview open={imprimir} onOpenChange={setImprimir} titulo={`Nota de pedido ${np.numero}`}>
         <NotaPedidoDocumento np={np} />
       </PrintPreview>
@@ -488,7 +496,7 @@ export function NotaPedidoDocumento({ np }: { np: NotaPedido }) {
         rows={np.items.map((i) => {
           const p = db.productos.find((x) => x.id === i.productoId);
           const l = presentarLinea(i, p);
-          return [p?.codigo, p?.nombre, db.obras.find((o) => o.id === i.obraId)?.nombre ?? "", l.texto, m(l.precio), m(i.subtotal)];
+          return [p?.codigo, <ArticuloImpreso key="a" nombre={p?.nombre} comentario={i.observacion} />, db.obras.find((o) => o.id === i.obraId)?.nombre ?? "", l.texto, m(l.precio), m(i.subtotal)];
         })}
         foot={["", "", "", "", "Total", m(np.total)]}
       />

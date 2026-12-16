@@ -1,6 +1,6 @@
 /** Esquemas de entrada (tupla de argumentos) de las acciones del módulo acopios (clientes). */
 import { z } from "zod";
-import { circuito, fecha, formaPagoAcopio, id, lista, MAX_ITEMS, medioCobro, monto, montoNoNegativo, porcentaje, ref, texto } from "./comunes";
+import { cantidad, circuito, fecha, formaPagoAcopio, id, lista, MAX_ITEMS, medioCobro, monto, montoNoNegativo, porcentaje, ref, texto } from "./comunes";
 
 const acopioInput = z.object({
   clienteId: ref,
@@ -17,6 +17,7 @@ const acopioInput = z.object({
   listaPreciosBaseId: ref,
   unidadNegocioId: ref,
   ajustesPrecio: z.record(z.string().max(100), montoNoNegativo).refine((r) => Object.keys(r).length <= MAX_ITEMS * 20, { message: "Demasiados ajustes" }).optional(),
+  items: lista(z.object({ productoId: ref, cantidad, precio: montoNoNegativo })).optional(),
   observaciones: texto.optional(),
   medios: lista(medioCobro, 50).optional(),
   razonSocialId: ref.optional(),

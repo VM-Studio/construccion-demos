@@ -6,7 +6,7 @@ import { presentarLinea } from "@/lib/lineas";
 import { round2 } from "@/lib/utils";
 import { urlQrArca } from "@/lib/arca-qr";
 import { QrArca } from "@/components/shared/qr-arca";
-import { PrintLayout, PrintTable } from "@/components/shared/print-layout";
+import { ArticuloImpreso, PrintLayout, PrintTable } from "@/components/shared/print-layout";
 import { nombreBanco } from "@/components/shared/multiempresa";
 import { CONDICION_IVA_LABEL, CONDICION_PAGO_LABEL, MEDIO_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
@@ -123,7 +123,7 @@ export function ComprobanteDocumento({ comprobante: c }: { comprobante: Comproba
   // F1 cargada con su número de otro sistema (Colppy): el CAE está en el original.
   const externa = c.circuito === 1 && c.arcaEstado === "NO_APLICA" && c.estado !== "ANULADO";
   const leyenda = c.estado === "ANULADO" ? "ANULADO" : c.circuito === 2 ? "Documento interno" : autorizado ? "Factura electrónica" : externa ? "Emitida en otro sistema" : "Pendiente de autorización ARCA";
-  const items: { productoId: string; cantidad: number; precioUnitario: number; descuentoPct?: number; unidadVenta?: Unidad; cantidadVenta?: number }[] = c.items ?? [];
+  const items: { id?: string; productoId: string; cantidad: number; precioUnitario: number; descuentoPct?: number; unidadVenta?: Unidad; cantidadVenta?: number; observacion?: string }[] = c.items ?? [];
   const cli = db.clientes.find((x) => x.id === c.clienteId);
   // Descuento general de la venta: las líneas suman más que el neto facturado.
   const sumaLineas = round2(items.reduce((a, i) => a + presentarLinea(i, prod(i.productoId)).importe, 0));
@@ -158,7 +158,9 @@ export function ComprobanteDocumento({ comprobante: c }: { comprobante: Comproba
           rows={items.map((i) => {
             const p = prod(i.productoId);
             const l = presentarLinea(i, p);
-            return [p?.codigo, p?.nombre, l.texto, formatMoney(l.precio), `${i.descuentoPct ?? 0} %`, formatMoney(l.importe)];
+            // El comentario de la línea (ej. "Precinto 5514"); facturas viejas lo toman de la nota de pedido.
+            const comentario = i.observacion ?? pedido?.items.find((x) => x.id === i.id)?.observacion;
+            return [p?.codigo, <ArticuloImpreso key="a" nombre={p?.nombre} comentario={comentario} />, l.texto, formatMoney(l.precio), `${i.descuentoPct ?? 0} %`, formatMoney(l.importe)];
           })}
         />
       ) : (

@@ -75,11 +75,15 @@ function useDocumento(pathname: string): string | undefined {
 
 /** Breadcrumb Módulo / Página / Documento. */
 function Breadcrumb() {
-  const { modulo, pagina, pathname } = useModuloActual();
+  const { modulo, pagina, pathname, cliente } = useModuloActual();
   const doc = useDocumento(pathname);
   const crumbs: { label: string; href?: string }[] = [];
   if (pathname === "/inicio") crumbs.push({ label: "Módulos" });
-  else {
+  else if (cliente) {
+    // Documento abierto desde un cliente: Clientes › el cliente › el documento.
+    crumbs.push({ label: "Clientes", href: "/clientes" }, { label: cliente.nombre, href: cliente.url });
+    if (doc) crumbs.push({ label: doc });
+  } else {
     if (modulo) crumbs.push({ label: modulo.nombre, href: modulo.paginas[0].href });
     if (pagina) crumbs.push({ label: pagina.nombre, href: pagina.href });
     if (doc && pagina && pathname !== pagina.href.split("?")[0]) crumbs.push({ label: doc });

@@ -35,7 +35,7 @@ export function SidebarNav({ colapsado = false, onNavigate }: { colapsado?: bool
   const setModulo = useStore((s) => s.setModuloActivo);
   const sucursales = useDb().sucursales;
   const visibles = useModulosVisibles();
-  const { modulo, pagina, pathname, search } = useModuloActual();
+  const { modulo, pagina, pathname, search, cliente } = useModuloActual();
   const enInicio = pathname === "/inicio";
 
   const irModulo = (id: string) => {
@@ -80,7 +80,16 @@ export function SidebarNav({ colapsado = false, onNavigate }: { colapsado?: bool
             )}
             <ul className="flex flex-col gap-0.5" data-tour="sidebar-paginas">
               {modulo.paginas.map((pg) => (
-                <li key={pg.id}>{link(pg.href, pg.nombre, PaginaIcono, pagina?.id === pg.id && coincidencia(pg, pathname, search) > 0)}</li>
+                <li key={pg.id}>
+                  {link(pg.href, pg.nombre, PaginaIcono, pagina?.id === pg.id && (!!cliente || coincidencia(pg, pathname, search) > 0))}
+                  {/* Documento abierto desde un cliente: el cliente queda a mano, debajo de Clientes. */}
+                  {cliente && pg.id === "clientes" && !colapsado && (
+                    <Link href={cliente.url} onClick={onNavigate} className="ml-7 mt-0.5 flex h-8 items-center gap-1.5 rounded-control px-2 text-[12.5px] font-medium text-ink hover:bg-subtle" title={`Volver a ${cliente.nombre}`}>
+                      <ArrowLeft className="size-3.5 shrink-0 text-muted" />
+                      <span className="truncate">{cliente.nombre}</span>
+                    </Link>
+                  )}
+                </li>
               ))}
             </ul>
             <div className="my-4 border-t border-border" />

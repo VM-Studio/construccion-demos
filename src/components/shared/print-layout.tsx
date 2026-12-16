@@ -71,6 +71,16 @@ export function PrintLayout({
   );
 }
 
+/** Nombre del artículo con su comentario debajo (ej. "Precinto 5514"), como en las facturas de Colppy. */
+export function ArticuloImpreso({ nombre, comentario }: { nombre?: React.ReactNode; comentario?: string }) {
+  return (
+    <>
+      {nombre}
+      {comentario && <span className="block text-[10px] font-medium">{comentario}</span>}
+    </>
+  );
+}
+
 /** Tabla limpia para documentos impresos. */
 export function PrintTable({ head, rows, foot, className }: { head: React.ReactNode[]; rows: React.ReactNode[][]; foot?: React.ReactNode[]; className?: string }) {
   return (

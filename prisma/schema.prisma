@@ -644,12 +644,14 @@ model Acopio {
   listaPreciosBaseId String
   unidadNegocioId    String
   preciosCongelados  PrecioCongelado[]
+  /// Artículos que acopia (ej. 200 bolsas de cemento), opcional: el importe sale de acá.
+  items              ItemAcopio[]
   comprobanteIds     String[]
   reciboIds          String[]
   estado             EstadoAcopio
   observaciones      String?
   /// Razón social (multiempresa) elegida a mano.
-  razonSocialId String?
+  razonSocialId      String?
   creadoEn           DateTime          @default(now())
   actualizadoEn      DateTime          @updatedAt
 
@@ -667,6 +669,18 @@ model PrecioCongelado {
   productoId    String
   precio        Decimal @db.Decimal(14, 2)
   costoSnapshot Decimal @db.Decimal(14, 4)
+
+  @@index([acopioId])
+}
+
+model ItemAcopio {
+  id         String  @id @default(cuid())
+  acopioId   String
+  acopio     Acopio  @relation(fields: [acopioId], references: [id], onDelete: Cascade)
+  orden      Int
+  productoId String
+  cantidad   Decimal @db.Decimal(14, 3)
+  precio     Decimal @db.Decimal(14, 2)
 
   @@index([acopioId])
 }
@@ -743,7 +757,7 @@ model ItemCotizacion {
   /// Unidad en la que se vendió (si es la alternativa del artículo, ej. TN).
   unidadVenta           Unidad?
   /// Cantidad tal como se vendió en `unidadVenta` (ej. 50 barras de un hierro que se lleva en TN): el importe sale de acá.
-  cantidadVenta         Decimal?    @db.Decimal(14, 3)
+  cantidadVenta         Decimal?   @db.Decimal(14, 3)
   /// Observación opcional de la línea que ve el cliente en la cotización.
   observacion           String?
 
@@ -819,7 +833,9 @@ model ItemNP {
   subtotal              Decimal    @db.Decimal(14, 2)
   unidadVenta           Unidad?
   /// Cantidad tal como se vendió en `unidadVenta` (ej. 50 barras de un hierro que se lleva en TN): el importe sale de acá.
-  cantidadVenta         Decimal?    @db.Decimal(14, 3)
+  cantidadVenta         Decimal?   @db.Decimal(14, 3)
+  /// Comentario de la línea (ej. "Precinto 5514"): sale debajo del artículo en la NP, la factura y el remito.
+  observacion           String?
 
   @@index([notaPedidoId])
   @@index([productoId])
@@ -1135,7 +1151,7 @@ model AcopioProveedor {
   tipoCambioAplicado   Decimal?                 @db.Decimal(14, 4)
   tipoCambioFecha      DateTime?
   /// Razón social (multiempresa) elegida a mano.
-  razonSocialId String?
+  razonSocialId        String?
   creadoEn             DateTime                 @default(now())
   actualizadoEn        DateTime                 @updatedAt
 
@@ -1234,6 +1250,8 @@ model ItemComprobante {
   unidadVenta           Unidad?
   /// Cantidad tal como se vendió en `unidadVenta` (ej. 50 barras de un hierro que se lleva en TN): el importe sale de acá.
   cantidadVenta         Decimal?    @db.Decimal(14, 3)
+  /// Comentario de la línea, copiado de la nota de pedido.
+  observacion           String?
 
   @@index([comprobanteId])
 }

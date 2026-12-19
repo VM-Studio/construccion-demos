@@ -12,6 +12,8 @@ import type { Producto, Unidad } from "@/domain/types";
 import { siguienteCodigoProducto } from "@/domain/productos";
 import { markupsEfectivos, markupsSospechosos, mensajeNombreRepetido, nombreRepetidoEnRubro, preciosParaCosto, siguientesCodigos } from "@/domain/duplicar";
 import type { CampoDuplicar } from "@/store/types";
+import type { VinculoPresentacion } from "@/store/slices/catalogo";
+import { ProductoPicker } from "@/components/shared/producto-picker";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SerieDialog } from "./serie-dialog";
 import { calcularPrecioDesdeMarkup, markupEfectivo } from "@/domain/precios";
@@ -222,6 +224,16 @@ function TabGeneral({
     return { ...vacio(rubroInicial, siguienteCodigoProducto(rubroInicial, db.productos, db.rubros)), proveedorHabitualId: proveedorRecordado };
   };
   const [f, setF] = React.useState<Form>(inicial);
+  // Bolsones / bolsitas que se arman con este material (se guardan junto con el artículo, solo si se tocaron).
+  const vinculosIniciales = React.useCallback(
+    (): VinculoPresentacion[] => (producto ? presentacionesDe(producto.id, db.productos).map((p) => ({ productoId: p.id, cantidad: p.presentacionCantidad ?? 0, unidad: p.presentacionUnidad ?? "KG" })) : []),
+    [producto, db.productos],
+  );
+  const [vinculos, setVinculos] = React.useState<VinculoPresentacion[]>(vinculosIniciales);
+  const [vinculosTocados, setVinculosTocados] = React.useState(false);
+  React.useEffect(() => {
+    if (!vinculosTocados) setVinculos(vinculosIniciales());
+  }, [vinculosIniciales, vinculosTocados]);
   // Precios del duplicado: los del origen o recalculados con su markup efectivo si cambia el costo.
   const listas = db.listasPrecios.filter((l) => !l.clienteId);
   const markups = React.useMemo(() => (origen ? markupsEfectivos(origen, db.precios, listas) : {}), [origen, db.precios, listas]);
@@ -312,7 +324,7 @@ function TabGeneral({
     } else {
       // Con costo en USD, el costo en pesos lo calcula el servidor con su dólar vigente.
       const data = { ...f, monedaCosto: f.monedaCosto ?? "ARS", costoUSD: enUSD ? f.costoUSD : undefined, costoPromedio: producto ? f.costoPromedio : f.costoPromedio || f.costoUltimo, marca: f.marca || undefined, codigoBarras: f.codigoBarras || undefined };
-      r = await medir(accionId, { productoIds: producto ? [producto.id] : [], proveedorId: f.proveedorHabitualId }, () => guardar(data, producto?.id));
+      r = await medir(accionId, { productoIds: producto ? [producto.id] : [], proveedorId: f.proveedorHabitualId }, () => guardar(data, producto?.id, vinculosTocados ? vinculos : undefined));
     }
     if (r.ok) {
       if (!producto) recordar(f.rubroId, f.proveedorHabitualId);
@@ -403,7 +415,17 @@ function TabGeneral({
         factorAlternativa={f.factorAlternativa}
         onChange={(u, fa) => setF((x) => ({ ...x, unidadAlternativa: u, factorAlternativa: fa }))}
       />
-      <SueltosCampos ro={ro} productoId={producto?.id} f={f} onChange={(patch) => setF((x) => ({ ...x, ...patch }))} />
+      <SueltosCampos
+        ro={ro}
+        productoId={producto?.id}
+        f={f}
+        onChange={(patch) => setF((x) => ({ ...x, ...patch }))}
+        vinculos={origen ? undefined : vinculos}
+        onVinculos={(v) => {
+          setVinculos(v);
+          setVinculosTocados(true);
+        }}
+      />
       <div className="grid gap-4 sm:grid-cols-3">
         <FormField label="Proveedor habitual" className="sm:col-span-2">
           <div className={cn("flex items-center gap-1", resaltar("proveedorHabitualId"))}>
@@ -982,11 +1004,16 @@ function SueltosCampos({
   productoId,
   f,
   onChange,
+  vinculos,
+  onVinculos,
 }: {
   ro: boolean;
   productoId?: string;
   f: Pick<Producto, "nombre" | "unidad" | "pesoKg" | "unidadAlternativa" | "factorAlternativa" | "conversiones" | "presentacionDeId" | "presentacionCantidad" | "presentacionUnidad">;
   onChange: (patch: Partial<Producto>) => void;
+  /** Bolsones / bolsitas vinculados desde este material (sin definir al duplicar: no se editan ahí). */
+  vinculos?: VinculoPresentacion[];
+  onVinculos: (v: VinculoPresentacion[]) => void;
 }) {
   const db = useDb();
   const posiciones = usePosiciones();
@@ -1004,6 +1031,7 @@ function SueltosCampos({
   // La calculadora trabaja con el artículo guardado (o con su material, si es una presentación).
   const calcId = productoId ?? f.presentacionDeId;
   const stockDe = (id: string) => posiciones.get(id)?.fisico ?? 0;
+  const materiales = db.productos.filter((p) => p.activo && !p.presentacionDeId && p.id !== productoId && ["M3", "TN", "KG"].includes(p.unidad));
 
   return (
     <div className="rounded-card border border-border p-3">
@@ -1018,7 +1046,7 @@ function SueltosCampos({
       {porPeso && kgBase > 0 && (
         <p className="mt-2 text-[12px] text-muted">
           Por el peso: 1 tonelada = {formatQty(Math.round((1000 / kgBase) * 1000) / 1000, f.unidad)}
-          {f.unidad !== "KG" && <> · 1 kg = {formatQty(Math.round((1 / kgBase) * 100000) / 100000, f.unidad)}</>}. Se puede cargar en toneladas o kilos en compras y ventas.
+          {f.unidad === "M3" && <> · 1 m³ = {formatQty(kgBase, "KG")}</>}. Se puede cargar en toneladas o kilos en compras y ventas.
         </p>
       )}
       {granel && f.unidad === "M3" && !(f.pesoKg ?? 0) && <p className="mt-2 text-[12px] text-warning">Cargá el peso por m³ (ej. 1.400 kg la arena) para comprar en toneladas y armar bolsones por kilo.</p>}
@@ -1049,7 +1077,72 @@ function SueltosCampos({
         )}
       </div>
 
-      {propias.length === 0 && (
+      {/* Material a granel: desde acá se le vinculan sus bolsones y bolsitas. */}
+      {vinculos && granel && !esPresentacion && (
+        <div className="mt-3 border-t border-border pt-3 text-[13px]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-medium">Bolsones y bolsitas que se arman con {f.nombre.trim() || "este material"}</div>
+              <div className="text-[12px] text-muted">Elegí el artículo (ej. Bolsón de piedra) y cuánto material lleva cada uno.</div>
+            </div>
+            {propias.length > 0 && <Link className="text-[12px] underline underline-offset-2" href="/stock/sueltos">Armar bolsones y ver lo que se vende</Link>}
+          </div>
+          {vinculos.length > 0 && (
+            <ul className="mt-2 space-y-2">
+              {vinculos.map((v, i) => {
+                const pr = db.productos.find((p) => p.id === v.productoId);
+                const c = contenidoEnBase({ presentacionCantidad: v.cantidad, presentacionUnidad: v.unidad }, { ...f, id: productoId ?? "nuevo" });
+                const set = (patch: Partial<VinculoPresentacion>) => onVinculos(vinculos.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+                return (
+                  <li key={v.productoId} className="rounded-control border border-border p-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 flex-1 font-medium">
+                        {pr ? (
+                          <>
+                            <span className="font-mono text-[11px] text-muted">{pr.codigo}</span> {pr.nombre}
+                          </>
+                        ) : (
+                          "Artículo eliminado"
+                        )}
+                      </span>
+                      <span className="text-muted">contiene</span>
+                      <NumberInput aria-label={`Contenido de ${pr?.nombre ?? "la presentación"}`} disabled={ro} value={v.cantidad} min={0} onValueChange={(n) => set({ cantidad: n })} className="h-8 w-24" />
+                      <select aria-label={`Unidad del contenido de ${pr?.nombre ?? "la presentación"}`} disabled={ro} value={v.unidad} onChange={(e) => set({ unidad: e.target.value as Unidad })} className="h-8 rounded-control border border-border-strong bg-surface px-1 text-[12px]">
+                        {UNIDADES_CONTENIDO.map((u) => <option key={u} value={u}>{nombreUnidad(u)}</option>)}
+                      </select>
+                      {!ro && (
+                        <Button variant="ghost" size="icon-sm" aria-label={`Desvincular ${pr?.nombre ?? "la presentación"}`} onClick={() => onVinculos(vinculos.filter((_, j) => j !== i))}>
+                          <Trash2 className="text-muted" />
+                        </Button>
+                      )}
+                    </div>
+                    <p className={cn("mt-1 text-[12px]", c && v.cantidad > 0 ? "text-muted" : "text-warning")}>
+                      {!(v.cantidad > 0)
+                        ? "Indicá cuánto material contiene (ej. 900 kg)."
+                        : c
+                          ? `Cada uno usa ${formatQty(Math.round(c * 10000) / 10000, f.unidad)} de ${f.nombre.trim() || "este material"}${pr ? ` · stock ${formatQty(stockDe(pr.id), pr.unidad)}` : ""}${pr?.presentacionDeId && pr.presentacionDeId !== productoId ? ` · hoy se arma con ${db.productos.find((x) => x.id === pr.presentacionDeId)?.nombre ?? "otro material"}: pasa a este` : ""}.`
+                          : `No se puede pasar ${nombreUnidad(v.unidad)} a ${nombreUnidad(f.unidad)}: cargá arriba el peso por ${nombreUnidad(f.unidad)}.`}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {!ro && (
+            <ProductoPicker
+              className="mt-2"
+              label="Vincular bolsón o bolsita"
+              permitirAlta={false}
+              excluir={new Set([...(productoId ? [productoId] : []), ...vinculos.map((v) => v.productoId)])}
+              filtro={(p) => !presentacionesDe(p.id, db.productos).length}
+              onSelect={(p) => onVinculos([...vinculos, { productoId: p.id, cantidad: p.presentacionCantidad ?? (f.unidad === "M3" && !(f.pesoKg ?? 0) ? 1 : 900), unidad: p.presentacionUnidad ?? (f.unidad === "M3" && !(f.pesoKg ?? 0) ? "M3" : "KG") }])}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Bolsón / bolsita: se elige el material a granel con que se arma. */}
+      {propias.length === 0 && !(vinculos?.length) && (!granel || esPresentacion || !vinculos) && (
         <div className="mt-3 border-t border-border pt-3">
           <label className="flex items-center gap-2 text-[13px] font-medium">
             <Switch
@@ -1065,9 +1158,9 @@ function SueltosCampos({
                 <Select
                   disabled={ro}
                   value={f.presentacionDeId ?? ""}
-                  placeholder="Elegí el material (ej. Arena)"
+                  placeholder={materiales.length ? "Elegí el material (ej. Arena)" : "No hay materiales a granel cargados"}
                   onValueChange={(v) => onChange({ presentacionDeId: v })}
-                  options={db.productos.filter((p) => p.activo && !p.presentacionDeId && p.id !== productoId && ["M3", "TN", "KG"].includes(p.unidad)).map((p) => ({ value: p.id, label: `${p.nombre} (${nombreUnidad(p.unidad)})` }))}
+                  options={materiales.map((p) => ({ value: p.id, label: `${p.nombre} (${nombreUnidad(p.unidad)})` }))}
                 />
               </FormField>
               <FormField label="Contiene">
@@ -1078,6 +1171,11 @@ function SueltosCampos({
                   </select>
                 </div>
               </FormField>
+              {!materiales.length && (
+                <p className="text-[12px] text-muted sm:col-span-2">
+                  Primero dá de alta el material a granel (ej. Piedra a granel, en m³ o toneladas). También se puede vincular desde la ficha del material, en &quot;Bolsones y bolsitas que se arman con…&quot;.
+                </p>
+              )}
               {material && (
                 <p className={cn("text-[12px] sm:col-span-2", contenido ? "text-muted" : "text-warning")}>
                   {contenido
@@ -1090,7 +1188,8 @@ function SueltosCampos({
         </div>
       )}
 
-      {propias.length > 0 && (
+      {/* Al duplicar no se editan los vínculos: solo se muestran. */}
+      {!vinculos && propias.length > 0 && (
         <div className="mt-3 border-t border-border pt-3 text-[13px]">
           <div className="mb-1 flex justify-between gap-2">
             <span className="font-medium">Se arma en</span>

@@ -1009,6 +1009,29 @@ console.log("\nAjustes 16/12: factura de proveedor con IVA, percepciones y plazo
   check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
 }
 
+console.log("\nAjustes 19/12: vincular bolsones desde la ficha del material a granel");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const base = m.db.productos.find((p) => p.unidadNegocioId === "un_cor")!;
+  const comun = { rubroId: base.rubroId, unidadNegocioId: base.unidadNegocioId, costoUltimo: 1000, costoPromedio: 1000, fechaUltimoCosto: new Date().toISOString(), stockMinimo: 0, activo: true };
+  const bolsonId = paso("Alta del bolsón (unidad)", m.guardarProducto({ ...comun, codigo: "TEST-BOL", nombre: "Bolsón piedra prueba", unidad: "UN" }));
+  const piedraId = paso("Alta de la piedra a granel con su bolsón", m.guardarProducto({ ...comun, codigo: "TEST-PIE", nombre: "Piedra a granel prueba", unidad: "M3", pesoKg: 1400 }, undefined, [{ productoId: bolsonId, cantidad: 900, unidad: "KG" }]));
+  const bol = () => m.db.productos.find((p) => p.id === bolsonId)!;
+  check("El bolsón queda vinculado a la piedra (900 kg)", bol().presentacionDeId === piedraId && bol().presentacionCantidad === 900 && bol().presentacionUnidad === "KG");
+  const piedra = m.db.productos.find((p) => p.id === piedraId)!;
+  paso("Cambiar el contenido a 1 m³", m.guardarProducto(piedra, piedraId, [{ productoId: bolsonId, cantidad: 1, unidad: "M3" }]));
+  check("Contenido actualizado", bol().presentacionCantidad === 1 && bol().presentacionUnidad === "M3");
+  rechaza("No se vincula el mismo material", m.guardarProducto(piedra, piedraId, [{ productoId: piedraId, cantidad: 1, unidad: "M3" }]));
+  rechaza("Sin el peso por m³ no se pasa de kg a m³", m.guardarProducto({ ...piedra, pesoKg: undefined }, piedraId, [{ productoId: bolsonId, cantidad: 900, unidad: "KG" }]));
+  paso("Guardar sin tocar los bolsones no los cambia", m.guardarProducto(piedra, piedraId));
+  check("Sigue vinculado", bol().presentacionDeId === piedraId);
+  paso("Quitar el bolsón", m.guardarProducto(piedra, piedraId, []));
+  check("El bolsón queda suelto", !bol().presentacionDeId && bol().presentacionCantidad === undefined);
+  const res = verificarIntegridad(m.db);
+  check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
+}
+
 if (fallas) {
   console.error(`\n✘ ${fallas} verificaciones fallaron.\n`);
   process.exit(1);

@@ -30,7 +30,7 @@ import { Segmented } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetBody, SheetHeader } from "@/components/ui/sheet";
 import { formatDate, formatMoney, formatPercent, formatQty } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { cn, newId } from "@/lib/utils";
@@ -742,12 +742,13 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
       </Dialog>
       <Sheet open={!!verPendientes} onOpenChange={(v) => !v && setVerPendientes(null)}>
         <SheetContent side="right" width={960} title={`Pendiente de entrega · ${prod(verPendientes ?? "")?.nombre ?? ""} · ${db.depositos.find((d) => d.id === depositoId)?.nombre}`}>
-          <div className="p-4">
+          <SheetHeader titulo="Pendiente de entrega" subtitulo={`${prod(verPendientes ?? "")?.nombre ?? ""} · ${db.depositos.find((d) => d.id === depositoId)?.nombre ?? ""}`} />
+          <SheetBody className="p-4">
             <PendientesTabla lineas={lineasProductoBloqueo} mostrarCliente bare />
             <p className="mt-3 text-[12px] text-muted">
               Para liberar disponible podés entregar estas ventas o <Link href="/compras/ordenes" className="underline">reponer mercadería</Link>.
             </p>
-          </div>
+          </SheetBody>
         </SheetContent>
       </Sheet>
     </div>

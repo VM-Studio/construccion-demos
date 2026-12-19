@@ -13,7 +13,7 @@ import { VacioGuiado } from "@/components/shared/vacio-guiado";
 import { Select } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetBody, SheetHeader } from "@/components/ui/sheet";
 import { formatDate, formatMoney, formatNumber, formatQty, unidadCorta } from "@/lib/format";
 import { aCSV, cn, descargarArchivo } from "@/lib/utils";
 import { PendientesTabla } from "@/components/modulos/ventas/pendientes-tabla";
@@ -29,12 +29,13 @@ export function PendienteProductoSheet({ productoId, depositoId, onClose }: { pr
   return (
     <Sheet open={!!productoId} onOpenChange={(v) => !v && onClose()}>
       <SheetContent side="right" width={960} title={`Pendiente de entrega · ${p?.nombre ?? ""} · ${depositoId ? db.depositos.find((d) => d.id === depositoId)?.nombre : "todos los depósitos"}`}>
-        <div className="p-4">
+        <SheetHeader titulo="Pendiente de entrega" subtitulo={`${p?.nombre ?? ""} · ${depositoId ? db.depositos.find((d) => d.id === depositoId)?.nombre : "todos los depósitos"}`} />
+        <SheetBody className="p-4">
           <p className="mb-3 text-[13px] text-muted">
             {formatQty(lineas.reduce((a, l) => a + l.pendiente, 0), p?.unidad ?? "UN")} vendidas o retiradas de acopio que todavía están en el depósito. Programá la entrega o abrí la nota de pedido.
           </p>
           <PendientesTabla lineas={lineas} mostrarCliente bare vacio="Sin pendientes para este artículo" />
-        </div>
+        </SheetBody>
       </SheetContent>
     </Sheet>
   );
@@ -55,7 +56,8 @@ function EnTransitoSheet({ productoId, depositoId, onClose }: { productoId: stri
   return (
     <Sheet open={!!productoId} onOpenChange={(v) => !v && onClose()}>
       <SheetContent side="right" width={640} title={`En tránsito · ${p?.nombre ?? ""}`}>
-        <div className="space-y-4 p-4 text-[13px]">
+        <SheetHeader titulo="En tránsito" subtitulo={p?.nombre} />
+        <SheetBody className="space-y-4 p-4 text-[13px]">
           <div>
             <h3 className="mb-2 font-semibold">Órdenes de compra confirmadas</h3>
             {ocs.length ? (
@@ -92,7 +94,7 @@ function EnTransitoSheet({ productoId, depositoId, onClose }: { productoId: stri
               <p className="text-muted">Ninguno.</p>
             )}
           </div>
-        </div>
+        </SheetBody>
       </SheetContent>
     </Sheet>
   );

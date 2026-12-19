@@ -3,7 +3,7 @@ import { opcionesVendedor } from "@/domain/vendedores";
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Boxes, Eye, Plus, Printer } from "lucide-react";
+import { Boxes, Check, Eye, Plus, Printer, Search } from "lucide-react";
 import { useStore } from "@/store";
 import { useDb, useUsuario } from "@/store/selectors";
 import type { Circuito, FormaPagoAcopio } from "@/domain/types";
@@ -23,10 +23,10 @@ import { Select } from "@/components/ui/select";
 import { Segmented } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader } from "@/components/ui/sheet";
 import { formatDate, formatMoney, formatQty } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
-import { cn, newId } from "@/lib/utils";
+import { cn, newId, normalizar } from "@/lib/utils";
 import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
 import { AvisoFaltantes } from "@/components/shared/aviso-faltantes";
 import { medir } from "@/capacitacion";
@@ -65,6 +65,7 @@ export function AcopioNuevo() {
   const [obs, setObs] = React.useState("");
   const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>();
   const [verPrecios, setVerPrecios] = React.useState(false);
+  const [buscarPrecio, setBuscarPrecio] = React.useState("");
   const [nuevaObra, setNuevaObra] = React.useState(false);
   const [creado, setCreado] = React.useState<{ id: string; comprobanteId: string } | null>(null);
   const [cobrar, setCobrar] = React.useState(false);
@@ -85,6 +86,7 @@ export function AcopioNuevo() {
   };
 
   const productos = db.productos.filter((p) => p.activo && p.unidadNegocioId === un);
+  const productosVistos = buscarPrecio.trim() ? productos.filter((p) => normalizar(`${p.codigo} ${p.nombre}`).includes(normalizar(buscarPrecio.trim()))) : productos;
   const precioHoy = (pid: string) => db.precios.find((p) => p.productoId === pid && p.listaPreciosId === lista)?.precio ?? 0;
   const conIIBB = Math.round(importe * (1 + (iibb || 0) / 100) * 100) / 100;
   const conPrecio = productos.filter((p) => precioHoy(p.id) > 0).length;
@@ -246,24 +248,42 @@ export function AcopioNuevo() {
 
       <Sheet open={verPrecios} onOpenChange={setVerPrecios}>
         <SheetContent side="right" width={760} title={`Precios a congelar · ${db.unidadesNegocio.find((u) => u.id === un)?.nombre} · ${db.listasPrecios.find((l) => l.id === lista)?.nombre}`}>
-          <div className="p-4">
-            <p className="mb-3 text-[12px] text-muted">Podés ajustar manualmente algún precio antes de congelar (queda auditado).</p>
+          <SheetHeader titulo="Precios a congelar" subtitulo={`${db.unidadesNegocio.find((u) => u.id === un)?.nombre ?? ""} · lista ${db.listasPrecios.find((l) => l.id === lista)?.nombre ?? ""} · ${productos.length} artículos`}>
+            <p className="mt-2 text-[12px] text-muted">Se congela toda la lista. Podés ajustar manualmente algún precio antes de congelar (queda auditado).</p>
+            <div className="relative mt-3">
+              <Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-disabled" />
+              <Input aria-label="Buscar artículo" placeholder="Buscar por código o artículo" value={buscarPrecio} onChange={(e) => setBuscarPrecio(e.target.value)} className="pl-8" />
+            </div>
+          </SheetHeader>
+          <SheetBody>
             <table className="w-full text-[12.5px]">
-              <thead className="sticky top-0 bg-[#F0EFEB] text-[11.5px] text-muted">
-                <tr><th className="h-8 px-2 text-left font-medium">Código</th><th className="h-8 px-2 text-left font-medium">Artículo</th><th className="h-8 px-2 text-right font-medium">Precio hoy</th><th className="h-8 w-[150px] px-2 text-right font-medium">A congelar</th></tr>
+              <thead className="sticky top-0 z-[1] bg-subtle text-[11.5px] text-muted">
+                <tr><th className="h-8 px-2 pl-4 text-left font-medium">Código</th><th className="h-8 px-2 text-left font-medium">Artículo</th><th className="h-8 px-2 text-right font-medium">Precio hoy</th><th className="h-8 w-[150px] px-2 pr-4 text-right font-medium">A congelar</th></tr>
               </thead>
               <tbody>
-                {productos.map((p) => (
+                {productosVistos.map((p) => (
                   <tr key={p.id} className="border-t border-border">
-                    <td className="px-2 py-1 font-mono text-[11px]">{p.codigo}</td>
+                    <td className="px-2 py-1 pl-4 font-mono text-[11px]">{p.codigo}</td>
                     <td className="px-2 py-1">{p.nombre}</td>
                     <td className="px-2 py-1 text-right text-muted tnum">{formatMoney(precioHoy(p.id))}</td>
-                    <td className="px-2 py-1">{articulos.some((i) => i.productoId === p.id) ? <div className="text-right font-medium tnum" title="Precio del artículo acopiado">{formatMoney(articulos.find((i) => i.productoId === p.id)?.precio ?? 0)}</div> : <NumberInput aria-label={`Precio a congelar de ${p.nombre}`} value={ajustes[p.id] ?? precioHoy(p.id)} min={0} onValueChange={(v) => setAjustes((a) => (v === precioHoy(p.id) ? Object.fromEntries(Object.entries(a).filter(([k]) => k !== p.id)) : { ...a, [p.id]: v }))} className={cn("h-7", ajustes[p.id] !== undefined && "border-accent")} />}</td>
+                    <td className="px-2 py-1 pr-4">{articulos.some((i) => i.productoId === p.id) ? <div className="text-right font-medium tnum" title="Precio del artículo acopiado">{formatMoney(articulos.find((i) => i.productoId === p.id)?.precio ?? 0)}</div> : <NumberInput aria-label={`Precio a congelar de ${p.nombre}`} value={ajustes[p.id] ?? precioHoy(p.id)} min={0} onValueChange={(v) => setAjustes((a) => (v === precioHoy(p.id) ? Object.fromEntries(Object.entries(a).filter(([k]) => k !== p.id)) : { ...a, [p.id]: v }))} className={cn("h-7", ajustes[p.id] !== undefined && "border-accent")} />}</td>
                   </tr>
                 ))}
+                {!productosVistos.length && (
+                  <tr><td colSpan={4} className="px-4 py-6 text-center text-muted">{productos.length ? "Ningún artículo coincide con la búsqueda." : "Esta unidad de negocio no tiene artículos activos."}</td></tr>
+                )}
               </tbody>
             </table>
-          </div>
+          </SheetBody>
+          <SheetFooter className="justify-between">
+            <span className="text-[12px] text-muted tnum">
+              {conPrecio} de {productos.length} con precio{Object.keys(ajustes).length ? ` · ${Object.keys(ajustes).length} ajustados` : ""}
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {Object.keys(ajustes).length > 0 && <Button variant="ghost" onClick={() => setAjustes({})}>Volver a los precios de hoy</Button>}
+              <Button onClick={() => setVerPrecios(false)}><Check /> Aceptar precios</Button>
+            </div>
+          </SheetFooter>
         </SheetContent>
       </Sheet>
       {clienteId && <NuevaObraDialog clienteId={clienteId} open={nuevaObra} onOpenChange={setNuevaObra} onCreada={(id) => setObraIds((x) => [...x, id])} />}

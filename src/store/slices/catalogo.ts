@@ -14,6 +14,42 @@ export type ProductoInput = Omit<Producto, "id" | "creadoEn" | "actualizadoEn">;
 export type ProveedorInput = Omit<Proveedor, "id" | "creadoEn" | "actualizadoEn">;
 export type ClienteInput = Omit<Cliente, "id" | "creadoEn" | "actualizadoEn">;
 
+/** Bolsón / bolsita vinculado desde la ficha del material a granel (ej. Bolsón piedra = 900 kg de Piedra a granel). */
+export interface VinculoPresentacion {
+  productoId: string;
+  cantidad: number;
+  unidad: Producto["unidad"];
+}
+
+/**
+ * Deja como presentaciones de `material` exactamente las de `vinculos`: desvincula las que ya no
+ * están y vincula (o cambia el contenido de) las nuevas. Cada una se valida como si se guardara
+ * desde su propia ficha.
+ */
+function vincularPresentaciones(tx: Tx, material: Producto, vinculos: VinculoPresentacion[]) {
+  if (vinculos.length && material.presentacionDeId) throw new ErrorNegocio(`${material.nombre} es una presentación: no puede tener bolsones o bolsitas propios.`);
+  const vistos = new Set<string>();
+  for (const v of vinculos) {
+    if (vistos.has(v.productoId)) throw new ErrorNegocio("Hay un bolsón o bolsita repetido.");
+    vistos.add(v.productoId);
+  }
+  for (const p of tx.get("productos").filter((x) => x.presentacionDeId === material.id && !vistos.has(x.id))) {
+    tx.patch("productos", p.id, { presentacionDeId: undefined, presentacionCantidad: undefined, presentacionUnidad: undefined });
+    tx.auditar("Editó producto", "Producto", p.id, `${p.nombre}: ya no se arma con ${material.nombre}`);
+  }
+  for (const v of vinculos) {
+    const p = tx.must("productos", v.productoId);
+    if (p.id === material.id) throw new ErrorNegocio("Un artículo no puede ser presentación de sí mismo.");
+    const iguales = p.presentacionDeId === material.id && p.presentacionCantidad === v.cantidad && p.presentacionUnidad === v.unidad;
+    if (iguales) continue;
+    const data = { ...p, presentacionDeId: material.id, presentacionCantidad: v.cantidad, presentacionUnidad: v.unidad };
+    const err = errorConversiones(data, tx.get("productos"));
+    if (err) throw new ErrorNegocio(`${p.nombre}: ${err}`);
+    tx.patch("productos", p.id, { presentacionDeId: material.id, presentacionCantidad: v.cantidad, presentacionUnidad: v.unidad });
+    tx.auditar("Editó producto", "Producto", p.id, `${p.nombre}: se arma con ${v.cantidad} ${v.unidad} de ${material.nombre}`);
+  }
+}
+
 /** Lo que el usuario cambia al duplicar (el resto se copia del origen). `precios`: listaId → precio. */
 export interface DuplicarProductoInput {
   codigo: string;
@@ -155,7 +191,8 @@ export function normalizarCostoUSD(tx: Tx, data: ProductoInput, previo?: Product
 /** Catálogo: productos, precios, proveedores, clientes, listas y rubros. */
 export function crearSliceCatalogo(set: SetFn, get: GetFn) {
   return {
-    guardarProducto: (data: ProductoInput, id?: string) =>
+    /** `presentaciones`: si llega, los bolsones / bolsitas que se arman con este material (reemplaza los vínculos). */
+    guardarProducto: (data: ProductoInput, id?: string, presentaciones?: VinculoPresentacion[]) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "productos.editar");
         if (!data.nombre.trim()) throw new ErrorNegocio("El nombre es obligatorio.");
@@ -181,6 +218,7 @@ export function crearSliceCatalogo(set: SetFn, get: GetFn) {
         if (id) {
           tx.patch("productos", id, { ...data, codigo: data.codigo.trim() });
           tx.auditar("Editó producto", "Producto", id, data.nombre);
+          if (presentaciones) vincularPresentaciones(tx, tx.must("productos", id), presentaciones);
           return id;
         }
         const nuevo: Producto = { ...data, codigo: data.codigo.trim(), id: newId("prod"), ...tx.meta() };
@@ -196,6 +234,7 @@ export function crearSliceCatalogo(set: SetFn, get: GetFn) {
             ...tx.meta(),
           });
         tx.auditar("Creó producto", "Producto", nuevo.id, `${nuevo.codigo} ${nuevo.nombre}`);
+        if (presentaciones) vincularPresentaciones(tx, nuevo, presentaciones);
         return nuevo.id;
       }),
 

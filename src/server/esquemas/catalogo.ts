@@ -22,7 +22,8 @@ const rubroInput = z.object({
   unidadNegocioId: ref,
 });
 
-export const guardarProducto = z.tuple([productoInput, id.optional()]);
+const vinculoPresentacion = z.object({ productoId: id, cantidad: z.number().finite().positive().max(1e7), unidad });
+export const guardarProducto = z.tuple([productoInput, id.optional(), lista(vinculoPresentacion, 50).optional()]);
 
 const preciosPorLista = z.record(z.string().max(100), montoNoNegativo);
 const duplicarProductoInput = z.object({

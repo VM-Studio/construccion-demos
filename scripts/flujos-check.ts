@@ -1032,6 +1032,77 @@ console.log("\nAjustes 19/12: vincular bolsones desde la ficha del material a gr
   check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
 }
 
+console.log("\nAjustes 21/12: modificar el acopio (comentarios, cantidades), pendiente de entrega y vuelto en el recibo");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const vence = new Date(Date.now() + 180 * 86400000).toISOString();
+  const precioMay = (pid: string) => m.db.precios.find((p) => p.productoId === pid && p.listaPreciosId === "lst_may")?.precio ?? 0;
+  const otro = m.db.productos.find((p) => p.activo && p.unidadNegocioId === "un_cor" && p.id !== HOLCIM && precioMay(p.id) > 0)!;
+  const pH = precioMay(HOLCIM) || 1000;
+  const pO = precioMay(otro.id);
+  const creado = paso("Acopio AC2 por artículos en cuenta corriente (100 Holcim + 10 de otro)", m.crearAcopio({ clienteId: "cli_sp2", sucursalId: "suc_central", depositoId: "dep_central", fechaCreacion: hoy, fechaVencimiento: vence, circuito: 2, obraIds: ["obra_sp2_1"], importe: 0, alicuotaIIBBPct: 0, formaPago: "CUENTA_CORRIENTE", listaPreciosBaseId: "lst_may", unidadNegocioId: "un_cor", items: [{ productoId: HOLCIM, cantidad: 100, precio: pH, observacion: "Para la losa" }, { productoId: otro.id, cantidad: 10, precio: pO }] }));
+  const a = () => m.db.acopios.find((x) => x.id === creado.id)!;
+  const fac = () => m.db.comprobantes.find((c) => c.id === a().comprobanteIds[0])!;
+  check("El comentario del artículo se guarda al crear", a().items?.[0].observacion === "Para la losa");
+  const npId = paso("Retiro de 30 bolsas entregadas en el momento", m.crearNotaPedido({ clienteId: "cli_sp2", sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "ACOPIO", acopioId: a().id, formaPago: "ACOPIO", items: [{ productoId: HOLCIM, obraId: "obra_sp2_1", cantidad: 30, precioUnitario: pH }], descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA" }, { forzarSinDisponible: true }));
+  const rem = paso("Remito", m.generarRemito(npId, { estado: "PICKING" }));
+  paso("Remito hecho", m.marcarRemitoHecho(rem.id));
+  const art = () => articulosAcopiados(a(), m.db.notasPedido, m.db.devoluciones).find((x) => x.productoId === HOLCIM)!;
+  check("Pendiente de entrega = lo que queda en el acopio (70), aunque lo retirado ya se entregó", art().porEntregar === 70 && art().queda === 70 && art().pendienteRemitir === 0, JSON.stringify(art()));
+  paso("Modificar: comentario en el otro artículo y obras", m.modificarAcopio(a().id, { obraIds: ["obra_sp2_1"], observaciones: "Entregar por la mañana", items: [{ productoId: HOLCIM, cantidad: 100, precio: pH, observacion: "Para la losa" }, { productoId: otro.id, cantidad: 10, precio: pO, observacion: "Precinto 5514" }] }));
+  check("Comentarios y observaciones guardados, importe igual", a().items?.find((i) => i.productoId === otro.id)?.observacion === "Precinto 5514" && a().observaciones === "Entregar por la mañana" && a().importe === r2(100 * pH + 10 * pO));
+  rechaza("No se puede bajar por debajo de lo retirado (30)", m.modificarAcopio(a().id, { obraIds: ["obra_sp2_1"], items: [{ productoId: HOLCIM, cantidad: 20, precio: pH }, { productoId: otro.id, cantidad: 10, precio: pO }] }));
+  rechaza("No se puede cambiar el precio de lo que ya tiene retiros", m.modificarAcopio(a().id, { obraIds: ["obra_sp2_1"], items: [{ productoId: HOLCIM, cantidad: 100, precio: pH + 1 }, { productoId: otro.id, cantidad: 10, precio: pO }] }));
+  rechaza("No se puede quitar lo que ya tiene retiros", m.modificarAcopio(a().id, { obraIds: ["obra_sp2_1"], items: [{ productoId: otro.id, cantidad: 10, precio: pO }] }));
+  const saldoAntes = saldoDisponible(a(), m.db.notasPedido, m.db.devoluciones, m.db.ajustesAcopio);
+  const totalAntes = fac().total;
+  paso("Modificar: sube a 120 bolsas", m.modificarAcopio(a().id, { obraIds: ["obra_sp2_1"], items: [{ productoId: HOLCIM, cantidad: 120, precio: pH, observacion: "Para la losa" }, { productoId: otro.id, cantidad: 10, precio: pO }] }));
+  const saldoDespues = saldoDisponible(a(), m.db.notasPedido, m.db.devoluciones, m.db.ajustesAcopio);
+  check("Saldo sube 20 bolsas y la factura interna se corrige", Math.abs(saldoDespues - saldoAntes - 20 * pH) < 0.01 && Math.abs(fac().total - totalAntes - 20 * pH) < 0.01 && a().comprobanteIds.length === 1);
+  paso("Modificar: baja a 90 bolsas", m.modificarAcopio(a().id, { obraIds: ["obra_sp2_1"], items: [{ productoId: HOLCIM, cantidad: 90, precio: pH }, { productoId: otro.id, cantidad: 10, precio: pO }] }));
+  check("La factura baja y la deuda del cliente acompaña", Math.abs(fac().total - (totalAntes - 10 * pH)) < 0.01 && Math.abs(fac().saldoPendiente - fac().total) < 0.01);
+  check("Por entregar = 60", art().porEntregar === 60);
+  // Vuelto: paga en dólares de más y se le devuelven pesos.
+  const cajaUsd = paso("Caja chica en dólares", m.guardarCaja({ nombre: "Caja USD vuelto", moneda: "USD", activa: true }));
+  const cajaArs = m.db.cajas.find((c) => c.activa && c.moneda !== "USD")!.id;
+  const arsAntes = saldoCaja(cajaArs, "ARS", m.db.movimientosCaja);
+  const tc = 1000;
+  const deuda = 887_500; // US$ 887,50 a $ 1.000
+  rechaza("Vuelto mayor que lo entregado no", m.registrarCobranza({ clienteId: "cli_sp2", circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 0, moneda: "USD", importeME: 900, tipoCambio: tc, cajaId: cajaUsd }, { medio: "EFECTIVO", importe: -950_000, cajaId: cajaArs }], imputaciones: [] }));
+  rechaza("Vuelto por transferencia no", m.registrarCobranza({ clienteId: "cli_sp2", circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 0, moneda: "USD", importeME: 900, tipoCambio: tc, cajaId: cajaUsd }, { medio: "TRANSFERENCIA", importe: -12_500 }], imputaciones: [] }));
+  const rc = paso("Recibo: entrega US$ 900 y se le dan $ 12.500 de vuelto", m.registrarCobranza({ clienteId: "cli_sp2", circuito: 2, fecha: hoy, medios: [{ medio: "EFECTIVO", importe: 0, moneda: "USD", importeME: 900, tipoCambio: tc, cajaId: cajaUsd }, { medio: "EFECTIVO", importe: -12_500, cajaId: cajaArs }], imputaciones: [{ comprobanteId: fac().id, importe: deuda }] }));
+  const cob = m.db.cobranzas.find((c) => c.id === rc.cobranzaId)!;
+  check("Total del recibo = US$ 887,50 en pesos, sin saldo a favor", cob.total === deuda && !cob.saldoAFavor, String(cob.total));
+  check("Entran US$ 900 a la caja en dólares", saldoCaja(cajaUsd, "USD", m.db.movimientosCaja) === 900);
+  check("Salen $ 12.500 de la caja en pesos (egreso de vuelto)", Math.abs(saldoCaja(cajaArs, "ARS", m.db.movimientosCaja) - (arsAntes - 12_500)) < 0.01 && m.db.movimientosCaja.some((x) => x.referenciaId === cob.id && x.tipo === "EGRESO" && x.importe === 12_500));
+  paso("Modificar el recibo conserva el vuelto", m.modificarCobranza(cob.id, { clienteId: "cli_sp2", circuito: 2, fecha: hoy, medios: cob.medios, imputaciones: [{ comprobanteId: fac().id, importe: deuda }] }));
+  check("Caja igual luego de modificar", saldoCaja(cajaUsd, "USD", m.db.movimientosCaja) === 900 && Math.abs(saldoCaja(cajaArs, "ARS", m.db.movimientosCaja) - (arsAntes - 12_500)) < 0.01);
+  paso("Anular el recibo", m.anularCobranza(cob.id, "Prueba"));
+  check("Anulado: las cajas vuelven", saldoCaja(cajaUsd, "USD", m.db.movimientosCaja) === 0 && Math.abs(saldoCaja(cajaArs, "ARS", m.db.movimientosCaja) - arsAntes) < 0.01);
+  const res = verificarIntegridad(m.db);
+  check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
+}
+
+console.log("\nAjustes 21/12: modificar un acopio fiscal (AC1) por importe → factura complementaria / nota de crédito");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const creado = paso("Acopio AC1 por $ 1.000.000 en cuenta corriente", m.crearAcopio({ clienteId: "cli_sp2", sucursalId: "suc_central", depositoId: "dep_central", fechaCreacion: hoy, fechaVencimiento: new Date(Date.now() + 180 * 86400000).toISOString(), circuito: 1, obraIds: ["obra_sp2_1"], importe: 1_000_000, alicuotaIIBBPct: 0, formaPago: "CUENTA_CORRIENTE", listaPreciosBaseId: "lst_may", unidadNegocioId: "un_cor" }));
+  const a = () => m.db.acopios.find((x) => x.id === creado.id)!;
+  const r1 = paso("Sube a $ 1.200.000", m.modificarAcopio(a().id, { obraIds: ["obra_sp2_1"], importe: 1_200_000 }));
+  const comp = m.db.comprobantes.find((c) => c.numero === r1.facturaNumero);
+  check("Factura complementaria por $ 200.000 asociada al acopio", !!comp && comp.total === 200_000 && a().comprobanteIds.includes(comp.id) && a().importe === 1_200_000);
+  const r2_ = paso("Baja a $ 900.000", m.modificarAcopio(a().id, { obraIds: ["obra_sp2_1"], importe: 900_000 }));
+  const nc = m.db.comprobantes.find((c) => c.numero === r2_.notaCreditoNumero);
+  const deuda = m.db.comprobantes.filter((c) => a().comprobanteIds.includes(c.id)).reduce((s2, c) => s2 + c.saldoPendiente, 0);
+  check("Nota de crédito por $ 300.000 aplicada a lo impago: debe $ 900.000", !!nc && nc.total === 300_000 && Math.abs(deuda - 900_000) < 0.01, String(deuda));
+  const res0 = acopiosResumenDe(m.db).find((r) => r.acopio.id === a().id)!;
+  check("Pagado sigue en 0 (la NC no es un pago)", res0.pagado === 0, String(res0.pagado));
+  const res = verificarIntegridad(m.db);
+  check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
+}
+
 if (fallas) {
   console.error(`\n✘ ${fallas} verificaciones fallaron.\n`);
   process.exit(1);

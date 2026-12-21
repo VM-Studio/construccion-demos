@@ -43,7 +43,8 @@ export interface PagoInput {
  */
 export function registrarCobro(tx: Tx, data: CobranzaInput, interno: { compensacion?: boolean; existente?: Cobranza } = {}): Cobranza {
   const razonSocialId = validarRazonSocial(tx, data.razonSocialId);
-  const medios = mediosMultiempresa(tx, normalizarMedios(data.medios, true, interno.compensacion), razonSocialId);
+  const medios = mediosMultiempresa(tx, normalizarMedios(data.medios, true, interno.compensacion, true), razonSocialId);
+  // Total del recibo = lo que entregó menos el vuelto (si pagó de más en efectivo y se le devolvió la diferencia).
   const total = r2(medios.reduce((a, m) => a + m.importe, 0));
   const imputaciones = data.imputaciones.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
   const imputado = r2(imputaciones.reduce((a, i) => a + i.importe, 0));

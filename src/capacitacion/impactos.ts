@@ -886,6 +886,17 @@ export const IMPACTOS: Record<string, Impacto> = {
     ],
     porQue: "Cualquier diferencia acordada con el cliente queda escrita en el detalle del acopio.",
   },
+  modificarAcopio: {
+    titulo: "Modificar acopio",
+    resumen: "Se corrige el acopio ya creado: comentarios de cada artículo, obras, observaciones y, si hace falta, cantidades o precios.",
+    efectos: [
+      e("acopios", "artículos, comentarios y obras actualizados", "cambia"),
+      e("acopiosSaldo", "si cambia el importe, el saldo sube o baja por la diferencia", "cambia"),
+      e("comprobantes", "la factura interna se corrige; la fiscal lleva factura complementaria o nota de crédito", "cambia"),
+      e("ccClientes", "lo que debe el cliente acompaña el cambio", "cambia"),
+    ],
+    porQue: "Lo ya retirado no se toca: solo se puede corregir lo que todavía está en el acopio.",
+  },
   extenderVencimientoAcopio: {
     titulo: "Extender vencimiento",
     resumen: "El acopio sigue vigente hasta la nueva fecha.",

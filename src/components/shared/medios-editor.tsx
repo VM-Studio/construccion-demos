@@ -5,10 +5,10 @@
  * y comisión retenida. El importe de cada medio siempre está en pesos.
  */
 import * as React from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { HandCoins, Plus, Trash2 } from "lucide-react";
 import type { MedioCobro, MedioPago } from "@/domain/types";
 import { MEDIO_PAGO_LABEL, opciones } from "@/domain/estados";
-import { aceptaMoneda, cajaPorDefecto } from "@/domain/caja";
+import { aceptaMoneda, cajaPorDefecto, entregadoYVuelto } from "@/domain/caja";
 import { SelectorBanco, SelectorRazonSocial } from "./multiempresa";
 import { useDb } from "@/store/selectors";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,8 @@ import { formatMoney } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { newId } from "@/lib/utils";
 
-export type FilaMedio = MedioCobro & { _id: string };
+/** _vuelto: fila de vuelto (efectivo que se le devuelve al cliente; se carga en positivo y se manda negativo). */
+export type FilaMedio = MedioCobro & { _id: string; _vuelto?: boolean };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const deInput = (v: string) => {
@@ -31,19 +32,30 @@ export function nuevoMedio(medio: MedioPago = "EFECTIVO", importe = 0): FilaMedi
   return { _id: newId("m"), medio, importe: r2(importe) };
 }
 
-/** Pesos de un medio (dólares × tipo de cambio). */
-export function pesosDe(m: MedioCobro): number {
-  return m.medio === "EFECTIVO" && m.moneda === "USD" ? r2((m.importeME ?? 0) * (m.tipoCambio ?? 0)) : m.importe || 0;
+/** Pesos de un medio (dólares × tipo de cambio), con signo: el vuelto resta. */
+export function pesosDe(m: MedioCobro | FilaMedio): number {
+  const base = m.medio === "EFECTIVO" && m.moneda === "USD" ? r2((m.importeME ?? 0) * (m.tipoCambio ?? 0)) : Math.abs(m.importe || 0);
+  return ("_vuelto" in m && m._vuelto) || m.importe < 0 ? -base : base;
 }
 
-/** Medios listos para mandar al servidor (sin la clave interna, con el importe en pesos). */
+/** Medios listos para mandar al servidor (sin la clave interna, con el importe en pesos; el vuelto, negativo). */
 export function mediosParaEnviar(ms: FilaMedio[]): MedioCobro[] {
   return ms
-    .map(({ _id, ...m }) => {
+    .map(({ _id, _vuelto, ...m }) => {
       void _id;
-      return { ...m, importe: pesosDe(m) };
+      return { ...m, importe: pesosDe({ ...m, _id: "", _vuelto }) };
     })
-    .filter((m) => m.importe > 0);
+    .filter((m) => m.importe !== 0);
+}
+
+/** Filas para editar medios ya guardados (el vuelto viene negativo y se muestra en positivo). */
+export function filasDeMedios(ms: MedioCobro[]): FilaMedio[] {
+  return ms.map((m) => ({ ...m, _id: newId("m"), ...(m.importe < 0 ? { _vuelto: true, importe: -m.importe } : {}) }));
+}
+
+/** Lo que entregó el cliente y el vuelto que se le da (en pesos). */
+export function entregadoYVueltoDe(ms: FilaMedio[]) {
+  return entregadoYVuelto(ms.map((m) => ({ ...m, importe: pesosDe(m) })));
 }
 
 /** Medios que pasan por un banco o billetera propia (se elige a cuál entra / de cuál sale). */
@@ -61,9 +73,14 @@ export interface MediosEditorProps {
   opcionesMedio?: { value: MedioPago; label: string }[];
   /** Razón social del documento: la que toma cada medio si no se elige otra. */
   razonSocialId?: string;
+  /**
+   * Cobros: lo que hay que cobrar. Si el cliente entrega más en efectivo (ej. dólares) se ofrece
+   * «Dar vuelto» con la diferencia: sale de la caja en el mismo recibo.
+   */
+  aCobrar?: number;
 }
 
-export function MediosEditor({ medios, onChange, sucursalId, sinComision = true, permitirCheques = true, sentido = "cobro", opcionesMedio, razonSocialId }: MediosEditorProps) {
+export function MediosEditor({ medios, onChange, sucursalId, sinComision = true, permitirCheques = true, sentido = "cobro", opcionesMedio, razonSocialId, aCobrar }: MediosEditorProps) {
   const db = useDb();
   const cajas = db.cajas.filter((c) => c.activa).sort((a, b) => a.orden - b.orden);
   const hayRazones = (db.razonesSociales ?? []).some((r) => r.activa);
@@ -84,7 +101,9 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
         return (
           <div key={m._id} className="space-y-2 rounded-control border border-border p-2">
             <div className="grid gap-2 @md:grid-cols-[150px_minmax(0,1fr)_auto]">
-              {m.chequeId ? (
+              {m._vuelto ? (
+                <div className="flex h-8 items-center gap-1.5 rounded-control bg-subtle px-2 text-[12px] font-medium text-ink"><HandCoins className="size-3.5 text-muted" /> Vuelto en efectivo</div>
+              ) : m.chequeId ? (
                 <div className="flex h-8 items-center rounded-control bg-accent-soft px-2 text-[12px] font-medium text-accent">Cheque de cartera</div>
               ) : (
                 <Select size="sm" aria-label="Medio" value={m.medio} onValueChange={(v) => up(m._id, { medio: v as MedioPago, moneda: undefined, importeME: undefined, tipoCambio: undefined, cajaId: v === "EFECTIVO" ? (m.cajaId ?? cajaPorDefecto(db.cajas, sucursalId)?.id) : undefined, bancoId: v === "EFECTIVO" ? undefined : m.bancoId })} options={opts} />
@@ -97,7 +116,7 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
                   <>
                     <label className="flex items-center gap-1 text-[12px] text-muted">US$<NumberInput aria-label="Dólares" value={m.importeME ?? 0} min={0} className="h-8 w-24" onValueChange={(v) => up(m._id, { importeME: v })} /></label>
                     <label className="flex items-center gap-1 text-[12px] text-muted">× cambio $<NumberInput aria-label="Tipo de cambio del día" value={m.tipoCambio ?? 0} min={0} className="h-8 w-24" onValueChange={(v) => up(m._id, { tipoCambio: v })} /></label>
-                    <span className="text-[13px] font-medium tnum">= {formatMoney(pesosDe(m))}</span>
+                    <span className="text-[13px] font-medium tnum">= {formatMoney(Math.abs(pesosDe(m)))}</span>
                   </>
                 ) : (
                   <NumberInput aria-label="Importe" disabled={!!m.chequeId} value={m.importe} min={0} className="h-8 w-36" onValueChange={(v) => up(m._id, { importe: v })} />
@@ -122,7 +141,12 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
             ) : m.medio !== "EFECTIVO" ? (
               <Input className="h-8 text-[13px]" aria-label="Referencia" placeholder={m.medio === "TRANSFERENCIA" ? "Número de operación (opcional)" : m.medio === "TARJETA" ? "Tarjeta y cupón (opcional)" : "Referencia (opcional)"} value={m.referencia ?? ""} onChange={(e) => up(m._id, { referencia: e.target.value })} />
             ) : null}
-            {!m.chequeId && (conBanco || hayRazones) && (
+            {m._vuelto && (
+              <p className="px-1 text-[12px] text-muted">
+                Se le devuelve al cliente: sale de {db.cajas.find((c) => c.id === cajaSel)?.nombre ?? "la caja"} como egreso y descuenta del total del recibo.
+              </p>
+            )}
+            {!m.chequeId && !m._vuelto && (conBanco || hayRazones) && (
               <div className="flex flex-wrap items-center gap-2">
                 {conBanco && <SelectorBanco className="w-[200px]" value={m.bancoId} placeholder={sentido === "pago" ? "Sale de… (banco)" : "Entra a… (banco)"} onChange={(v) => up(m._id, { bancoId: v })} />}
                 {hayRazones && <SelectorRazonSocial conCampo={false} size="sm" className="w-[200px]" label="Razón social del medio" value={m.razonSocialId ?? razonSocialId} onChange={(v) => up(m._id, { razonSocialId: v })} />}
@@ -131,9 +155,33 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
           </div>
         );
       })}
-      <Button size="sm" variant="ghost" onClick={() => onChange([...medios, { ...nuevoMedio("TRANSFERENCIA"), cajaId: undefined }])}>
-        <Plus /> Agregar otro medio
-      </Button>
+      <div className="flex flex-wrap items-center gap-1">
+        <Button size="sm" variant="ghost" onClick={() => onChange([...medios, { ...nuevoMedio("TRANSFERENCIA"), cajaId: undefined }])}>
+          <Plus /> Agregar otro medio
+        </Button>
+        {sentido === "cobro" && !medios.some((m) => m._vuelto) && medios.some((m) => m.medio === "EFECTIVO") && (
+          <Button
+            size="sm"
+            variant="ghost"
+            title="Pagó de más en efectivo (ej. en dólares) y se le devuelve la diferencia"
+            onClick={() => {
+              const { entregado } = entregadoYVueltoDe(medios);
+              const sugerido = aCobrar !== undefined && aCobrar > 0 ? r2(Math.max(0, entregado - aCobrar)) : 0;
+              onChange([...medios, { ...nuevoMedio("EFECTIVO", sugerido), _vuelto: true, cajaId: cajaPorDefecto(db.cajas, sucursalId)?.id }]);
+            }}
+          >
+            <HandCoins /> Dar vuelto
+          </Button>
+        )}
+        {(() => {
+          const { entregado, vuelto } = entregadoYVueltoDe(medios);
+          return vuelto > 0 ? (
+            <span className="ml-auto text-[12px] text-muted">
+              Entregó <b className="text-ink tnum">{formatMoney(entregado)}</b> · vuelto <b className="text-ink tnum">{formatMoney(vuelto)}</b> · queda <b className="text-ink tnum">{formatMoney(r2(entregado - vuelto))}</b>
+            </span>
+          ) : null;
+        })()}
+      </div>
     </div>
   );
 }

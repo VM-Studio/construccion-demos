@@ -31,6 +31,7 @@ import {
 import type { Tx } from "../tx";
 import type { GetFn, SetFn } from "../types";
 import { tipoCambioVigente } from "./catalogo";
+import { pesosMedio } from "@/domain/caja";
 import { anularRecibo, imputarSaldosAFavor, registrarCobro, saldoAFavorLibre } from "./finanzas";
 
 /**
@@ -626,7 +627,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         out.remitoNumero = r.numero;
       }
     }
-    const medios = extras.cobro?.medios.filter((m) => m.importe > 0 || (m.importeME ?? 0) > 0) ?? [];
+    const medios = extras.cobro?.medios.filter((m) => m.importe !== 0 || (m.importeME ?? 0) > 0) ?? [];
     let fac: Comprobante | undefined;
     if (np.origen !== "ACOPIO" && (extras.facturar || medios.length)) {
       exigir(tx, "ventas.facturar");
@@ -636,7 +637,8 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     }
     if (medios.length) {
       exigir(tx, "ctacte.cobrar");
-      const recibido = medios.reduce((a, m) => a + (m.medio === "EFECTIVO" && m.moneda === "USD" ? (m.importeME ?? 0) * (m.tipoCambio ?? 0) : m.importe), 0);
+      // Neto del vuelto: si pagó de más en efectivo y se le devolvió la diferencia, se imputa lo que quedó.
+      const recibido = medios.reduce((a, m) => a + pesosMedio(m), 0);
       const cob = registrarCobro(tx, {
         clienteId: np.clienteId,
         circuito: np.circuito,

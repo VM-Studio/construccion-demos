@@ -38,8 +38,8 @@ function Medios({ medios }: { medios: Cobranza["medios"] }) {
     <PrintTable
       head={["Medio", "Detalle", "Importe"]}
       rows={medios.map((m) => [
-        [m.moneda === "USD" ? "Efectivo en dólares" : MEDIO_PAGO_LABEL[m.medio], nombreBanco(db, m.bancoId)].filter(Boolean).join(" · "),
-        m.medio === "CHEQUE" || m.medio === "ECHEQ" ? `${m.banco ?? ""} Nº ${m.numeroCheque ?? ""} · cobro ${formatDate(m.fechaCobro)}` : m.moneda === "USD" ? `US$ ${formatNumber(m.importeME ?? 0, 2)} × $ ${formatNumber(m.tipoCambio ?? 0, 2)}` : m.referencia ?? "",
+        [m.importe < 0 ? (m.moneda === "USD" ? "Vuelto en dólares" : "Vuelto en efectivo") : m.moneda === "USD" ? "Efectivo en dólares" : MEDIO_PAGO_LABEL[m.medio], nombreBanco(db, m.bancoId)].filter(Boolean).join(" · "),
+        m.medio === "CHEQUE" || m.medio === "ECHEQ" ? `${m.banco ?? ""} Nº ${m.numeroCheque ?? ""} · cobro ${formatDate(m.fechaCobro)}` : m.moneda === "USD" ? `US$ ${formatNumber(m.importeME ?? 0, 2)} × $ ${formatNumber(m.tipoCambio ?? 0, 2)}${m.importe < 0 ? " · devuelto al cliente" : ""}` : m.importe < 0 ? "Devuelto al cliente" : m.referencia ?? "",
         formatMoney(m.importe),
       ])}
     />

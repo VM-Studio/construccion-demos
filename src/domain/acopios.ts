@@ -256,9 +256,18 @@ export function diasParaVencer(acopio: Pick<Acopio, "fechaVencimiento">, hoy: Da
   return differenceInCalendarDays(parseISO(acopio.fechaVencimiento), hoy);
 }
 
-/** Lo pagado del acopio: Σ (total − saldo) de sus comprobantes. */
-export function pagadoAcopio(acopio: Pick<Acopio, "comprobanteIds">, comprobantes: Comprobante[]): number {
-  return comprobantes.filter((c) => acopio.comprobanteIds.includes(c.id) && c.estado !== "ANULADO").reduce((a, c) => a + (c.total - c.saldoPendiente), 0);
+/**
+ * Lo pagado del acopio: Σ (total − saldo) de sus comprobantes, sin lo que canceló una nota de
+ * crédito del mismo acopio (al bajarlo con «Modificar» o al cancelarlo): eso no es un pago.
+ */
+export function pagadoAcopio(acopio: Pick<Acopio, "comprobanteIds"> & { id?: string }, comprobantes: Comprobante[]): number {
+  const propios = comprobantes.filter((c) => acopio.comprobanteIds.includes(c.id) && c.estado !== "ANULADO");
+  const ids = new Set(propios.map((c) => c.id));
+  const bruto = propios.reduce((a, c) => a + (c.total - c.saldoPendiente), 0);
+  const porNotaCredito = comprobantes
+    .filter((c) => c.tipo === "NOTA_CREDITO" && !!acopio.id && c.acopioId === acopio.id && c.estado !== "ANULADO")
+    .reduce((a, c) => a + (c.aplicadoA ?? []).filter((x) => ids.has(x.comprobanteId)).reduce((b, x) => b + x.importe, 0), 0);
+  return Math.max(0, Math.round((bruto - porNotaCredito) * 100) / 100);
 }
 
 export interface ValidacionRetiro {
@@ -296,8 +305,14 @@ export interface ArticuloAcopiado {
   entregado: number;
   /** Lo que le queda por retirar: acopiado − retirado (nunca negativo). */
   queda: number;
+  /** Retirado con nota de pedido que todavía no salió en un remito hecho. */
+  pendienteRemitir: number;
+  /** Lo que todavía no se le entregó: lo que queda en el acopio + lo retirado sin remitir. */
+  porEntregar: number;
   /** Precio congelado del artículo. */
   precio: number;
+  /** Comentario del artículo (sale debajo en la constancia). */
+  observacion?: string;
 }
 
 /**
@@ -309,23 +324,30 @@ export function articulosAcopiados(acopio: Pick<Acopio, "id" | "items" | "precio
   const anuladas = new Set(notas.filter((n) => n.estado === "ANULADA").map((n) => n.id));
   const retirado = new Map<string, number>();
   const entregado = new Map<string, number>();
+  const sinRemitir = new Map<string, number>();
   const add = (m: Map<string, number>, k: string, q: number) => m.set(k, (m.get(k) ?? 0) + q);
   for (const n of notasDelAcopio(acopio.id, notas))
     for (const it of n.items) {
       add(retirado, it.productoId, it.cantidad);
       add(entregado, it.productoId, it.entregados);
+      add(sinRemitir, it.productoId, pendienteLinea(it));
     }
   for (const d of devoluciones) if (d.acopioId === acopio.id && !anuladas.has(d.notaPedidoId)) for (const it of d.items) add(retirado, it.productoId, -it.cantidad);
   const r3 = (n: number) => Math.round(n * 1000) / 1000;
   return acopio.items.map((it) => {
     const ret = r3(Math.max(0, retirado.get(it.productoId) ?? 0));
+    const queda = r3(Math.max(0, it.cantidad - ret));
+    const pendienteRemitir = r3(sinRemitir.get(it.productoId) ?? 0);
     return {
       productoId: it.productoId,
       acopiado: it.cantidad,
       retirado: ret,
       entregado: r3(entregado.get(it.productoId) ?? 0),
-      queda: r3(Math.max(0, it.cantidad - ret)),
+      queda,
+      pendienteRemitir,
+      porEntregar: r3(queda + pendienteRemitir),
       precio: precioCongelado(acopio, it.productoId)?.precio ?? it.precio,
+      ...(it.observacion ? { observacion: it.observacion } : {}),
     };
   });
 }

@@ -392,6 +392,8 @@ export interface ItemAcopio {
   productoId: string;
   cantidad: number;
   precio: number;
+  /** Comentario que sale debajo del artículo (constancia del acopio). */
+  observacion?: string;
 }
 
 export interface ItemNP {
@@ -805,7 +807,11 @@ export type EstadoArca = "NO_APLICA" | "PENDIENTE" | "AUTORIZADO" | "RECHAZADO";
 
 export interface MedioCobro {
   medio: MedioPago;
-  /** Siempre en pesos (en dólares: importeME × tipoCambio). */
+  /**
+   * Siempre en pesos (en dólares: importeME × tipoCambio). Negativo = VUELTO: efectivo que se le
+   * devuelve al cliente en el mismo recibo (ej. pagó US$ 900 una deuda de US$ 887,50 y se le dio la
+   * diferencia en pesos): sale de la caja y descuenta del total recibido.
+   */
   importe: number;
   /** Efectivo en dólares: dólares recibidos y tipo de cambio cargado a mano. */
   moneda?: Moneda;

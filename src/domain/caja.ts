@@ -1,7 +1,34 @@
 /** Caja chica: saldos por caja y moneda, préstamos entre cajas y arqueos (funciones puras). */
-import type { Caja, Moneda, MovimientoCaja } from "./types";
+import type { Caja, MedioCobro, Moneda, MovimientoCaja } from "./types";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Vuelto en un recibo: el cliente paga de más en efectivo (ej. US$ 900 para una deuda de US$ 887,50)
+ * y se le devuelve la diferencia (en pesos o en dólares). Es un medio EFECTIVO con importe negativo:
+ * sale de la caja y descuenta del total del recibo.
+ */
+export function esVuelto(m: Pick<MedioCobro, "importe">): boolean {
+  return m.importe < 0;
+}
+
+/** Pesos de un medio con su signo (en dólares: dólares × tipo de cambio; el vuelto, negativo). */
+export function pesosMedio(m: Pick<MedioCobro, "medio" | "importe" | "moneda" | "importeME" | "tipoCambio">): number {
+  const base = m.medio === "EFECTIVO" && m.moneda === "USD" ? r2((m.importeME ?? 0) * (m.tipoCambio ?? 0)) : Math.abs(m.importe || 0);
+  return esVuelto(m) ? -base : base;
+}
+
+/** Lo que entregó el cliente (sin el vuelto) y el vuelto que se le dio, en pesos. */
+export function entregadoYVuelto(medios: Pick<MedioCobro, "medio" | "importe" | "moneda" | "importeME" | "tipoCambio">[]): { entregado: number; vuelto: number } {
+  let entregado = 0;
+  let vuelto = 0;
+  for (const m of medios) {
+    const p = pesosMedio(m);
+    if (p < 0) vuelto -= p;
+    else entregado += p;
+  }
+  return { entregado: r2(entregado), vuelto: r2(vuelto) };
+}
 
 export const TIPO_MOVIMIENTO_CAJA_LABEL: Record<MovimientoCaja["tipo"], string> = {
   INGRESO: "Ingreso",

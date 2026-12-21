@@ -676,13 +676,15 @@ model PrecioCongelado {
 }
 
 model ItemAcopio {
-  id         String  @id @default(cuid())
-  acopioId   String
-  acopio     Acopio  @relation(fields: [acopioId], references: [id], onDelete: Cascade)
-  orden      Int
-  productoId String
-  cantidad   Decimal @db.Decimal(14, 3)
-  precio     Decimal @db.Decimal(14, 2)
+  id          String  @id @default(cuid())
+  acopioId    String
+  acopio      Acopio  @relation(fields: [acopioId], references: [id], onDelete: Cascade)
+  orden       Int
+  productoId  String
+  cantidad    Decimal @db.Decimal(14, 3)
+  precio      Decimal @db.Decimal(14, 2)
+  /// Comentario que sale debajo del artículo.
+  observacion String?
 
   @@index([acopioId])
 }

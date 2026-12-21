@@ -7,6 +7,10 @@ export async function crearAcopio(...args: Parameters<AccionesNegocio["crearAcop
   return correr("crearAcopio", args);
 }
 
+export async function modificarAcopio(...args: Parameters<AccionesNegocio["modificarAcopio"]>) {
+  return correr("modificarAcopio", args);
+}
+
 export async function traspasarSaldo(...args: Parameters<AccionesNegocio["traspasarSaldo"]>) {
   return correr("traspasarSaldo", args);
 }

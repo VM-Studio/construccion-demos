@@ -2,6 +2,7 @@
 import { servicio } from "./base";
 
 export const crearAcopio = servicio("crearAcopio");
+export const modificarAcopio = servicio("modificarAcopio");
 export const traspasarSaldo = servicio("traspasarSaldo");
 export const ajustarSaldoAcopio = servicio("ajustarSaldoAcopio");
 export const extenderVencimientoAcopio = servicio("extenderVencimientoAcopio");

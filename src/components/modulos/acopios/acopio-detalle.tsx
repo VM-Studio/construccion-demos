@@ -4,7 +4,7 @@ import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowRightLeft, Ban, CalendarClock, PackageOpen, Printer, SlidersHorizontal, Wallet } from "lucide-react";
+import { ArrowRightLeft, Ban, CalendarClock, MessageSquarePlus, PackageOpen, Pencil, Printer, SlidersHorizontal, Truck, Wallet } from "lucide-react";
 import { useStore } from "@/store";
 import { medir } from "@/capacitacion";
 import { useAcopiosResumen, useDb, usePendientes, usePuede } from "@/store/selectors";
@@ -36,7 +36,9 @@ import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
 import { ArticulosAcopio, MovimientosAcopio } from "./acopio-tablas";
 import { DescargarDesacopio } from "./descargar-desacopio";
 import { ArticulosAcopiadosCard } from "./articulos-acopiados";
+import { ModificarAcopioDialog } from "./modificar-acopio-dialog";
 import { articulosAcopiados } from "@/domain/acopios";
+import { Switch } from "@/components/ui/switch";
 
 /** Cabecera estilo documento + KPIs (compartida con el estado de desacopio). */
 export function CabeceraAcopio({ acopio, acciones }: { acopio: Acopio; acciones?: React.ReactNode }) {
@@ -44,6 +46,9 @@ export function CabeceraAcopio({ acopio, acciones }: { acopio: Acopio; acciones?
   const r = useAcopiosResumen().find((x) => x.acopio.id === acopio.id)!;
   const c = db.clientes.find((x) => x.id === acopio.clienteId);
   const adjuntos = useAdjuntos("ACOPIO", acopio.id);
+  // Acopio por artículos: lo pendiente de entrega es lo que queda en el acopio más lo retirado sin remitir.
+  const arts = articulosAcopiados(acopio, db.notasPedido, db.devoluciones);
+  const porEntregar = arts.length ? Math.round(arts.reduce((a, x) => a + x.porEntregar * x.precio, 0) * 100) / 100 : r.pendienteEntrega;
   return (
     <>
       <PageHeader
@@ -74,7 +79,7 @@ export function CabeceraAcopio({ acopio, acciones }: { acopio: Acopio; acciones?
         <KpiCard label="Importe" valor={formatMoney(acopio.importe, { compact: acopio.importe >= 10_000_000 })} subtexto={acopio.alicuotaIIBBPct ? `con IIBB ${formatMoney(acopio.importeConIIBB, { compact: true })}` : undefined} />
         <KpiCard label="Retirado" valor={formatMoney(r.retirado, { compact: r.retirado >= 10_000_000 })} subtexto={`${formatPercent(r.retiradoPct, { decimals: 0 })} del importe`} />
         <KpiCard label="Saldo disponible" valor={<span className={r.saldo < 0 ? "text-danger" : ""}>{formatMoney(r.saldo)}</span>} acento />
-        <KpiCard label="Pendiente de entrega" valor={formatMoney(r.pendienteEntrega, { compact: r.pendienteEntrega >= 10_000_000 })} subtexto="retirado sin remitir" />
+        <KpiCard label="Pendiente de entrega" valor={formatMoney(porEntregar, { compact: porEntregar >= 10_000_000 })} subtexto={arts.length ? "en acopio + retirado sin remitir" : "retirado sin remitir"} />
         {acopio.formaPago === "CUENTA_CORRIENTE" && <KpiCard label="Pagado" valor={formatMoney(r.pagado, { compact: r.pagado >= 10_000_000 })} subtexto={<span className={r.pagado + 0.5 < r.retirado ? "font-medium text-danger" : ""}>{formatPercent(r.pagadoPct, { decimals: 0 })} del total</span>} />}
       </div>
       <div className="mb-4">
@@ -95,7 +100,8 @@ export function AcopioDetalle({ id }: { id: string }) {
   const puedeAutorizar = usePuede("acopios.autorizar");
   const puedeCobrar = usePuede("ctacte.cobrar");
   const [tab, setTab] = React.useState("movimientos");
-  const [dialogo, setDialogo] = React.useState<"traspaso" | "ajuste" | "extender" | "cancelar" | "cobro" | "constancia" | null>(null);
+  const [dialogo, setDialogo] = React.useState<"traspaso" | "ajuste" | "extender" | "cancelar" | "cobro" | "constancia" | "modificar" | null>(null);
+  const [conLista, setConLista] = React.useState(false);
   if (!acopio || !res)
     return (
       <Card>
@@ -105,6 +111,14 @@ export function AcopioDetalle({ id }: { id: string }) {
   const nps = new Set(db.notasPedido.filter((n) => n.acopioId === id).map((n) => n.id));
   const lineas = pendientes.filter((l) => nps.has(l.notaPedidoId));
   const activo = res.estado !== "CANCELADO";
+  const arts = articulosAcopiados(acopio, db.notasPedido, db.devoluciones);
+  const conPendiente = arts.length ? arts.filter((a) => a.porEntregar > 0.0005).length : lineas.length;
+  const retiro = (articulo?: string) => router.push(`/ventas/notas-pedido/nueva?cliente=${acopio.clienteId}&origen=acopio&acopio=${acopio.id}${articulo ? `&articulo=${articulo}` : ""}`);
+  const abrirImpresion = () => {
+    // Por artículos se imprime lo acopiado con sus comentarios; la lista congelada entera, a pedido.
+    setConLista(!acopio.items?.length);
+    setDialogo("constancia");
+  };
   return (
     <div>
       <VolverLink href="/acopios">Acopios de clientes</VolverLink>
@@ -112,22 +126,31 @@ export function AcopioDetalle({ id }: { id: string }) {
         acopio={acopio}
         acciones={
           <>
-            {activo && puedeEditar && res.saldo > 0 && <Button onClick={() => router.push(`/ventas/notas-pedido/nueva?cliente=${acopio.clienteId}&origen=acopio&acopio=${acopio.id}`)}><PackageOpen /> Registrar retiro</Button>}
+            {activo && puedeEditar && res.saldo > 0 && <Button onClick={() => retiro()}><PackageOpen /> Registrar retiro</Button>}
+            {activo && puedeEditar && <Button variant="secondary" onClick={() => setDialogo("modificar")}><Pencil /> Modificar</Button>}
             {activo && puedeTraspasar && res.saldo > 0 && <Button variant="secondary" onClick={() => setDialogo("traspaso")}><ArrowRightLeft /> Traspasar saldo</Button>}
             {activo && puedeAutorizar && <Button variant="secondary" onClick={() => setDialogo("ajuste")}><SlidersHorizontal /> Ajustar saldo</Button>}
             {activo && puedeAutorizar && <Button variant="secondary" onClick={() => setDialogo("extender")}><CalendarClock /> Extender vencimiento</Button>}
             <DescargarDesacopio acopioId={acopio.id} />
-            <Button variant="ghost" onClick={() => setDialogo("constancia")}><Printer /> Imprimir</Button>
+            <Button variant="ghost" onClick={abrirImpresion}><Printer /> Imprimir acopio</Button>
             {activo && puedeAutorizar && <Button variant="ghost" onClick={() => setDialogo("cancelar")}><Ban /> Cancelar y devolver saldo</Button>}
           </>
         }
       />
-      <ArticulosAcopiadosCard acopio={acopio} />
+      <ArticulosAcopiadosCard
+        acopio={acopio}
+        acciones={
+          <>
+            {activo && puedeEditar && <Button size="sm" variant="ghost" onClick={() => setDialogo("modificar")}><MessageSquarePlus /> {acopio.items?.some((i) => i.observacion) ? "Editar comentarios" : "Agregar comentarios"}</Button>}
+            <Button size="sm" variant="ghost" onClick={abrirImpresion}><Printer /> Imprimir</Button>
+          </>
+        }
+      />
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-3 flex-wrap">
           <TabsTrigger value="movimientos">Movimientos</TabsTrigger>
           <TabsTrigger value="articulos">Artículos</TabsTrigger>
-          <TabsTrigger value="pendiente">Pendiente de entrega ({lineas.length})</TabsTrigger>
+          <TabsTrigger value="pendiente">Pendiente de entrega ({conPendiente})</TabsTrigger>
           <TabsTrigger value="pagos">Pagos</TabsTrigger>
           <TabsTrigger value="adjuntos">Adjuntos</TabsTrigger>
           <TabsTrigger value="historial">Historial</TabsTrigger>
@@ -139,7 +162,21 @@ export function AcopioDetalle({ id }: { id: string }) {
           />
         </TabsContent>
         <TabsContent value="articulos"><ArticulosAcopio acopio={acopio} /></TabsContent>
-        <TabsContent value="pendiente"><PendientesTabla lineas={lineas} vacio={nps.size ? "Todo lo retirado ya se entregó" : "Todavía no hay retiros: lo que se retire y no se entregue en el momento aparece acá."} /></TabsContent>
+        <TabsContent value="pendiente">
+          {arts.length > 0 ? (
+            <div className="space-y-4">
+              <PendienteArticulos acopio={acopio} onEntregar={activo && puedeEditar ? retiro : undefined} />
+              {lineas.length > 0 && (
+                <div>
+                  <h3 className="mb-2 text-[13px] font-semibold">Retirado sin remitir <span className="font-normal text-muted">· notas de pedido con mercadería que todavía no salió</span></h3>
+                  <PendientesTabla lineas={lineas} vacio="Todo lo retirado ya se entregó" />
+                </div>
+              )}
+            </div>
+          ) : (
+            <PendientesTabla lineas={lineas} vacio={nps.size ? "Todo lo retirado ya se entregó" : "Todavía no hay retiros: lo que se retire y no se entregue en el momento aparece acá."} />
+          )}
+        </TabsContent>
         <TabsContent value="pagos"><PagosAcopio acopio={acopio} onCobrar={puedeCobrar ? () => setDialogo("cobro") : undefined} /></TabsContent>
         <TabsContent value="adjuntos"><Card className="p-4"><AdjuntosPanel entidadTipo="ACOPIO" entidadId={acopio.id} /></Card></TabsContent>
         <TabsContent value="historial"><Card className="p-4"><HistorialEntidad ids={[acopio.id, ...nps]} /></Card></TabsContent>
@@ -150,8 +187,20 @@ export function AcopioDetalle({ id }: { id: string }) {
       {dialogo === "extender" && <ExtenderDialog acopio={acopio} onClose={() => setDialogo(null)} />}
       {dialogo === "cancelar" && <CancelarDialog acopio={acopio} saldo={res.saldo} onClose={() => setDialogo(null)} />}
       <CobranzaDialog open={dialogo === "cobro"} onOpenChange={(v) => !v && setDialogo(null)} clienteId={acopio.clienteId} comprobanteId={acopio.comprobanteIds[0]} />
-      <PrintPreview open={dialogo === "constancia"} onOpenChange={(v) => !v && setDialogo(null)} titulo={`Constancia de acopio ${acopio.numero}`}>
-        <ConstanciaAcopio acopio={acopio} />
+      <ModificarAcopioDialog acopio={acopio} open={dialogo === "modificar"} onOpenChange={(v) => !v && setDialogo(null)} />
+      <PrintPreview
+        open={dialogo === "constancia"}
+        onOpenChange={(v) => !v && setDialogo(null)}
+        titulo={`Acopio ${acopio.numero}`}
+        acciones={
+          acopio.items?.length ? (
+            <label className="mr-auto flex items-center gap-2 text-[13px] text-muted">
+              <Switch checked={conLista} onCheckedChange={setConLista} aria-label="Incluir la lista de precios congelada" /> Incluir la lista de precios congelada ({acopio.preciosCongelados.length})
+            </label>
+          ) : undefined
+        }
+      >
+        <ConstanciaAcopio acopio={acopio} conLista={conLista} />
       </PrintPreview>
     </div>
   );
@@ -308,7 +357,7 @@ function CancelarDialog({ acopio, saldo, onClose }: { acopio: Acopio; saldo: num
 }
 
 /** Constancia de acopio imprimible: obras, importe, vencimiento y lista de precios congelados. */
-export function ConstanciaAcopio({ acopio }: { acopio: Acopio }) {
+export function ConstanciaAcopio({ acopio, conLista = !acopio.items?.length }: { acopio: Acopio; conLista?: boolean }) {
   const db = useDb();
   const c = db.clientes.find((x) => x.id === acopio.clienteId);
   const prod = new Map(db.productos.map((p) => [p.id, p]));
@@ -316,7 +365,7 @@ export function ConstanciaAcopio({ acopio }: { acopio: Acopio }) {
   const lista = [...acopio.preciosCongelados].sort((a, b) => (prod.get(a.productoId)?.codigo ?? "").localeCompare(prod.get(b.productoId)?.codigo ?? "", undefined, { numeric: true }));
   return (
     <PrintLayout
-      titulo="Constancia de acopio"
+      titulo={acopio.items?.length ? "Acopio" : "Constancia de acopio"}
       numero={acopio.numero}
       razonSocialId={acopio.razonSocialId}
       fecha={formatDate(acopio.fechaCreacion)}
@@ -327,7 +376,7 @@ export function ConstanciaAcopio({ acopio }: { acopio: Acopio }) {
           <div><b>Importe:</b> {formatMoney(acopio.importe)}{acopio.alicuotaIIBBPct ? ` · con IIBB ${formatMoney(acopio.importeConIIBB)}` : ""}<br /><b>Vencimiento:</b> {formatDate(acopio.fechaVencimiento)} · <b>Forma de pago:</b> {FORMA_PAGO_LABEL[acopio.formaPago]}</div>
         </div>
       }
-      pie="Los precios quedan congelados hasta el vencimiento para retiros contra este acopio."
+      pie={[acopio.observaciones, "Los precios quedan congelados hasta el vencimiento para retiros contra este acopio."].filter(Boolean).join(" · ")}
     >
       {acopiados.length > 0 && (
         <>
@@ -337,13 +386,98 @@ export function ConstanciaAcopio({ acopio }: { acopio: Acopio }) {
             rows={acopiados.map((a) => {
               const p = prod.get(a.productoId);
               const u = p?.unidad ?? "UN";
-              return [p?.codigo, p?.nombre, formatQty(a.acopiado, u), formatQty(a.retirado, u), formatQty(a.queda, u), formatMoney(a.precio), formatMoney(a.acopiado * a.precio)];
+              return [
+                p?.codigo,
+                <>
+                  {p?.nombre}
+                  {a.observacion && <div className="text-[10px] italic">{a.observacion}</div>}
+                </>,
+                formatQty(a.acopiado, u),
+                formatQty(a.retirado, u),
+                formatQty(a.queda, u),
+                formatMoney(a.precio),
+                formatMoney(a.acopiado * a.precio),
+              ];
             })}
+            foot={["", "Total", "", "", "", "", formatMoney(acopio.importe)]}
           />
-          <h4 className="mb-1 mt-4 text-[11px] font-semibold uppercase">Lista de precios congelada</h4>
+          {conLista && <h4 className="mb-1 mt-4 text-[11px] font-semibold uppercase">Lista de precios congelada</h4>}
         </>
       )}
-      <PrintTable head={["Código", "Artículo", "Precio congelado"]} rows={lista.map((p) => [prod.get(p.productoId)?.codigo, prod.get(p.productoId)?.nombre, formatMoney(p.precio)])} />
+      {(conLista || !acopiados.length) && <PrintTable head={["Código", "Artículo", "Precio congelado"]} rows={lista.map((p) => [prod.get(p.productoId)?.codigo, prod.get(p.productoId)?.nombre, formatMoney(p.precio)])} />}
     </PrintLayout>
+  );
+}
+
+/**
+ * Pendiente de entrega de un acopio por artículos: lo que todavía no se le entregó al cliente de
+ * cada artículo (lo que queda en el acopio más lo retirado sin remitir), con «Entregar» que abre la
+ * nota de pedido de retiro con ese artículo cargado.
+ */
+function PendienteArticulos({ acopio, onEntregar }: { acopio: Acopio; onEntregar?: (productoId: string) => void }) {
+  const db = useDb();
+  const filas = articulosAcopiados(acopio, db.notasPedido, db.devoluciones);
+  const pendientes = filas.filter((a) => a.porEntregar > 0.0005);
+  const total = pendientes.reduce((s, a) => s + a.porEntregar * a.precio, 0);
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <div>
+          <h3 className="text-[14px] font-semibold">Material que le queda por entregar</h3>
+          <p className="text-[12px] text-muted">Lo que todavía está en el acopio más lo retirado que no salió en un remito.</p>
+        </div>
+        {pendientes.length > 0 && <span className="text-[12px] text-muted">Total <b className="text-ink tnum">{formatMoney(total)}</b></span>}
+      </div>
+      {pendientes.length === 0 ? (
+        <EmptyState titulo="Ya se entregó todo lo acopiado" descripcion="No le queda material por entregar en este acopio." />
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-table">
+            <thead className="bg-[#FAFAF8] text-[12px] text-muted">
+              <tr>
+                <th className="h-9 px-3 text-left font-medium">Artículo</th>
+                <th className="h-9 px-3 text-right font-medium">Acopiado</th>
+                <th className="h-9 px-3 text-right font-medium">Entregado</th>
+                <th className="h-9 px-3 text-right font-medium">Queda en acopio</th>
+                <th className="h-9 px-3 text-right font-medium">Retirado sin remitir</th>
+                <th className="h-9 px-3 text-right font-medium">Por entregar</th>
+                <th className="h-9 px-3 text-right font-medium">$ por entregar</th>
+                {onEntregar && <th className="h-9 w-[120px] px-3" />}
+              </tr>
+            </thead>
+            <tbody>
+              {pendientes.map((a) => {
+                const p = db.productos.find((x) => x.id === a.productoId);
+                const u = p?.unidad ?? "UN";
+                return (
+                  <tr key={a.productoId} className="border-t border-border">
+                    <td className="px-3 py-2">
+                      <span className="mr-2 font-mono text-[11px] text-muted">{p?.codigo}</span>
+                      {p?.nombre}
+                      {a.observacion && <div className="mt-0.5 text-[12px] italic text-muted">{a.observacion}</div>}
+                    </td>
+                    <td className="px-3 py-2 text-right tnum">{formatQty(a.acopiado, u)}</td>
+                    <td className="px-3 py-2 text-right text-muted tnum">{formatQty(a.entregado, u)}</td>
+                    <td className="px-3 py-2 text-right tnum">{formatQty(a.queda, u)}</td>
+                    <td className={cn("px-3 py-2 text-right tnum", a.pendienteRemitir > 0 ? "text-ink" : "text-muted")}>{formatQty(a.pendienteRemitir, u)}</td>
+                    <td className="px-3 py-2 text-right font-semibold text-accent tnum">{formatQty(a.porEntregar, u)}</td>
+                    <td className="px-3 py-2 text-right tnum">{formatMoney(a.porEntregar * a.precio)}</td>
+                    {onEntregar && (
+                      <td className="px-3 py-1.5 text-right">
+                        {a.queda > 0.0005 && (
+                          <Button size="sm" variant="secondary" onClick={() => onEntregar(a.productoId)} title={`Nota de pedido de retiro con ${formatQty(a.queda, u)} de ${p?.nombre ?? ""}`}>
+                            <Truck /> Entregar
+                          </Button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
   );
 }

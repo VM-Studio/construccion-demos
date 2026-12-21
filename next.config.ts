@@ -31,6 +31,8 @@ const HEADERS_SEGURIDAD = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Entorno de Sentry fijado al compilar (servidor y navegador): production / preview / development en Vercel, "local" en otra computadora.
+  env: { NEXT_PUBLIC_ENTORNO_SENTRY: process.env.VERCEL_ENV ?? "local" },
   async headers() {
     return [{ source: "/:path*", headers: HEADERS_SEGURIDAD }];
   },

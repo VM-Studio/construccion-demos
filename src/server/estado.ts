@@ -64,6 +64,14 @@ async function refrescarIncremental(previo: Estado, v: bigint): Promise<Estado |
   return { version: v, db };
 }
 
+/**
+ * Nombre de la empresa para las pantallas sin sesión (ingreso y registro). Lee solo la
+ * configuración: un problema en cualquier otra tabla no deja a nadie sin poder entrar.
+ */
+export async function nombreEmpresa(): Promise<string> {
+  return (await leerConfig(prisma)).empresa.empresa;
+}
+
 /** Estado vigente (desde la caché si la versión no cambió). Lectura consistente: versión antes = después. */
 export async function obtenerEstado(): Promise<Estado> {
   let v = await versionActual();

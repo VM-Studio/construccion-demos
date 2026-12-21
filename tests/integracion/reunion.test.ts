@@ -62,7 +62,8 @@ describe("Caja chica, tipos de cliente y lista especial", () => {
   it("préstamo entre cajas y arqueo con billetes", async () => {
     const nueva = await guardarCaja(dueno, { nombre: `Caja integración ${Date.now()}`, activa: true });
     expect(nueva.ok).toBe(true);
-    const origen = (await estado()).cajas[0];
+    // Origen: cualquier caja que no sea la recién creada (el orden de la lista no está garantizado).
+    const origen = (await estado()).cajas.find((c) => c.id !== (nueva as { data: string }).data)!;
     const ing = await registrarMovimientoCaja(dueno, { cajaId: origen.id, fecha: new Date().toISOString(), tipo: "INGRESO", moneda: "USD", importe: 10, concepto: "Aporte de prueba" });
     expect(ing.ok, ing.ok ? "" : ing.error).toBe(true);
     const t = await transferirEntreCajas(dueno, { origenId: origen.id, destinoId: (nueva as { data: string }).data, fecha: new Date().toISOString(), moneda: "USD", importe: 5, tipo: "PRESTAMO" });

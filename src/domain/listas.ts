@@ -115,7 +115,8 @@ export function destinosDeMedios(medios: MedioCobro[], bancos: Banco[] = [], caj
   return medios.map((m) => {
     if (m.medio === "EFECTIVO") {
       const usd = m.moneda === "USD";
-      return { cuenta: `${caja(m.cajaId) ?? "Caja"} · ${usd ? "dólares" : "efectivo"}`, cajaId: m.cajaId, moneda: usd ? "USD" : "ARS", importe: r2(m.importe), ...(usd ? { importeME: m.importeME } : {}) };
+      const vuelto = m.importe < 0;
+      return { cuenta: `${caja(m.cajaId) ?? "Caja"} · ${vuelto ? "vuelto en " : ""}${usd ? "dólares" : "efectivo"}`, cajaId: m.cajaId, moneda: usd ? "USD" : "ARS", importe: r2(m.importe), ...(usd ? { importeME: vuelto ? -(m.importeME ?? 0) : m.importeME } : {}) };
     }
     if (m.medio === "COMISION") return { cuenta: "Comisión / retención", importe: r2(m.importe) };
     if (m.medio === "COMPENSACION") return { cuenta: `Compensación de cuentas${m.referencia ? ` · ${m.referencia}` : ""}`, importe: r2(m.importe) };

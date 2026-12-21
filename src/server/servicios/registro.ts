@@ -212,6 +212,7 @@ export const REGISTRO: Registro = {
   },
   // ── Acopios ──
   crearAcopio: { modulo: "acopios", permiso: "acopios.editar", accionId: "crearAcopio", rutas: [...R.acopios, ...R.finanzas] },
+  modificarAcopio: { modulo: "acopios", permiso: "acopios.editar", accionId: "modificarAcopio", rutas: [...R.acopios, ...R.finanzas], bloqueos: ([id]) => ({ acopioIds: [id] }) },
   traspasarSaldo: { modulo: "acopios", permiso: "acopios.traspasar", accionId: "traspasarSaldoAcopio", rutas: R.acopios, bloqueos: ([o, d]) => ({ acopioIds: [o, d] }) },
   ajustarSaldoAcopio: { modulo: "acopios", permiso: "acopios.autorizar", accionId: "ajustarSaldoAcopio", rutas: R.acopios, bloqueos: ([id]) => ({ acopioIds: [id] }) },
   extenderVencimientoAcopio: { modulo: "acopios", permiso: "acopios.autorizar", accionId: "extenderVencimientoAcopio", rutas: R.acopios, bloqueos: ([id]) => ({ acopioIds: [id] }) },

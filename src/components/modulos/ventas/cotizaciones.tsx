@@ -882,7 +882,7 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
               </label>
               {cobrar && (
                 <div className="mt-2">
-                  <MediosEditor medios={medios} onChange={setMedios} sucursalId={cot.sucursalId} razonSocialId={razonSocialId} />
+                  <MediosEditor medios={medios} onChange={setMedios} sucursalId={cot.sucursalId} razonSocialId={razonSocialId} aCobrar={t.total} />
                   <p className={cn("mt-1 text-right text-[12px]", Math.abs(cobrado - t.total) > 0.01 ? "text-warning" : "text-muted")}>
                     Cobrado {formatMoney(cobrado)} de {formatMoney(t.total)}
                     {cobrado < t.total - 0.01 ? ` · queda ${formatMoney(t.total - cobrado)} en cuenta corriente` : cobrado > t.total + 0.01 ? ` · ${formatMoney(cobrado - t.total)} a favor del cliente` : ""}

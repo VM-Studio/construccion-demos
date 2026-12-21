@@ -26,15 +26,16 @@ export function textoAcopiado(acopio: Acopio, db: Pick<EstadoInicial, "notasPedi
 }
 
 /** Tabla de artículos acopiados de un acopio (detalle del acopio). */
-export function ArticulosAcopiadosCard({ acopio, className }: { acopio: Acopio; className?: string }) {
+export function ArticulosAcopiadosCard({ acopio, className, acciones }: { acopio: Acopio; className?: string; acciones?: React.ReactNode }) {
   const db = useDb();
   const filas = articulosAcopiados(acopio, db.notasPedido, db.devoluciones);
   if (!filas.length) return null;
   return (
     <Card className={cn("mb-4", className)}>
-      <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
         <Boxes className="size-4 text-muted" />
         <h3 className="text-[14px] font-semibold">Artículos acopiados</h3>
+        {acciones && <div className="ml-auto flex items-center gap-2">{acciones}</div>}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] text-table">
@@ -53,8 +54,12 @@ export function ArticulosAcopiadosCard({ acopio, className }: { acopio: Acopio; 
               const p = db.productos.find((x) => x.id === a.productoId);
               const u = p?.unidad ?? "UN";
               return (
-                <tr key={a.productoId} className="h-10 border-t border-border">
-                  <td className="px-3"><span className="mr-2 font-mono text-[11px] text-muted">{p?.codigo}</span>{p?.nombre}</td>
+                <tr key={a.productoId} className="h-10 border-t border-border align-middle">
+                  <td className="px-3 py-2">
+                    <span className="mr-2 font-mono text-[11px] text-muted">{p?.codigo}</span>
+                    {p?.nombre}
+                    {a.observacion && <div className="mt-0.5 text-[12px] italic text-muted">{a.observacion}</div>}
+                  </td>
                   <td className="px-3 text-right tnum">{formatQty(a.acopiado, u)}</td>
                   <td className="px-3 text-right tnum">{formatQty(a.retirado, u)}</td>
                   <td className="px-3 text-right text-muted tnum">{formatQty(a.entregado, u)}</td>

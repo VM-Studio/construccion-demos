@@ -239,12 +239,14 @@ export const selectAcopiosResumen = memo(
     const dpPor = agrupar(devoluciones);
     const acdPor = agrupar(ajustes);
     const compPorId = new Map(comprobantes.map((c) => [c.id, c]));
+    // Notas de crédito del acopio (al bajarlo o cancelarlo): lo que cancelan de sus facturas no es un pago.
+    const ncPor = agrupar(comprobantes.filter((c) => c.tipo === "NOTA_CREDITO"));
     return acopios.map((a) => {
       const np = npPor.get(a.id) ?? [];
       const dp = dpPor.get(a.id) ?? [];
       const saldo = saldoDisponible(a, np, dp, acdPor.get(a.id) ?? []);
       const retirado = retiradoAcopio(a.id, np, dp);
-      const pagado = pagadoAcopio(a, a.comprobanteIds.map((id) => compPorId.get(id)).filter((c): c is Comprobante => !!c));
+      const pagado = pagadoAcopio(a, [...a.comprobanteIds.map((id) => compPorId.get(id)).filter((c): c is Comprobante => !!c), ...(ncPor.get(a.id) ?? [])]);
       const total = a.importeConIIBB || a.importe;
       return {
         acopio: a,

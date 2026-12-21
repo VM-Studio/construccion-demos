@@ -7,7 +7,6 @@ import { useStore } from "@/store";
 import { useDb, usePuede, useVeCircuito2 } from "@/store/selectors";
 import { prerequisitos } from "@/domain/prerequisitos";
 import type { Circuito, Cobranza } from "@/domain/types";
-import { newId } from "@/lib/utils";
 import { CIRCUITO_LABEL } from "@/domain/estados";
 import { imputarAutomaticamente, diasAtraso } from "@/domain/cuentasCorrientes";
 import { TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
@@ -26,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { medir } from "@/capacitacion";
 import { ReciboDocumento } from "./documentos";
 import { SelectorRazonSocial } from "@/components/shared/multiempresa";
-import { MediosEditor, mediosParaEnviar, nuevoMedio, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
+import { MediosEditor, entregadoYVueltoDe, filasDeMedios, mediosParaEnviar, nuevoMedio, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
 import { Checkbox } from "@/components/ui/checkbox";
 import { obtenerDb } from "@/lib/datos/almacen";
 
@@ -104,7 +103,7 @@ export function CobranzaDialog({
       setCircuito(editar.circuito);
       setRazonSocialId(editar.razonSocialId);
       // Los cheques se vuelven a cargar con sus datos (el recibo corregido genera los suyos).
-      setMedios(editar.medios.map((m) => ({ ...m, chequeId: undefined, _id: newId("m") })));
+      setMedios(filasDeMedios(editar.medios).map((m) => ({ ...m, chequeId: undefined })));
       // Lo aplicado a facturas que después se anularon ya no se puede volver a imputar.
       setImput(Object.fromEntries([...aplicadoPrevio].filter(([cid]) => db.comprobantes.find((c) => c.id === cid)?.estado !== "ANULADO")));
       return;
@@ -128,6 +127,8 @@ export function CobranzaDialog({
   const aFavor = Math.round((total - imputado) * 100) / 100;
   const excedeSaldo = pendientes.some((c) => (imput[c.id] ?? 0) > c.saldoPendiente + 0.01);
   const cliente = db.clientes.find((c) => c.id === clienteId);
+  const { entregado, vuelto } = entregadoYVueltoDe(medios);
+  const puedeDarVuelto = !medios.some((m) => m._vuelto) && medios.some((m) => m.medio === "EFECTIVO");
 
   /** Picar una factura: se imputa su saldo y, si no se cargó importe, el cobro sugiere ese total. */
   const picar = (id: string, saldo: number, si: boolean) => {
@@ -188,6 +189,7 @@ export function CobranzaDialog({
           footer={
             <>
               <span className="mr-auto text-[13px] text-muted">
+                {vuelto > 0 && <>Entregó <b className="text-ink tnum">{formatMoney(entregado)}</b> · vuelto <b className="text-ink tnum">{formatMoney(vuelto)}</b> · </>}
                 Recibido <b className="text-ink tnum">{formatMoney(total)}</b> · imputado <b className="text-ink tnum">{formatMoney(imputado)}</b>
                 {aFavor > 0.01 && <> · a cuenta <b className="text-ink tnum">{formatMoney(aFavor)}</b></>}
               </span>
@@ -233,7 +235,7 @@ export function CobranzaDialog({
 
             <div>
               <h4 className="mb-2 text-[13px] font-semibold">¿Cómo paga?</h4>
-              <MediosEditor medios={medios} onChange={setMedios} sucursalId={cliente?.sucursalPreferidaId} razonSocialId={razonSocialId} />
+              <MediosEditor medios={medios} onChange={setMedios} sucursalId={cliente?.sucursalPreferidaId} razonSocialId={razonSocialId} aCobrar={imputado > 0 ? imputado : undefined} />
             </div>
 
             <div>
@@ -306,6 +308,7 @@ export function CobranzaDialog({
               {aFavor > 0.01 && clienteId && (
                 <p className="mt-2 flex items-center gap-2 rounded-control border border-border bg-subtle px-3 py-2 text-[12px] text-ink">
                   <Info className="size-4 shrink-0 text-muted" /> {imputado < 0.01 ? `Se registra a cuenta: ${formatMoney(aFavor)}` : `Quedan ${formatMoney(aFavor)} a cuenta`} (saldo a favor del cliente). Lo aplicás a una factura cuando quieras desde su cuenta corriente, con «Aplicar».
+                  {imputado > 0.01 && puedeDarVuelto && <> Si le devolviste la diferencia, usá «Dar vuelto» en ¿Cómo paga?.</>}
                 </p>
               )}
             </div>

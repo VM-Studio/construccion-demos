@@ -6,7 +6,7 @@ import { addDays, parseISO } from "date-fns";
 import type { Circuito, Cliente, Comprobante, CondicionIVA, ItemVenta, MedioCobro, MovimientoCaja, NotaPedido, Remito } from "@/domain/types";
 import { parteDeLinea, pesoKgDe } from "@/domain/unidades";
 import { validarCUIT, buscarPorCuit } from "@/domain/cuit";
-import { aceptaMoneda, cajaPorDefecto } from "@/domain/caja";
+import { aceptaMoneda, cajaPorDefecto, entregadoYVuelto, esVuelto } from "@/domain/caja";
 import { calcularDisponible, calcularPendienteEntrega, calcularReservado, lineasPendientes } from "@/domain/stock";
 import { estadoDerivado, pendienteLinea, saldoDisponible } from "@/domain/acopios";
 import { diasCondicionPago, letraFacturaPara } from "@/domain/ventas";
@@ -362,16 +362,19 @@ export function movimientoCajaDeMedio(tx: Tx, m: MedioCobro, o: { signo: 1 | -1;
   if (!caja.activa) throw new ErrorNegocio(`La caja ${caja.nombre} está desactivada.`);
   if (!aceptaMoneda(caja, usd ? "USD" : "ARS")) throw new ErrorNegocio(`${caja.nombre} es una caja en ${caja.moneda === "USD" ? "dólares" : "pesos"}: elegí otra caja para el efectivo en ${usd ? "dólares" : "pesos"}.`);
   m.cajaId = caja.id;
+  // El vuelto (importe negativo) va al revés: en un cobro sale de la caja.
+  const vuelto = esVuelto(m);
+  const signo = vuelto ? (-o.signo as 1 | -1) : o.signo;
   const mov: MovimientoCaja = {
     id: newId("mcj"),
     cajaId: caja.id,
     fecha: o.fecha,
-    tipo: o.signo === 1 ? "INGRESO" : "EGRESO",
-    signo: o.signo,
+    tipo: signo === 1 ? "INGRESO" : "EGRESO",
+    signo,
     moneda: usd ? "USD" : "ARS",
-    importe: usd ? r2(m.importeME ?? 0) : r2(m.importe),
+    importe: usd ? r2(Math.abs(m.importeME ?? 0)) : r2(Math.abs(m.importe)),
     ...(usd && m.tipoCambio ? { tipoCambio: m.tipoCambio } : {}),
-    concepto: o.concepto,
+    concepto: vuelto ? `Vuelto · ${o.concepto}` : o.concepto,
     referenciaTipo: o.referenciaTipo,
     referenciaId: o.referenciaId,
     usuarioId: tx.usuarioId,
@@ -386,23 +389,29 @@ export function anularMovimientosDe(tx: Tx, referenciaId: string, motivo: string
 }
 
 /** Normaliza los medios: dólares → pesos con el tipo de cambio cargado; valida cheques. */
-export function normalizarMedios(medios: MedioCobro[], validarCheques = true, permitirCompensacion = false): MedioCobro[] {
+export function normalizarMedios(medios: MedioCobro[], validarCheques = true, permitirCompensacion = false, permitirVuelto = false): MedioCobro[] {
   if (!permitirCompensacion && medios.some((m) => m.medio === "COMPENSACION")) throw new ErrorNegocio("La compensación entre cuentas se registra con «Compensar cuentas» (cuenta corriente del cliente o del proveedor).");
   const out = medios
     .map((m) => {
+      // Importe negativo = vuelto (solo en cobros y en efectivo): sale de la caja.
+      const vuelto = m.importe < 0;
+      if (vuelto && !permitirVuelto) throw new ErrorNegocio("Los importes de los medios tienen que ser positivos.");
+      if (vuelto && m.medio !== "EFECTIVO") throw new ErrorNegocio("El vuelto se da en efectivo (pesos o dólares).");
       if (m.medio === "EFECTIVO" && m.moneda === "USD") {
-        if (!(m.importeME && m.importeME > 0)) throw new ErrorNegocio("Cargá cuántos dólares se recibieron.");
+        if (!(m.importeME && m.importeME > 0)) throw new ErrorNegocio(vuelto ? "Cargá cuántos dólares se dieron de vuelto." : "Cargá cuántos dólares se recibieron.");
         if (!(m.tipoCambio && m.tipoCambio > 0)) throw new ErrorNegocio("Cargá el tipo de cambio del día para los dólares.");
-        return { ...m, importe: r2(m.importeME * m.tipoCambio) };
+        return { ...m, importe: (vuelto ? -1 : 1) * r2(m.importeME * m.tipoCambio) };
       }
       const { moneda: _m, importeME: _i, tipoCambio: _t, ...resto } = m;
       void _m;
       void _i;
       void _t;
-      return { ...resto };
+      return { ...resto, importe: r2(resto.importe) };
     })
-    .filter((m) => m.importe > 0);
-  if (!out.length) throw new ErrorNegocio("Agregá al menos un medio de pago con importe.");
+    .filter((m) => m.importe !== 0);
+  if (!out.some((m) => m.importe > 0)) throw new ErrorNegocio("Agregá al menos un medio de pago con importe.");
+  const { entregado, vuelto } = entregadoYVuelto(out);
+  if (vuelto > 0 && vuelto >= entregado - 0.009) throw new ErrorNegocio("El vuelto no puede ser igual o mayor a lo que entregó el cliente.");
   if (validarCheques)
     for (const m of out)
       if ((m.medio === "CHEQUE" || m.medio === "ECHEQ") && !m.chequeId && (!m.banco || !m.numeroCheque || !m.fechaCobro))

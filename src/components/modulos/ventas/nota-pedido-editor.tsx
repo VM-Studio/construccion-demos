@@ -70,6 +70,13 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   // Repetir una venta anterior: mismo cliente, artículos, cantidades y obras, a precios de hoy.
   const repetir = !borrador && params.get("repetir") ? db.notasPedido.find((n) => n.id === params.get("repetir")) : undefined;
   const base = borrador ?? repetir;
+  /** «Entregar» desde el acopio (pestaña Pendiente de entrega): la nota arranca con lo que le queda de ese artículo. */
+  const articuloDelAcopio = () => {
+    const ac = !base && params.get("articulo") ? db.acopios.find((a) => a.id === params.get("acopio")) : undefined;
+    const art = ac ? articulosAcopiados(ac, db.notasPedido, db.devoluciones).find((a) => a.productoId === params.get("articulo")) : undefined;
+    if (!ac || !art || art.queda <= 0) return undefined;
+    return [{ id: newId("l"), productoId: art.productoId, obraId: ac.obraIds[0], cantidad: art.queda, precio: art.precio, descuentoPct: 0, observacion: art.observacion }];
+  };
 
   const sucUsuario = usuario?.sucursalId ?? "suc_central";
   const [clienteId, setClienteId] = React.useState(base?.clienteId ?? params.get("cliente") ?? cotizacion?.clienteId ?? "");
@@ -108,6 +115,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
           return { id: newId("l"), productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: hoy > 0 ? hoy : i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, observacion: i.observacion };
         }) ??
       cotizacion?.items.map((i) => ({ id: newId("l"), productoId: i.productoId, obraId: i.obraId ?? cotizacion.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, observacion: i.observacion })) ??
+      articuloDelAcopio() ??
       [],
   );
   const [nuevaObra, setNuevaObra] = React.useState(false);
@@ -679,7 +687,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                     {facturar && puedeCobrar && <label className="flex items-center gap-2"><Switch checked={cobrar} onCheckedChange={setCobrar} /> Registrar el cobro ahora</label>}
                     {facturar && cobrar && (
                       <>
-                        <MediosEditor medios={medios} onChange={setMedios} sucursalId={sucursalId} razonSocialId={razonSocialId} />
+                        <MediosEditor medios={medios} onChange={setMedios} sucursalId={sucursalId} razonSocialId={razonSocialId} aCobrar={t.total} />
                         <p className={cn("text-right text-[12px]", Math.abs(cobrado - t.total) > 0.01 ? "text-warning" : "text-muted")}>Cobrado {formatMoney(cobrado)} de {formatMoney(t.total)}</p>
                       </>
                     )}

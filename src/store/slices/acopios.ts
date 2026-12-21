@@ -1,13 +1,15 @@
 import { addDays, parseISO } from "date-fns";
 import type { Acopio, AjusteAcopio, Circuito, Comprobante, FormaPagoAcopio, MedioCobro } from "@/domain/types";
 import { numeroCorto } from "@/domain/numeracion";
-import { pagadoAcopio } from "@/domain/acopios";
-import { formatMoney } from "@/lib/format";
+import { articulosAcopiados, pagadoAcopio } from "@/domain/acopios";
+import { estadoPorSaldo } from "@/domain/cuentasCorrientes";
+import { formatMoney, formatQty } from "@/lib/format";
 import { newId, round2 } from "@/lib/utils";
 import { ErrorNegocio, ejecutar, exigir } from "../helpers";
 import { actualizarEstadoAcopio, crearFacturaVenta, puntoVentaDe, saldoAcopio, validarRazonSocial } from "../ops";
 import { registrarCobro } from "./finanzas";
 import type { GetFn, SetFn } from "../types";
+import type { Tx } from "../tx";
 
 export interface AcopioInput {
   clienteId: string;
@@ -26,12 +28,66 @@ export interface AcopioInput {
   /** Precios ajustados manualmente antes de congelar (productoId → precio). */
   ajustesPrecio?: Record<string, number>;
   /** Artículos que acopia (ej. 200 bolsas de cemento): si hay, el importe es Σ cantidad × precio. */
-  items?: { productoId: string; cantidad: number; precio: number }[];
+  items?: { productoId: string; cantidad: number; precio: number; observacion?: string }[];
   observaciones?: string;
   /** Si es anticipo: medios con los que paga ahora. */
   medios?: MedioCobro[];
   /** Razón social (multiempresa) elegida a mano. */
   razonSocialId?: string;
+}
+
+/** Lo que se puede cambiar de un acopio ya creado (botón «Modificar»). */
+export interface ModificacionAcopio {
+  obraIds: string[];
+  observaciones?: string;
+  /** Acopio por artículos: los artículos con su cantidad, precio congelado y comentario. */
+  items?: { productoId: string; cantidad: number; precio: number; observacion?: string }[];
+  /** Acopio solo por importe: el importe nuevo. */
+  importe?: number;
+}
+
+/**
+ * Nota de crédito por parte del importe de un acopio (al bajarlo o al cancelarlo): se aplica primero
+ * a lo que la factura del acopio tenga impago y el resto le queda a favor al cliente.
+ */
+function notaCreditoAcopio(tx: Tx, a: Acopio, devolver: number, observaciones: string): Comprobante {
+  const factura = tx.get("comprobantes").find((c) => a.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO");
+  const nc: Comprobante = {
+    id: newId("cmp"),
+    tipo: "NOTA_CREDITO",
+    letra: factura?.letra,
+    circuito: a.circuito,
+    numero: tx.numero("NC", a.circuito, puntoVentaDe(tx, a.sucursalId)),
+    clienteId: a.clienteId,
+    acopioId: a.id,
+    comprobanteOrigenId: factura?.id,
+    sucursalId: a.sucursalId,
+    ...(a.razonSocialId ? { razonSocialId: a.razonSocialId } : {}),
+    fecha: tx.ahora,
+    subtotal: a.circuito === 1 ? round2(devolver / 1.21) : devolver,
+    iva: a.circuito === 1 ? round2(devolver - devolver / 1.21) : 0,
+    total: devolver,
+    saldoPendiente: 0,
+    estado: "PAGADO",
+    observaciones,
+    ...tx.meta(),
+  };
+  // Si las facturas del acopio tienen saldo impago se aplica ahí; lo pagado queda a favor del cliente.
+  let resto = devolver;
+  const aplicadoA: { comprobanteId: string; importe: number }[] = [];
+  for (const f of tx.get("comprobantes").filter((c) => a.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO" && c.saldoPendiente > 0.009)) {
+    if (resto < 0.01) break;
+    const aplicar = round2(Math.min(f.saldoPendiente, resto));
+    aplicadoA.push({ comprobanteId: f.id, importe: aplicar });
+    const saldo = round2(f.saldoPendiente - aplicar);
+    tx.patch("comprobantes", f.id, { saldoPendiente: saldo, estado: saldo < 0.01 ? "PAGADO" : "PARCIAL" });
+    resto = round2(resto - aplicar);
+  }
+  if (aplicadoA.length) nc.aplicadoA = aplicadoA;
+  nc.saldoPendiente = -round2(resto);
+  nc.estado = resto < 0.01 ? "PAGADO" : "PENDIENTE";
+  tx.insert("comprobantes", nc);
+  return nc;
 }
 
 /** Acopios de clientes por monto: alta con precios congelados, traspasos, ajustes, vencimiento y cancelación. */
@@ -42,7 +98,7 @@ export function crearSliceAcopios(set: SetFn, get: GetFn) {
         exigir(tx, "acopios.editar");
         if (!data.clienteId) throw new ErrorNegocio("Elegí un cliente.");
         // Acopio por artículos: cada uno con su cantidad y precio; el importe sale de ahí.
-        const items = (data.items ?? []).filter((i) => i.productoId).map((i) => ({ productoId: i.productoId, cantidad: Math.round(i.cantidad * 1000) / 1000, precio: round2(i.precio) }));
+        const items = (data.items ?? []).filter((i) => i.productoId).map((i) => ({ productoId: i.productoId, cantidad: Math.round(i.cantidad * 1000) / 1000, precio: round2(i.precio), ...(i.observacion?.trim() ? { observacion: i.observacion.trim() } : {}) }));
         for (const i of items) {
           const p = tx.must("productos", i.productoId);
           if (!(i.cantidad > 0)) throw new ErrorNegocio(`Indicá cuánto acopia de ${p.nombre}.`);
@@ -114,6 +170,99 @@ export function crearSliceAcopios(set: SetFn, get: GetFn) {
         tx.auditar("Creó acopio", "Acopio", a.id, `${a.numero} · ${c.razonSocial} · ${formatMoney(a.importe)}${acopiados ? ` · ${acopiados}` : ""} · ${preciosCongelados.length} precios congelados`);
         if (ajustados.length) tx.auditar("Ajustó precios antes de congelar", "Acopio", a.id, `${ajustados.length} productos con precio manual`);
         return { id: a.id, numero: a.numero, comprobanteId: fac.id };
+      }),
+
+    /**
+     * Modificar un acopio ya creado: comentario de cada artículo, obras, observaciones y, si hace
+     * falta, artículos, cantidades y precios (o el importe si es solo por importe). Lo ya retirado no
+     * se puede bajar ni cambiar de precio. Si el importe cambia, la factura del acopio acompaña: la
+     * interna (F2) se corrige; la fiscal (F1) lleva factura complementaria o nota de crédito.
+     */
+    modificarAcopio: (id: string, data: ModificacionAcopio) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "acopios.editar");
+        const a = tx.must("acopios", id);
+        if (a.estado === "CANCELADO") throw new ErrorNegocio("El acopio está cancelado: no se puede modificar.");
+        const nombre = (pid: string) => tx.find("productos", pid)?.nombre ?? "El artículo";
+        const obraIds = [...new Set(data.obraIds)];
+        if (!obraIds.length) throw new ErrorNegocio("Asociá el acopio a al menos una obra del cliente.");
+        for (const o of obraIds) if (tx.find("obras", o)?.clienteId !== a.clienteId) throw new ErrorNegocio("Hay obras que no son de este cliente.");
+        const cambios: string[] = [];
+        let items = a.items;
+        let importe = a.importe;
+        let preciosCongelados = a.preciosCongelados;
+        if (a.items?.length) {
+          const entrada = (data.items ?? a.items).filter((i) => i.productoId && i.cantidad > 0).map((i) => ({ productoId: i.productoId, cantidad: Math.round(i.cantidad * 1000) / 1000, precio: round2(i.precio), ...(i.observacion?.trim() ? { observacion: i.observacion.trim() } : {}) }));
+          if (!entrada.length) throw new ErrorNegocio("Dejá al menos un artículo acopiado. Para dejarlo sin efecto usá «Cancelar y devolver saldo».");
+          if (new Set(entrada.map((i) => i.productoId)).size !== entrada.length) throw new ErrorNegocio("Hay un artículo repetido: sumá las cantidades en una sola línea.");
+          for (const i of entrada) if (!(i.precio > 0)) throw new ErrorNegocio(`Revisá el precio de ${nombre(i.productoId)}.`);
+          const actual = articulosAcopiados(a, tx.get("notasPedido"), tx.get("devoluciones"));
+          for (const art of actual) {
+            const nuevo = entrada.find((i) => i.productoId === art.productoId);
+            const unidad = tx.find("productos", art.productoId)?.unidad ?? "UN";
+            if (art.retirado <= 0.0005) continue;
+            if (!nuevo) throw new ErrorNegocio(`${nombre(art.productoId)} ya tiene retiros (${formatQty(art.retirado, unidad)}): no se puede quitar del acopio.`);
+            if (nuevo.cantidad < art.retirado - 0.0005) throw new ErrorNegocio(`${nombre(art.productoId)}: ya retiró ${formatQty(art.retirado, unidad)}; el acopio no puede quedar con menos que eso.`);
+            const previo = a.items.find((i) => i.productoId === art.productoId);
+            if (previo && Math.abs(previo.precio - nuevo.precio) > 0.004) throw new ErrorNegocio(`${nombre(art.productoId)} ya tiene retiros a ${formatMoney(previo.precio)}: el precio congelado no se puede cambiar.`);
+          }
+          for (const i of entrada) {
+            const previo = a.items.find((x) => x.productoId === i.productoId);
+            if (!previo) cambios.push(`agregó ${nombre(i.productoId)} × ${i.cantidad}`);
+            else {
+              if (Math.abs(previo.cantidad - i.cantidad) > 0.0005) cambios.push(`${nombre(i.productoId)} ${previo.cantidad} → ${i.cantidad}`);
+              if (Math.abs(previo.precio - i.precio) > 0.004) cambios.push(`precio de ${nombre(i.productoId)} ${formatMoney(previo.precio)} → ${formatMoney(i.precio)}`);
+              if ((previo.observacion ?? "") !== (i.observacion ?? "")) cambios.push(`comentario de ${nombre(i.productoId)}`);
+            }
+          }
+          for (const p of a.items) if (!entrada.some((i) => i.productoId === p.productoId)) cambios.push(`quitó ${nombre(p.productoId)}`);
+          items = entrada;
+          importe = round2(entrada.reduce((s, i) => s + i.cantidad * i.precio, 0));
+          // El precio de cada artículo acopiado es el congelado para sus retiros.
+          preciosCongelados = a.preciosCongelados.map((pc) => {
+            const it = entrada.find((i) => i.productoId === pc.productoId);
+            return it && Math.abs(it.precio - pc.precio) > 0.004 ? { ...pc, precio: it.precio } : pc;
+          });
+          for (const i of entrada) if (!preciosCongelados.some((p) => p.productoId === i.productoId)) preciosCongelados = [...preciosCongelados, { productoId: i.productoId, precio: i.precio, costoSnapshot: tx.must("productos", i.productoId).costoPromedio }];
+        } else if (data.importe !== undefined) {
+          importe = round2(data.importe);
+          if (!(importe > 0)) throw new ErrorNegocio("Ingresá el importe del acopio.");
+        }
+        const diferencia = round2(importe - a.importe);
+        if (Math.abs(diferencia) > 0.009) {
+          const saldo = saldoAcopio(tx, a.id);
+          if (saldo + diferencia < -0.009) throw new ErrorNegocio(`Ya retiró más de eso: con el cambio el saldo quedaría en ${formatMoney(saldo + diferencia)}.`);
+          cambios.push(`importe ${formatMoney(a.importe)} → ${formatMoney(importe)}`);
+        }
+        const importeConIIBB = round2(importe * (1 + (a.alicuotaIIBBPct || 0) / 100));
+        const difFactura = round2(importeConIIBB - a.importeConIIBB);
+        const comprobanteIds = [...a.comprobanteIds];
+        const out: { numero: string; facturaNumero?: string; notaCreditoNumero?: string; facturaCorregida?: string } = { numero: a.numero };
+        if (Math.abs(difFactura) > 0.009) {
+          const factura = tx.get("comprobantes").find((c) => comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO");
+          // Interna (F2, sin ARCA): se corrige la misma factura mientras no quede por debajo de lo ya cobrado.
+          const interna = factura && factura.circuito === 2 && (factura.arcaEstado ?? "NO_APLICA") === "NO_APLICA";
+          if (interna && factura.saldoPendiente + difFactura >= -0.009) {
+            const total = round2(factura.total + difFactura);
+            const saldo = round2(Math.max(0, factura.saldoPendiente + difFactura));
+            tx.patch("comprobantes", factura.id, { total, subtotal: total, iva: 0, saldoPendiente: saldo, estado: estadoPorSaldo(total, saldo) });
+            out.facturaCorregida = factura.numero;
+          } else if (difFactura > 0) {
+            const fac = crearFacturaVenta(tx, { clienteId: a.clienteId, sucursalId: a.sucursalId, circuito: a.circuito, fecha: tx.ahora, total: difFactura, acopioId: a.id, vencimientoDias: a.formaPago === "ANTICIPO" ? 0 : 30, observaciones: `Ampliación del acopio ${a.numero}` });
+            comprobanteIds.push(fac.id);
+            out.facturaNumero = fac.numero;
+          } else {
+            out.notaCreditoNumero = notaCreditoAcopio(tx, a, -difFactura, `Modificación del acopio ${a.numero}: baja de ${formatMoney(-difFactura)}`).numero;
+          }
+        }
+        const obs = data.observaciones !== undefined ? data.observaciones.trim() || undefined : a.observaciones;
+        if ((obs ?? "") !== (a.observaciones ?? "")) cambios.push("observaciones");
+        if (obraIds.length !== a.obraIds.length || obraIds.some((o) => !a.obraIds.includes(o))) cambios.push("obras");
+        tx.patch("acopios", a.id, { obraIds, observaciones: obs, items, importe, importeConIIBB, preciosCongelados, comprobanteIds });
+        actualizarEstadoAcopio(tx, a.id);
+        const docs = [out.facturaCorregida && `factura ${out.facturaCorregida} corregida`, out.facturaNumero && `factura ${out.facturaNumero}`, out.notaCreditoNumero && `nota de crédito ${out.notaCreditoNumero}`].filter(Boolean);
+        tx.auditar("Modificó acopio", "Acopio", a.id, `${a.numero} · ${cambios.length ? cambios.join(" · ") : "sin cambios"}${docs.length ? ` · ${docs.join(" · ")}` : ""}`);
+        return out;
       }),
 
     /** Traspasa saldo de un acopio a otro del mismo cliente: ACD de salida y de entrada. */
@@ -208,38 +357,8 @@ export function crearSliceAcopios(set: SetFn, get: GetFn) {
         const pagado = pagadoAcopio(a, tx.get("comprobantes"));
         let ncNumero: string | undefined;
         if (saldo > 0.009) {
-          const factura = tx.get("comprobantes").find((c) => a.comprobanteIds.includes(c.id) && c.tipo === "FACTURA");
           const devolver = round2(Math.min(saldo, pagado || saldo));
-          const nc: Comprobante = {
-            id: newId("cmp"),
-            tipo: "NOTA_CREDITO",
-            letra: factura?.letra,
-            circuito: a.circuito,
-            numero: tx.numero("NC", a.circuito, puntoVentaDe(tx, a.sucursalId)),
-            clienteId: a.clienteId,
-            acopioId: a.id,
-            comprobanteOrigenId: factura?.id,
-            sucursalId: a.sucursalId,
-            fecha: tx.ahora,
-            subtotal: a.circuito === 1 ? round2(devolver / 1.21) : devolver,
-            iva: a.circuito === 1 ? round2(devolver - devolver / 1.21) : 0,
-            total: devolver,
-            saldoPendiente: 0,
-            estado: "PAGADO",
-            observaciones: `Cancelación de acopio ${a.numero}: ${motivo}`,
-            ...tx.meta(),
-          };
-          // Si la factura tiene saldo impago se aplica ahí; lo pagado queda a favor del cliente.
-          const impago = factura?.saldoPendiente ?? 0;
-          const aplicar = Math.min(impago, devolver);
-          if (factura && aplicar > 0) {
-            nc.aplicadoA = [{ comprobanteId: factura.id, importe: aplicar }];
-            tx.patch("comprobantes", factura.id, { saldoPendiente: round2(impago - aplicar), estado: impago - aplicar < 0.01 ? "PAGADO" : "PARCIAL" });
-          }
-          nc.saldoPendiente = -round2(devolver - aplicar);
-          nc.estado = devolver - aplicar < 0.01 ? "PAGADO" : "PENDIENTE";
-          tx.insert("comprobantes", nc);
-          ncNumero = nc.numero;
+          ncNumero = notaCreditoAcopio(tx, a, devolver, `Cancelación de acopio ${a.numero}: ${motivo}`).numero;
         }
         tx.patch("acopios", id, { estado: "CANCELADO", observaciones: [a.observaciones, `Cancelado: ${motivo}`].filter(Boolean).join(" · ") });
         tx.auditar("Canceló acopio", "Acopio", id, `${a.numero} · saldo devuelto ${formatMoney(saldo)}${ncNumero ? ` · ${ncNumero}` : ""}`);

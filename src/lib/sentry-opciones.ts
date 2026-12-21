@@ -40,7 +40,8 @@ export function opcionesSentry(dsn: string | undefined) {
   return {
     dsn,
     enabled: !!dsn,
-    environment: process.env.NEXT_PUBLIC_VERCEL_ENV ?? process.env.VERCEL_ENV ?? process.env.NODE_ENV,
+    // Fuera de Vercel (pruebas en una computadora, aunque sea con `next start`) es "local", nunca "production".
+    environment: process.env.NEXT_PUBLIC_ENTORNO_SENTRY ?? process.env.VERCEL_ENV ?? "local",
     release: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA,
     tracesSampleRate: 0.1,
     sendDefaultPii: false,

@@ -2,12 +2,13 @@
  * Operaciones transaccionales reutilizadas por varias slices.
  * Todas reciben la transacción y aplican reglas de `src/domain`.
  */
+import { soloSusClientes, veCliente } from "@/domain/visibilidad";
 import { addDays, parseISO } from "date-fns";
 import type { Circuito, Cliente, Comprobante, CondicionIVA, ItemVenta, MedioCobro, MovimientoCaja, NotaPedido, Remito } from "@/domain/types";
 import { parteDeLinea, pesoKgDe } from "@/domain/unidades";
 import { validarCUIT, buscarPorCuit } from "@/domain/cuit";
-import { aceptaMoneda, cajaPorDefecto, entregadoYVuelto, esVuelto } from "@/domain/caja";
-import { calcularDisponible, calcularPendienteEntrega, calcularReservado, lineasPendientes } from "@/domain/stock";
+import { aceptaMoneda, cajaPorDefecto, entregadoYVuelto, esVuelto, cuentaMercadoPago } from "@/domain/caja";
+import { calcularDisponible, calcularPendienteEntrega, calcularReservado, depositoDeLinea, lineasPendientes } from "@/domain/stock";
 import { estadoDerivado, pendienteLinea, saldoDisponible } from "@/domain/acopios";
 import { diasCondicionPago, letraFacturaPara } from "@/domain/ventas";
 import { estadoPorSaldo } from "@/domain/cuentasCorrientes";
@@ -89,7 +90,32 @@ export function pendienteSinRemito(tx: Tx, np: NotaPedido, itemId: string) {
   return Math.max(0, pendienteLinea(it) - enRemitos);
 }
 
-/** Crea un remito de venta o desacopio para una NP (estado INICIAL, PICKING o HECHO). */
+/** Sucursal dueña de un depósito (la que prepara y emite el remito). */
+export function sucursalDeDeposito(tx: Tx, depositoId: string, porDefecto: string) {
+  return tx.find("depositos", depositoId)?.sucursalId ?? porDefecto;
+}
+
+/** Agrupa líneas de una NP por el depósito del que salen (primero el de la venta). */
+export function porDeposito<T extends { itemId: string }>(np: NotaPedido, lineas: T[]): { depositoId: string; lineas: T[] }[] {
+  const m = new Map<string, T[]>();
+  for (const l of lineas) {
+    const it = np.items.find((i) => i.id === l.itemId);
+    const dep = it ? depositoDeLinea(np, it) : np.depositoId;
+    m.set(dep, [...(m.get(dep) ?? []), l]);
+  }
+  return [...m].map(([depositoId, ls]) => ({ depositoId, lineas: ls })).sort((a, b) => Number(b.depositoId === np.depositoId) - Number(a.depositoId === np.depositoId));
+}
+
+/** Remitos de una NP: uno por cada depósito del que sale la mercadería (ej. la arena sale de CD). */
+export function crearRemitosNP(...[tx, npId, lineas, estado, fecha = tx.ahora, opciones = {}]: Parameters<typeof crearRemitoNP>): Remito[] {
+  const np = tx.must("notasPedido", npId);
+  const ls = (lineas ?? np.items.map((i) => ({ itemId: i.id, cantidad: pendienteSinRemito(tx, np, i.id) }))).filter((l) => l.cantidad > 0);
+  // Remito ya emitido en otro sistema que no mueve stock: es uno solo.
+  if (!ls.length || (opciones.sinStock && opciones.numero)) return [crearRemitoNP(tx, npId, ls, estado, fecha, opciones)];
+  return porDeposito(np, ls).map((g, i) => crearRemitoNP(tx, npId, g.lineas, estado, fecha, i ? { ...opciones, numero: undefined } : opciones));
+}
+
+/** Crea un remito de venta o desacopio para una NP (estado INICIAL, PICKING o HECHO), con líneas de un mismo depósito. */
 /**
  * `opciones.numero`: número de un remito ya emitido en otro sistema (se carga tal cual); `sinStock`:
  * la mercadería ya se había entregado antes de empezar con el sistema y no se descuenta del stock.
@@ -103,21 +129,25 @@ export function crearRemitoNP(tx: Tx, npId: string, lineas: { itemId: string; ca
     const max = pendienteSinRemito(tx, np, l.itemId);
     if (l.cantidad > max + 1e-9) throw new ErrorNegocio(`${nombreProducto(tx, np.items.find((i) => i.id === l.itemId)?.productoId ?? "")}: se pueden remitir hasta ${max}.`);
   }
+  const grupos = porDeposito(np, ls);
+  if (grupos.length > 1 && !opciones.sinStock) throw new ErrorNegocio("Los artículos salen de depósitos distintos: va un remito por cada uno.");
+  const depositoId = grupos.length > 1 ? np.depositoId : grupos[0].depositoId;
+  const sucursalId = depositoId === np.depositoId ? np.sucursalId : sucursalDeDeposito(tx, depositoId, np.sucursalId);
   const items = ls.map((l) => {
     const it = np.items.find((i) => i.id === l.itemId)!;
     return { productoId: it.productoId, cantidad: l.cantidad, itemNPId: it.id, obraId: it.obraId };
   });
   const r: Remito = {
     id: newId("rem"),
-    numero: opciones.numero ?? tx.numero("RM", np.circuito, puntoVentaRemitoDe(tx, np.sucursalId)),
+    numero: opciones.numero ?? tx.numero("RM", np.circuito, puntoVentaRemitoDe(tx, sucursalId)),
     circuito: np.circuito,
     tipo: np.origen === "ACOPIO" ? "DESACOPIO" : "VENTA",
     notaPedidoId: np.id,
     acopioId: np.acopioId,
     clienteId: np.clienteId,
     obraId: items.find((i) => i.obraId)?.obraId,
-    sucursalId: np.sucursalId,
-    depositoId: np.depositoId,
+    sucursalId,
+    depositoId,
     fecha,
     direccionEntrega: np.direccionEntrega,
     contactoEntrega: np.contactoEntrega,
@@ -310,11 +340,14 @@ export function crearClienteDesdeVenta(tx: Tx, d: DatosClienteVenta): Cliente {
   const razon = d.razonSocial.trim();
   if (!razon) throw new ErrorNegocio("Cargá el nombre o la razón social del cliente.");
   const cuit = (d.cuit ?? "").trim();
+  const yo = tx.find("usuarios", tx.usuarioId);
+  const soloVe = !!yo && soloSusClientes(yo);
   if (cuit) {
     const err = validarCUIT(cuit);
     if (err) throw new ErrorNegocio(err);
     const existente = buscarPorCuit(tx.get("clientes"), cuit);
     if (existente) {
+      if (yo && !veCliente(yo, existente)) throw new ErrorNegocio("Ese CUIT ya está cargado en un cliente de otro vendedor: pedile a Administración que te lo asigne.");
       // Ya era cliente: si no tenía teléfono, se completa con el que se cargó en la venta.
       const tel = d.telefono?.trim();
       if (tel && !existente.telefono) {
@@ -343,6 +376,8 @@ export function crearClienteDesdeVenta(tx: Tx, d: DatosClienteVenta): Cliente {
     condicionPago: "CONTADO",
     limiteCredito: 0,
     sucursalPreferidaId: suc?.id ?? "suc_central",
+    // Rol Ventas: el cliente que carga queda a su nombre.
+    ...(soloVe ? { vendedorId: tx.usuarioId } : {}),
     activo: true,
     ...tx.meta(),
   };
@@ -421,7 +456,8 @@ export function normalizarMedios(medios: MedioCobro[], validarCheques = true, pe
 
 /**
  * Multiempresa: valida la razón social elegida a mano para un documento (si se eligió) y el banco y
- * la razón social de cada medio. Nada se completa solo: el banco no arrastra una sociedad.
+ * la razón social de cada medio. El banco no arrastra una sociedad; lo único que se completa solo es
+ * la billetera de Mercado Pago en los cobros con Mercado Pago.
  * Los medios sin razón social propia toman la del documento.
  */
 export function validarRazonSocial(tx: Tx, razonSocialId: string | undefined): string | undefined {
@@ -436,6 +472,11 @@ export function mediosMultiempresa(tx: Tx, medios: MedioCobro[], razonSocialId: 
   return medios.map((m) => {
     const out: MedioCobro = { ...m, razonSocialId: validarRazonSocial(tx, m.razonSocialId) ?? razonSocialId };
     if (!out.razonSocialId) delete out.razonSocialId;
+    // Mercado Pago sin cuenta elegida: entra a la billetera de Mercado Pago (hay una sola).
+    if (!m.bancoId && m.medio === "MERCADOPAGO") {
+      const mp = cuentaMercadoPago(tx.get("bancos"));
+      if (mp) return { ...out, bancoId: mp.id };
+    }
     if (m.bancoId) {
       const b = tx.find("bancos", m.bancoId);
       if (!b) throw new ErrorNegocio("El banco elegido no existe.");

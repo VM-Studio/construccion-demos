@@ -138,6 +138,7 @@ export const productoInput = z.object({
   presentacionDeId: ref.optional(),
   presentacionCantidad: z.number().finite().positive().max(1e7).optional(),
   presentacionUnidad: unidad.optional(),
+  depositoSalidaId: ref.optional(),
 });
 
 export const proveedorInput = z.object({

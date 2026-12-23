@@ -1,11 +1,12 @@
 "use client";
 import * as React from "react";
+import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Boxes, FileText, Pencil, Plus, ShoppingCart, Wallet, PackageOpen, Check, X } from "lucide-react";
 import { useStore } from "@/store";
-import { useAcopiosResumen, useDb, usePendientes, usePuede, useRentabilidadNP, useSaldosClientes } from "@/store/selectors";
+import { useAcopiosResumen, useDb, useEnAcopio, useEnPreparacion, useEntregasClientes, usePendientes, usePuede, useRentabilidadNP, useSaldosClientes } from "@/store/selectors";
 import { CONDICION_IVA_LABEL, CONDICION_PAGO_LABEL, FORMA_PAGO_LABEL, TIPO_COMPROBANTE_LABEL, nombreTipoCliente } from "@/domain/estados";
 import { porcentajeEntregado } from "@/domain/ventas";
 import type { Obra } from "@/domain/types";
@@ -25,10 +26,11 @@ import { Switch } from "@/components/ui/switch";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PreciosEspecialesCliente } from "./precios-especiales";
-import { formatDate, formatMoney, formatPercent } from "@/lib/format";
+import { formatDate, formatMoney, formatPercent, formatQty } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { EditarClienteDialog } from "@/components/modulos/ventas/cliente-form";
 import { PendientesTabla } from "@/components/modulos/ventas/pendientes-tabla";
+import { EnAcopioTabla } from "@/components/modulos/acopios/en-acopio-tabla";
 import { AcopiadoCliente, textoAcopiado } from "@/components/modulos/acopios/articulos-acopiados";
 import { NumeroDescargable, useDescargaPdf } from "@/components/shared/descarga-pdf";
 import { ComprobanteDocumento } from "@/components/modulos/cuentas/documentos";
@@ -45,6 +47,10 @@ export function ClienteFicha({ id }: { id: string }) {
   const saldos = useSaldosClientes();
   const acopios = useAcopiosResumen().filter((a) => a.acopio.clienteId === id);
   const pendientes = usePendientes().filter((l) => l.clienteId === id);
+  const enAcopio = useEnAcopio().filter((l) => l.clienteId === id);
+  const preparando = useEnPreparacion().filter((l) => l.clienteId === id);
+  // Todo lo que se le debe: lo que sigue en el acopio, lo vendido o retirado sin remitir y lo que se está preparando.
+  const entrega = useEntregasClientes().get(id) ?? { enAcopio: 0, sinRemitir: 0, enPreparacion: 0, total: 0, lineas: 0 };
   const rent = useRentabilidadNP();
   const verMargen = usePuede("margenes.ver");
   const puedeAcopiar = usePuede("acopios.editar");
@@ -74,7 +80,7 @@ export function ClienteFicha({ id }: { id: string }) {
   const s = saldos.get(id) ?? { saldo: 0, vencido: 0, aVencer: 0, comprobantesPendientes: 0 };
   const vigentes = acopios.filter((a) => a.estado === "VIGENTE");
   const saldoAcopios = vigentes.reduce((a, x) => a + x.saldo, 0);
-  const pendPesos = pendientes.reduce((a, l) => a + l.pendiente * l.precio, 0);
+  const pendPesos = entrega.total;
   const desde = Date.now() - 365 * 86_400_000;
   const nps = db.notasPedido.filter((n) => n.clienteId === id && n.estado !== "BORRADOR" && n.estado !== "ANULADA");
   const ult12 = nps.filter((n) => Date.parse(n.fecha) >= desde);
@@ -108,7 +114,7 @@ export function ClienteFicha({ id }: { id: string }) {
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard label="Saldo cuenta corriente" valor={formatMoney(s.saldo, { compact: Math.abs(s.saldo) >= 1_000_000 })} subtexto={s.vencido > 0.5 ? <span className="font-medium text-danger">{formatMoney(s.vencido, { compact: true })} vencido</span> : "sin deuda vencida"} onClick={() => setTab("ctacte")} />
         <KpiCard label="Saldo disponible en acopios" valor={formatMoney(saldoAcopios, { compact: Math.abs(saldoAcopios) >= 1_000_000 })} acento subtexto={`${vigentes.length} acopio${vigentes.length === 1 ? "" : "s"} vigente${vigentes.length === 1 ? "" : "s"}`} onClick={() => setTab("acopios")} />
-        <KpiCard label="Pendiente de entrega" valor={formatMoney(pendPesos, { compact: pendPesos >= 1_000_000 })} subtexto={`${pendientes.length} líneas`} onClick={() => setTab("pendiente")} />
+        <KpiCard label="Pendiente de entrega" valor={formatMoney(pendPesos, { compact: pendPesos >= 1_000_000 })} subtexto={entrega.enAcopio > 0.5 ? `${formatMoney(entrega.enAcopio, { compact: entrega.enAcopio >= 1_000_000 })} en acopio · ${entrega.lineas} línea${entrega.lineas === 1 ? "" : "s"}` : `${entrega.lineas} línea${entrega.lineas === 1 ? "" : "s"}`} onClick={() => setTab("pendiente")} />
         <KpiCard label="Compras últimos 12 meses" valor={formatMoney(compras, { compact: compras >= 1_000_000 })} subtexto={verMargen ? `margen ${formatPercent(compras ? margen / compras : 0)}` : `${ult12.length} notas de pedido`} />
       </div>
 
@@ -117,7 +123,7 @@ export function ClienteFicha({ id }: { id: string }) {
           <TabsTrigger value="resumen">Resumen</TabsTrigger>
           <TabsTrigger value="acopios">Acopios ({acopios.length})</TabsTrigger>
           <TabsTrigger value="ventas">Ventas ({nps.length})</TabsTrigger>
-          <TabsTrigger value="pendiente">Pendiente de entrega ({pendientes.length})</TabsTrigger>
+          <TabsTrigger value="pendiente">Pendiente de entrega ({entrega.lineas})</TabsTrigger>
           <TabsTrigger value="ctacte">Cuenta corriente</TabsTrigger>
           <TabsTrigger value="precios">Precios especiales</TabsTrigger>
           <TabsTrigger value="remitos">Remitos</TabsTrigger>
@@ -127,7 +133,16 @@ export function ClienteFicha({ id }: { id: string }) {
         <TabsContent value="resumen"><ResumenCliente id={id} /></TabsContent>
         <TabsContent value="acopios"><AcopiosCliente id={id} /></TabsContent>
         <TabsContent value="ventas"><VentasCliente id={id} /></TabsContent>
-        <TabsContent value="pendiente"><PendientesTabla lineas={pendientes} vacio="El cliente no tiene entregas pendientes: lo que compre y no se lleve en el momento va a aparecer acá." /></TabsContent>
+        <TabsContent value="pendiente">
+          <EnAcopioTabla lineas={enAcopio} />
+          {(pendientes.length > 0 || preparando.length > 0 || !enAcopio.length) && (
+            <>
+              {enAcopio.length > 0 && <h3 className="mb-1.5 px-1 text-[14px] font-semibold">Vendido o retirado de acopio, sin entregar</h3>}
+              {(pendientes.length > 0 || !preparando.length) && <PendientesTabla lineas={pendientes} vacio="El cliente no tiene entregas pendientes: lo que compre y no se lleve en el momento va a aparecer acá." />}
+              <EnPreparacionLista lineas={preparando} />
+            </>
+          )}
+        </TabsContent>
         <TabsContent value="ctacte"><EstadoCuenta tipo="cliente" id={id} embebido /></TabsContent>
         <TabsContent value="precios"><PreciosEspecialesCliente clienteId={id} /></TabsContent>
         <TabsContent value="remitos"><RemitosCliente id={id} /></TabsContent>
@@ -139,6 +154,30 @@ export function ClienteFicha({ id }: { id: string }) {
       <EditarClienteDialog cliente={c} open={editar} onOpenChange={setEditar} />
       <CobranzaDialog open={cobrar} onOpenChange={setCobrar} clienteId={id} />
     </div>
+  );
+}
+
+/** Lo que ya se está preparando en el depósito (remito en picking) y todavía no salió. */
+function EnPreparacionLista({ lineas }: { lineas: ReturnType<typeof useEnPreparacion> }) {
+  const db = useDb();
+  if (!lineas.length) return null;
+  return (
+    <Card className="mt-4">
+      <CardHeader><CardTitle>Preparándose en el depósito</CardTitle></CardHeader>
+      <ul className="divide-y divide-border">
+        {lineas.map((l) => {
+          const p = db.productos.find((x) => x.id === l.productoId);
+          return (
+            <li key={l.itemId} className="flex flex-wrap items-center gap-3 px-4 py-2 text-[13px]">
+              <span className="min-w-0 flex-1">{p?.nombre}</span>
+              <Link className="font-mono text-[12px] text-muted hover:underline" href={`/ventas/notas-pedido/${l.notaPedidoId}`}>{db.notasPedido.find((n) => n.id === l.notaPedidoId)?.numero}</Link>
+              <span className="tnum">{formatQty(l.pendiente, p?.unidad ?? "UN")}</span>
+              <span className="w-[120px] text-right font-medium tnum">{formatMoney(l.pendiente * l.precio)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }
 
@@ -274,7 +313,7 @@ function AcopiosCliente({ id }: { id: string }) {
   const puedeAcopiar = usePuede("acopios.editar");
   const filas = useAcopiosResumen().filter((a) => a.acopio.clienteId === id);
   type F = (typeof filas)[number];
-  const t = filas.reduce((a, f) => ({ i: a.i + f.acopio.importe, r: a.r + f.retirado, s: a.s + f.saldo, p: a.p + f.pendienteEntrega }), { i: 0, r: 0, s: 0, p: 0 });
+  const t = filas.reduce((a, f) => ({ i: a.i + f.acopio.importe, r: a.r + f.retirado, s: a.s + f.saldo, p: a.p + f.porEntregar }), { i: 0, r: 0, s: 0, p: 0 });
   const columnas: Column<F>[] = [
     { key: "n", header: "Número", footer: "Total", cell: (f) => <span className="whitespace-nowrap font-mono text-[12px]">{f.acopio.numero}</span> },
     { key: "c", header: "Circuito", cell: (f) => <CircuitoBadge circuito={f.acopio.circuito} corto /> },
@@ -285,7 +324,7 @@ function AcopiosCliente({ id }: { id: string }) {
     { key: "i", header: "Importe", align: "right", footer: <span className="tnum">{formatMoney(t.i, { decimals: false })}</span>, cell: (f) => <span className="tnum">{formatMoney(f.acopio.importe, { decimals: false })}</span> },
     { key: "r", header: "Retirado", align: "right", footer: <span className="tnum">{formatMoney(t.r, { decimals: false })}</span>, cell: (f) => <span className="tnum">{formatMoney(f.retirado, { decimals: false })}</span> },
     { key: "s", header: "Saldo disponible", align: "right", footer: <span className="tnum text-accent">{formatMoney(t.s)}</span>, cell: (f) => <span className="font-medium tnum">{formatMoney(f.saldo)}</span> },
-    { key: "p", header: "Pendiente entrega", align: "right", footer: <span className="tnum">{formatMoney(t.p, { decimals: false })}</span>, cell: (f) => <span className="tnum">{formatMoney(f.pendienteEntrega, { decimals: false })}</span> },
+    { key: "p", header: "Pendiente entrega", align: "right", footer: <span className="tnum">{formatMoney(t.p, { decimals: false })}</span>, cell: (f) => <span className="tnum">{formatMoney(f.porEntregar, { decimals: false })}</span> },
     { key: "fp", header: "Forma de pago", cell: (f) => <span className="whitespace-nowrap text-muted">{FORMA_PAGO_LABEL[f.acopio.formaPago]}{f.acopio.formaPago === "CUENTA_CORRIENTE" && ` · pagado ${formatPercent(f.pagadoPct, { decimals: 0 })}`}</span> },
     { key: "e", header: "Estado", cell: (f) => <StatusBadge tipo="ACOPIO" estado={f.estado} /> },
     {

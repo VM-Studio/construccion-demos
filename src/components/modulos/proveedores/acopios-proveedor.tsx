@@ -87,7 +87,7 @@ export function AcopiosProveedorView() {
   const vig = res.filter((a) => a.estado === "VIGENTE");
   return (
     <>
-      <PageHeader titulo="Acopios con proveedores" descripcion="Plata nuestra depositada o pactada con proveedores y la mercadería que todavía nos falta retirar." acciones={puede && <Button onClick={() => router.push("/proveedores/acopios/nuevo")}><Plus /> Nuevo acopio con proveedor</Button>} />
+      <PageHeader titulo="Acopios con proveedores" descripcion="Plata nuestra depositada o pactada con proveedores y la mercadería que todavía nos falta retirar. Un acopio congela el precio de algo que se retira de a poco; si es una compra puntual, va por Órdenes de compra." acciones={puede && <Button onClick={() => router.push("/proveedores/acopios/nuevo")}><Plus /> Nuevo acopio con proveedor</Button>} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard label="Saldo disponible en proveedores" valor={formatMoney(vig.reduce((a, x) => a + x.saldo, 0), { compact: true })} subtexto="plata nuestra sin pedir" />
         <KpiCard label="Pendiente de retirar" valor={formatMoney(vig.reduce((a, x) => a + x.pendientePesos, 0), { compact: true })} acento subtexto="a costo congelado" onClick={() => router.push("/proveedores/pendientes")} />
@@ -177,7 +177,7 @@ export function AcopioProveedorNuevo() {
   };
   return (
     <div>
-      <PageHeader titulo="Nuevo acopio con proveedor" descripcion="Pagamos adelantado o en cuenta corriente y congelamos costos; después retiramos con órdenes de compra." favorito={false} />
+      <PageHeader titulo="Nuevo acopio con proveedor" descripcion="Pagamos adelantado o en cuenta corriente y congelamos costos; después retiramos de a poco con órdenes de compra. Para un pedido puntual, sin congelar precio, usá Nueva orden de compra." favorito={false} />
       <AvisoFaltantes claves={["proveedor", "articulo"]} texto="Para acopiar con un proveedor necesitás el proveedor y los artículos cuyo costo se congela." />
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="space-y-4">

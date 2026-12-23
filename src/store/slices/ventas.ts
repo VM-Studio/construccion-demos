@@ -1,5 +1,6 @@
 import type { Circuito, Cliente, Comprobante, Cotizacion, DevolucionNP, FormaPagoVenta, ItemNP, ItemVenta, MedioCobro, ModalidadEntrega, Moneda, NotaPedido, OrigenVenta, Remito, Unidad } from "@/domain/types";
 import { pendienteLinea, precioCongelado, validarRetiro, retiradoAcopio, pagadoAcopio } from "@/domain/acopios";
+import { depositoSalida, precioNeto } from "@/domain/stock";
 import { calcularTotales, facturadoPorLinea, lineasPorFacturar } from "@/domain/ventas";
 import { cantidadExacta, esAlternativa, parteDeLinea, pesoKgDe } from "@/domain/unidades";
 import { numeroDocManual } from "@/domain/numeracion";
@@ -17,12 +18,13 @@ import {
   CLIENTE_MELI,
   clienteMercadoLibre,
   crearClienteDesdeVenta,
-  crearRemitoNP,
+  crearRemitosNP,
   desaplicarDeComprobante,
   disponible,
   type DatosClienteVenta,
   marcarHecho,
   pendienteSinRemito,
+  porDeposito,
   puntoVentaDe,
   puntoVentaRemitoDe,
   saldoAcopio,
@@ -214,8 +216,25 @@ function entregadoSinStock(tx: Tx, npId: string): boolean {
   return hechos.length > 0 && hechos.every((r) => r.stockAplicado === false);
 }
 
+/** Depósito propio de la línea si el artículo sale siempre de otro depósito que el de la venta (ej. arena → CD). */
+const depositoPropio = (tx: Tx, productoId: string, depositoVenta: string) => {
+  const d = depositoSalida(tx.find("productos", productoId), depositoVenta);
+  return d !== depositoVenta && tx.find("depositos", d) ? d : undefined;
+};
+
+/** Artículos que piden más que el disponible del depósito del que salen. */
+function sinDisponible(tx: Tx, depositoVenta: string, lineas: { productoId: string; depositoId?: string; cantidad: number }[]): string[] {
+  const m = new Map<string, { productoId: string; depositoId: string; cantidad: number }>();
+  for (const l of lineas) {
+    const depositoId = l.depositoId || depositoVenta;
+    const k = `${l.productoId}|${depositoId}`;
+    m.set(k, { productoId: l.productoId, depositoId, cantidad: (m.get(k)?.cantidad ?? 0) + l.cantidad });
+  }
+  return [...new Set([...m.values()].filter((x) => x.cantidad > 1e-9 && x.cantidad > disponible(tx, x.productoId, x.depositoId) + 1e-9).map((x) => x.productoId))];
+}
+
 /** Arma los ítems y totales de una NP a partir del input (precios congelados si es de acopio). */
-function armarNP(tx: Tx, data: NotaPedidoInput, previos: ItemNP[] = []) {
+function armarNP(tx: Tx, data: NotaPedidoInput, depositoVenta: string, previos: ItemNP[] = []) {
   const items = data.items.filter((i) => i.productoId && i.cantidad > 0);
   if (!items.length) throw new ErrorNegocio("Agregá al menos un producto con cantidad.");
   const acopio = data.origen === "ACOPIO" ? (data.acopioId ? tx.must("acopios", data.acopioId) : undefined) : undefined;
@@ -237,6 +256,7 @@ function armarNP(tx: Tx, data: NotaPedidoInput, previos: ItemNP[] = []) {
       obraId: i.obraId,
       cantidad: i.cantidad,
       entregados: prev?.entregados ?? 0,
+      depositoId: depositoPropio(tx, i.productoId, depositoVenta),
       devueltos: prev?.devueltos,
       precioUnitario: precio,
       costoUnitarioSnapshot: costo,
@@ -260,7 +280,8 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     exigir(tx, data.origen === "ACOPIO" ? "acopios.editar" : "ventas.editar");
     if (!data.clienteId) throw new ErrorNegocio("Elegí un cliente.");
     const c = tx.must("clientes", data.clienteId);
-    const { its, monto, desc, iva, total, acopio } = armarNP(tx, data, id ? tx.must("notasPedido", id).items : []);
+    const depositoId = (data.origen === "ACOPIO" && data.acopioId ? tx.find("acopios", data.acopioId)?.depositoId : undefined) ?? data.depositoId;
+    const { its, monto, desc, iva, total, acopio } = armarNP(tx, data, depositoId, id ? tx.must("notasPedido", id).items : []);
     const formaPago: FormaPagoVenta = data.origen === "ACOPIO" ? "ACOPIO" : data.formaPago === "ACOPIO" ? "CONTADO" : data.formaPago;
     const base = {
       circuito: acopio?.circuito ?? data.circuito,
@@ -270,7 +291,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       cotizacionId: data.cotizacionId,
       clienteId: c.id,
       sucursalId: data.sucursalId,
-      depositoId: acopio?.depositoId ?? data.depositoId,
+      depositoId,
       vendedorId: data.vendedorId ?? c.vendedorId ?? tx.usuarioId,
       fecha: data.fecha,
       items: its,
@@ -317,10 +338,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     if (np.estado !== "BORRADOR") throw new ErrorNegocio("La nota de pedido ya está confirmada.");
     const u = tx.find("usuarios", tx.usuarioId);
     // Control de sobreventa: contra disponible (físico − pendiente de entrega − reservado).
-    const porProducto = new Map<string, number>();
-    for (const it of np.items) porProducto.set(it.productoId, (porProducto.get(it.productoId) ?? 0) + it.cantidad);
-    const faltantes: string[] = [];
-    if (!sinControlStock) for (const [pid, q] of porProducto) if (q > disponible(tx, pid, np.depositoId) + 1e-9) faltantes.push(pid);
+    const faltantes = sinControlStock ? [] : sinDisponible(tx, np.depositoId, np.items);
     if (faltantes.length) {
       const codigos = faltantes.map((p) => tx.find("productos", p)?.codigo).join(", ");
       if (opts.forzarSinDisponible && !np.pendienteEntrega) {
@@ -461,6 +479,10 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       ...tx.meta(),
     };
     let aplicadoDeuda = 0;
+    const valorDevuelto = (itemId: string, cantidad: number) => {
+      const it = np.items.find((i) => i.id === itemId)!;
+      return parteDeLinea(cantidad, it, tx.find("productos", it.productoId)).exacta * precioNeto(np, it);
+    };
     const reingreso: { itemNPId: string; productoId: string; obraId?: string; cantidad: number }[] = [];
     const items = np.items.map((it) => ({ ...it }));
     for (const l of lineas) {
@@ -482,9 +504,10 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     const neto = round2(dp.items.reduce((a, i) => a + (i.subtotal ?? 0), 0) * (1 - np.descuentoPct / 100));
     dp.monto = -neto;
     tx.patch("notasPedido", np.id, { items });
-    let rd: Remito | undefined;
-    if (reingreso.length) {
-      rd = {
+    // Vuelve al depósito del que salió: un remito de devolución por depósito.
+    const rds: Remito[] = [];
+    for (const g of porDeposito(np, reingreso.map((r) => ({ ...r, itemId: r.itemNPId })))) {
+      const rd: Remito = {
         id: newId("rem"),
         numero: tx.numero("RD", np.circuito, puntoVentaDe(tx, np.sucursalId)),
         circuito: np.circuito,
@@ -493,21 +516,22 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         acopioId: np.acopioId,
         devolucionId: dp.id,
         clienteId: np.clienteId,
-        obraId: reingreso[0].obraId,
+        obraId: g.lineas[0].obraId,
         sucursalId: np.sucursalId,
-        depositoId: np.depositoId,
+        depositoId: g.depositoId,
         fecha,
-        items: reingreso.map((r) => ({ productoId: r.productoId, cantidad: r.cantidad, itemNPId: r.itemNPId, obraId: r.obraId })),
-        cantidadTotal: reingreso.reduce((a, r) => a + r.cantidad, 0),
-        pesoTotalKg: Math.round(reingreso.reduce((a, r) => a + r.cantidad * (tx.find("productos", r.productoId)?.pesoKg ?? 0), 0)),
-        valorDeclarado: neto,
+        items: g.lineas.map((r) => ({ productoId: r.productoId, cantidad: r.cantidad, itemNPId: r.itemNPId, obraId: r.obraId })),
+        cantidadTotal: g.lineas.reduce((a, r) => a + r.cantidad, 0),
+        pesoTotalKg: Math.round(g.lineas.reduce((a, r) => a + r.cantidad * (tx.find("productos", r.productoId)?.pesoKg ?? 0), 0)),
+        valorDeclarado: round2(g.lineas.reduce((a, r) => a + valorDevuelto(r.itemNPId, r.cantidad), 0)),
         estado: "INICIAL",
         facturado: true,
         ...tx.meta(),
       };
       tx.insert("remitos", rd);
       marcarHecho(tx, rd.id, fecha, { sinStock: entregadoSinStock(tx, np.id) });
-      dp.remitoDevolucionId = rd.id;
+      dp.remitoDevolucionId ??= rd.id;
+      rds.push(rd);
     }
     // Nota de crédito si estaba facturado (la NP o el acopio).
     const factura = tx.get("comprobantes").find((c) => c.tipo === "FACTURA" && c.estado !== "ANULADO" && (np.comprobanteIds.includes(c.id) || (np.acopioId && c.acopioId === np.acopioId)));
@@ -548,9 +572,9 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     tx.insert("devoluciones", dp);
     actualizarEstadoNP(tx, np.id);
     if (np.acopioId) actualizarEstadoAcopio(tx, np.acopioId);
-    tx.auditar("Registró devolución", "DevolucionNP", dp.id, `${dp.numero} · ${formatMoney(-dp.monto)}${rd ? ` · ${rd.numero}` : ""}`);
+    tx.auditar("Registró devolución", "DevolucionNP", dp.id, `${dp.numero} · ${formatMoney(-dp.monto)}${rds.map((r) => ` · ${r.numero}`).join("")}`);
     const ncFinal = dp.notaCreditoId ? tx.find("comprobantes", dp.notaCreditoId) : undefined;
-    return { id: dp.id, numero: dp.numero, remitoId: rd?.id, aplicadoDeuda: aplicadoDeuda || undefined, aFavor: ncFinal && ncFinal.saldoPendiente < -0.009 ? r2(-ncFinal.saldoPendiente) : undefined, saldoAFavorTotal: saldoAFavorLibre(tx, np.clienteId) || undefined };
+    return { id: dp.id, numero: dp.numero, remitoId: rds[0]?.id, aplicadoDeuda: aplicadoDeuda || undefined, aFavor: ncFinal && ncFinal.saldoPendiente < -0.009 ? r2(-ncFinal.saldoPendiente) : undefined, saldoAFavorTotal: saldoAFavorLibre(tx, np.clienteId) || undefined };
   };
 
   /**
@@ -622,9 +646,9 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       // Se lleva ahora lo que hay; lo que no tiene stock queda pendiente de entrega.
       const lineas = np.items.filter((i) => !sinStock.includes(i.productoId)).map((i) => ({ itemId: i.id, cantidad: pendienteSinRemito(tx, np, i.id) })).filter((l) => l.cantidad > 0);
       if (lineas.length) {
-        const r = ext ? crearRemitoNP(tx, np.id, lineas, "HECHO", np.fecha, { numero: numeroRemito, sinStock: !ext.descontarStock }) : crearRemitoNP(tx, np.id, lineas, "HECHO");
-        out.remitoId = r.id;
-        out.remitoNumero = r.numero;
+        const rs = ext ? crearRemitosNP(tx, np.id, lineas, "HECHO", np.fecha, { numero: numeroRemito, sinStock: !ext.descontarStock }) : crearRemitosNP(tx, np.id, lineas, "HECHO");
+        out.remitoId = rs[0].id;
+        out.remitoNumero = rs.map((r) => r.numero).join(" y ");
       }
     }
     const medios = extras.cobro?.medios.filter((m) => m.importe !== 0 || (m.importeME ?? 0) > 0) ?? [];
@@ -636,7 +660,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       out.facturaNumero = fac.numero;
     }
     if (medios.length) {
-      exigir(tx, "ctacte.cobrar");
+      exigir(tx, "ventas.cobrar");
       // Neto del vuelto: si pagó de más en efectivo y se le devolvió la diferencia, se imputa lo que quedó.
       const recibido = medios.reduce((a, m) => a + pesosMedio(m), 0);
       const cob = registrarCobro(tx, {
@@ -822,7 +846,8 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       const r = tx.find("remitos", rid);
       if (r && r.estado !== "HECHO" && r.estado !== "ANULADO") tx.patch("remitos", rid, { estado: "ANULADO" });
     }
-    if (entregado.length) {
+    for (const g of porDeposito(np, entregado.map((i) => ({ itemId: i.id, item: i })))) {
+      const lineas = g.lineas.map((l) => l.item);
       const rd: Remito = {
         id: newId("rem"),
         numero: tx.numero("RD", np.circuito, puntoVentaDe(tx, np.sucursalId)),
@@ -832,12 +857,12 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         acopioId: np.acopioId,
         clienteId: np.clienteId,
         sucursalId: np.sucursalId,
-        depositoId: np.depositoId,
+        depositoId: g.depositoId,
         fecha: tx.ahora,
-        items: entregado.map((i) => ({ productoId: i.productoId, cantidad: i.entregados, itemNPId: i.id, obraId: i.obraId })),
-        cantidadTotal: entregado.reduce((a, i) => a + i.entregados, 0),
-        pesoTotalKg: Math.round(entregado.reduce((a, i) => a + pesoKgDe(i.entregados, tx.find("productos", i.productoId)), 0)),
-        valorDeclarado: r2(entregado.reduce((a, i) => a + parteDeLinea(i.entregados, i, tx.find("productos", i.productoId)).exacta * i.precioUnitario, 0)),
+        items: lineas.map((i) => ({ productoId: i.productoId, cantidad: i.entregados, itemNPId: i.id, obraId: i.obraId })),
+        cantidadTotal: lineas.reduce((a, i) => a + i.entregados, 0),
+        pesoTotalKg: Math.round(lineas.reduce((a, i) => a + pesoKgDe(i.entregados, tx.find("productos", i.productoId)), 0)),
+        valorDeclarado: r2(lineas.reduce((a, i) => a + parteDeLinea(i.entregados, i, tx.find("productos", i.productoId)).exacta * i.precioUnitario, 0)),
         estado: "INICIAL",
         facturado: true,
         comentario: `Anulación de la venta ${np.numero}`,
@@ -845,7 +870,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       };
       tx.insert("remitos", rd);
       marcarHecho(tx, rd.id, tx.ahora, { sinStock: entregadoSinStock(tx, np.id) });
-      tx.patch("notasPedido", np.id, (x) => ({ ...x, remitoIds: [...x.remitoIds, rd.id], items: x.items.map((i) => (i.entregados > 0 ? { ...i, devueltos: (i.devueltos ?? 0) + i.entregados, entregados: 0 } : i)) }));
+      tx.patch("notasPedido", np.id, (x) => ({ ...x, remitoIds: [...x.remitoIds, rd.id], items: x.items.map((i) => (i.entregados > 0 && lineas.some((l) => l.id === i.id) ? { ...i, devueltos: (i.devueltos ?? 0) + i.entregados, entregados: 0 } : i)) }));
     }
     // 3. Despachos pendientes.
     for (const d of tx.get("despachos")) if (d.notaPedidoId === np.id && d.estado !== "ENTREGADO" && d.estado !== "CANCELADO" && d.estado !== "FINALIZADO") tx.patch("despachos", d.id, { estado: "CANCELADO" });
@@ -923,16 +948,16 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         const np = tx.must("notasPedido", npId);
         // Entrega inmediata → picking; pendiente con "cliente retira" → hecho directo cuando viene a buscarlo.
         const estado = opts.estado ?? (np.pendienteEntrega && np.modalidadEntrega === "RETIRA" ? "HECHO" : "PICKING");
-        const r = crearRemitoNP(tx, npId, opts.lineas ?? null, estado);
-        return { id: r.id, numero: r.numero, estado: r.estado };
+        const rs = crearRemitosNP(tx, npId, opts.lineas ?? null, estado);
+        return { id: rs[0].id, numero: rs.map((r) => r.numero).join(" y "), estado: rs[0].estado };
       }),
 
     /** Retiro en mostrador: remito HECHO con lo pendiente (o las líneas indicadas). */
     retiroEnMostrador: (npId: string, lineas?: { itemId: string; cantidad: number }[]) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "ventas.editar");
-        const r = crearRemitoNP(tx, npId, lineas ?? null, "HECHO");
-        return { id: r.id, numero: r.numero };
+        const rs = crearRemitosNP(tx, npId, lineas ?? null, "HECHO");
+        return { id: rs[0].id, numero: rs.map((r) => r.numero).join(" y ") };
       }),
 
     facturarNotaPedido: (npId: string) =>
@@ -1005,6 +1030,8 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
             obraId: i.obraId,
             cantidad: i.cantidad,
             entregados: prev?.entregados ?? 0,
+            // Lo que ya estaba sigue saliendo del mismo depósito.
+            depositoId: prev ? prev.depositoId : depositoPropio(tx, i.productoId, np.depositoId),
             devueltos: prev?.devueltos,
             precioUnitario: precio,
             costoUnitarioSnapshot: costo,
@@ -1012,7 +1039,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
             subtotal: round2(exacta(tx, i) * precio * (1 - desc / 100)),
             unidadVenta: i.unidadVenta,
             cantidadVenta: ventaDe(tx, i),
-      observacion: i.observacion?.trim() || undefined,
+            observacion: i.observacion?.trim() || undefined,
           };
         });
         const descGeneral = acopio ? 0 : (data.descuentoPct ?? np.descuentoPct);
@@ -1021,10 +1048,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         const t = calcularTotales(paraTotales(tx, items), descGeneral, acopio || np.circuito === 2 ? 0 : tx.config.ivaPct);
         const total = acopio ? monto : t.total;
         // Stock: lo que se agrega sin disponible queda pendiente de entrega (no se bloquea).
-        const delta = new Map<string, number>();
-        for (const i of items) delta.set(i.productoId, (delta.get(i.productoId) ?? 0) + i.cantidad);
-        for (const i of np.items) delta.set(i.productoId, (delta.get(i.productoId) ?? 0) - i.cantidad);
-        const sinStock = [...delta].filter(([pid, q]) => q > 1e-9 && q > disponible(tx, pid, np.depositoId) + 1e-9).map(([pid]) => pid);
+        const sinStock = sinDisponible(tx, np.depositoId, [...items, ...np.items.map((i) => ({ ...i, cantidad: -i.cantidad }))]);
         // Acopio: el retiro no puede superar el saldo.
         if (acopio && monto > np.monto + 0.009) {
           const saldoLuego = round2(saldoAcopio(tx, acopio.id) + np.monto - monto);
@@ -1079,9 +1103,9 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
           const act = tx.must("notasPedido", np.id);
           const lineas = act.items.filter((i) => nuevos.has(i.id) && !sinStock.includes(i.productoId)).map((i) => ({ itemId: i.id, cantidad: pendienteSinRemito(tx, act, i.id) })).filter((l) => l.cantidad > 0);
           if (lineas.length) {
-            const r = crearRemitoNP(tx, np.id, lineas, "HECHO");
-            out.remitoId = r.id;
-            out.remitoNumero = r.numero;
+            const rs = crearRemitosNP(tx, np.id, lineas, "HECHO");
+            out.remitoId = rs[0].id;
+            out.remitoNumero = rs.map((r) => r.numero).join(" y ");
           }
         }
         // Venta ya facturada: lo agregado va en un comprobante complementario.
@@ -1262,7 +1286,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         const cot: Cotizacion = {
           id: newId("cot"),
           numero: tx.numero("COT", data.circuito, puntoVentaDe(tx, data.sucursalId)),
-          vendedorId: (base.clienteId ? tx.must("clientes", base.clienteId).vendedorId : undefined) ?? tx.usuarioId,
+          vendedorId: (base.clienteId && tx.find("usuarios", tx.usuarioId)?.rol !== "VENTAS" ? tx.must("clientes", base.clienteId).vendedorId : undefined) ?? tx.usuarioId,
           ...base,
           estado,
           ...tx.meta(),

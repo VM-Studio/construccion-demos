@@ -7,13 +7,15 @@
  * - Aceptadas quedan en la pestaña "Aceptadas" con su venta, factura, cobro y medios de pago (y
  *   en Notas de pedido, filtro "Desde cotización"); anuladas van a Ventas anuladas.
  */
+import { faltaCuenta } from "@/domain/caja";
+import { depositoSalida } from "@/domain/stock";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Calculator, Check, Copy, Download, Eye, FileText, Plus, Save, Trash2, X, Zap } from "lucide-react";
 import { useStore } from "@/store";
-import { posicionEn, useDb, usePosiciones, usePuede, useSucursalActiva, useUnidadNegocio, useUsuario, useVeCircuito2 } from "@/store/selectors";
+import { posicionEn, useDb, usePosiciones, usePuede, useSucursalActiva, useUnidadNegocio, useUsuario, useVeCircuito2, useSucursalPropia } from "@/store/selectors";
 import type { Circuito, CondicionIVA, Cotizacion, EstadoInicial, ItemVenta, Moneda, Producto } from "@/domain/types";
 import { precioLista } from "@/domain/precios";
 import { calcularTotales } from "@/domain/ventas";
@@ -29,7 +31,7 @@ import { ObraSelect } from "@/components/shared/obra-select";
 import { ItemsGrid, type LineaBase } from "@/components/shared/items-grid";
 import { PrintLayout, PrintPreview, PrintTable } from "@/components/shared/print-layout";
 import { SelectorRazonSocial } from "@/components/shared/multiempresa";
-import { MediosEditor, mediosParaEnviar, nuevoMedio, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
+import { CobroRapido, MediosEditor, mediosParaEnviar, nuevoMedio, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
 import { ComprobanteDocumento, ReciboDocumento } from "@/components/modulos/cuentas/documentos";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
@@ -429,6 +431,7 @@ interface LineaCot extends LineaBase {
 function CotizacionDialog({ cot, plantilla, rapida: rapidaInicial, clienteInicial, onClose, onAceptar }: { cot?: Cotizacion; plantilla?: Cotizacion; rapida?: boolean; clienteInicial?: string; onClose: () => void; onAceptar: (c: Cotizacion) => void }) {
   const db = useDb();
   const usuario = useUsuario();
+  const sucPropia = useSucursalPropia();
   const unActiva = useUnidadNegocio();
   const fuente = cot ?? plantilla;
   const rapida = fuente ? !fuente.clienteId : !!rapidaInicial;
@@ -460,7 +463,7 @@ function CotizacionDialog({ cot, plantilla, rapida: rapidaInicial, clienteInicia
   const editable = !cot || cot.estado === "BORRADOR" || cot.estado === "ENVIADA" || cot.estado === "PENDIENTE";
   const lista = rapida ? listaRapida : (cliente?.listaPreciosId ?? "lst_gen");
   const precioDe = (pid: string, l = lista) => precioLista(pid, l, obtenerDb());
-  const sucursalId = cliente?.sucursalPreferidaId ?? usuario?.sucursalId ?? db.sucursales[0]?.id ?? "suc_central";
+  const sucursalId = sucPropia ?? cliente?.sucursalPreferidaId ?? db.sucursales[0]?.id ?? "suc_central";
 
   const repreciar = (l: string) => setItems((its) => its.map((i) => ({ ...i, precio: precioDe(i.productoId, l) })));
   const elegirCliente = (v: string) => {
@@ -603,6 +606,7 @@ function CotizacionDialog({ cot, plantilla, rapida: rapidaInicial, clienteInicia
             listaId={lista}
             precioDe={(p) => precioDe(p.id)}
             depositoId={db.sucursales.find((s) => s.id === sucursalId)?.depositoId}
+            venta
             totales={{ descuentoPct: descuento, ivaPct: circuito === 1 ? db.config.ivaPct : 0, onDescuentoChange: setDescuento }}
             observacionLinea={{ max: 60, placeholder: "Observación para el cliente (opcional)" }}
           />
@@ -708,7 +712,7 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
   const usuario = useUsuario();
   const cli = cot.clienteId ? db.clientes.find((c) => c.id === cot.clienteId) : undefined;
   const puedeFacturar = puede(usuario, "ventas.facturar");
-  const puedeCobrar = puede(usuario, "ctacte.cobrar");
+  const puedeCobrar = puede(usuario, "ventas.cobrar");
   const [datos, setDatos] = React.useState({ razonSocial: cli?.razonSocial ?? cot.prospectoNombre ?? "", cuit: cli?.cuit ?? "", condicionIVA: (cli?.condicionIVA ?? "CF") as CondicionIVA, tipo: cli?.tipo ?? cot.tipoCliente ?? "CONSUMIDOR_FINAL", telefono: cli?.telefono ?? cot.prospectoTelefono ?? "" });
   const [editarDatos, setEditarDatos] = React.useState(!cli);
   const [circuito, setCircuito] = React.useState<Circuito>(cot.circuito);
@@ -730,7 +734,7 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
   const [imprimir, setImprimir] = React.useState<"F" | "R" | null>(null);
   React.useEffect(() => {
     // Al cambiar el circuito cambia el IVA: el cobro sugerido sigue al total.
-    setMedios((ms) => (ms.length === 1 && ms[0].medio === "EFECTIVO" && ms[0].moneda !== "USD" ? [{ ...ms[0], importe: t.total }] : ms));
+    setMedios((ms) => (ms.length === 1 && ms[0].moneda !== "USD" ? [{ ...ms[0], importe: t.total }] : ms));
   }, [t.total]);
   const cobrado = medios.reduce((a, m) => a + pesosDe(m), 0);
   // Artículos sin disponible en el depósito de la sucursal: la venta tiene que quedar pendiente de entrega.
@@ -739,12 +743,14 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
   const sinStock = (() => {
     const q = new Map<string, number>();
     for (const i of cot.items) q.set(i.productoId, (q.get(i.productoId) ?? 0) + i.cantidad);
-    return [...q].filter(([pid, c]) => c > posicionEn(posiciones.get(pid), depositoVenta).disponible + 1e-9).map(([pid]) => db.productos.find((p) => p.id === pid)?.nombre ?? pid);
+    return [...q].filter(([pid, c]) => c > posicionEn(posiciones.get(pid), depositoVenta && depositoSalida(db.productos.find((p) => p.id === pid), depositoVenta)).disponible + 1e-9).map(([pid]) => db.productos.find((p) => p.id === pid)?.nombre ?? pid);
   })();
   /** `ent`: entrega a usar; permite reintentar con otra entrega sin esperar el render (ej. "Dejarla pendiente de entrega"). */
   const enviar = async (opciones?: { forzarSinDisponible?: boolean; excepcionCredito?: boolean }, ent: typeof entrega = entrega) => {
     if (editarDatos && !datos.razonSocial.trim()) return toast.error("Cargá el nombre o razón social.");
     if (ent !== entrega) setEntrega(ent);
+    const sinCuenta = cobrar ? faltaCuenta(mediosParaEnviar(medios), db.bancos ?? []) : undefined;
+    if (sinCuenta) return toast.error(sinCuenta);
     setCargando(true);
     const r = await useStore.getState().aceptarCotizacion(cot.id, {
       cliente: editarDatos ? { razonSocial: datos.razonSocial, cuit: datos.cuit || undefined, condicionIVA: datos.condicionIVA, tipo: datos.tipo, telefono: datos.telefono || undefined } : undefined,
@@ -882,6 +888,7 @@ export function AceptarCotizacionDialog({ cot, onClose }: { cot: Cotizacion; onC
               </label>
               {cobrar && (
                 <div className="mt-2">
+                  <CobroRapido medios={medios} onChange={setMedios} total={t.total} sucursalId={cot.sucursalId} />
                   <MediosEditor medios={medios} onChange={setMedios} sucursalId={cot.sucursalId} razonSocialId={razonSocialId} aCobrar={t.total} />
                   <p className={cn("mt-1 text-right text-[12px]", Math.abs(cobrado - t.total) > 0.01 ? "text-warning" : "text-muted")}>
                     Cobrado {formatMoney(cobrado)} de {formatMoney(t.total)}

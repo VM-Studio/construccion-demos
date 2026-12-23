@@ -6,7 +6,7 @@ import { useDb } from "@/lib/datos/almacen";
 import type { EstadoInicial } from "@/domain/types";
 import { puede, type Permiso } from "@/domain/permisos";
 import { BRAND } from "@/config/brand";
-import { acopiosProveedorResumenDe, acopiosResumenDe, hoyKey, indice, posicionesDe, selectPendientes, selectRentabilidadNP, selectSaldosClientes, selectSaldosProveedores } from "./calculos";
+import { acopiosProveedorResumenDe, acopiosResumenDe, enAcopioDe, entregasClientesDe, hoyKey, selectEnPreparacion, indice, posicionesDe, selectPendientes, selectRentabilidadNP, selectSaldosClientes, selectSaldosProveedores } from "./calculos";
 
 export * from "./calculos";
 
@@ -29,6 +29,14 @@ export function useSucursalActiva(): string | null {
 
 export function useUnidadNegocio(): string | null {
   return useStore((s) => s.ui.unidadNegocioId);
+}
+
+/** Sucursal con la que arrancan ventas, cotizaciones y acopios: la del usuario; si no tiene, la elegida en el encabezado. */
+export function useSucursalPropia(): string | undefined {
+  const usuario = useUsuario();
+  const activa = useSucursalActiva();
+  const sucursales = useDb().sucursales;
+  return [usuario?.sucursalId, activa].find((id) => id && sucursales.some((s) => s.id === id)) ?? undefined;
 }
 
 /** Depósito correspondiente a la sucursal activa (o null = todos). */
@@ -78,6 +86,22 @@ export function usePendientes() {
   const notas = useDb().notasPedido;
   const remitos = useDb().remitos;
   return selectPendientes(notas, remitos);
+}
+
+/** Líneas que se están preparando (remito en picking): todavía no se entregaron. */
+export function useEnPreparacion() {
+  const db = useDb();
+  return selectEnPreparacion(db.notasPedido, db.remitos);
+}
+
+/** Lo que los clientes tienen acopiado y todavía no retiraron. */
+export function useEnAcopio() {
+  return enAcopioDe(useDb());
+}
+
+/** Todo lo que se le debe entregar a cada cliente (en acopio + sin remitir + en preparación). */
+export function useEntregasClientes() {
+  return entregasClientesDe(useDb());
 }
 
 export function useAcopiosResumen() {

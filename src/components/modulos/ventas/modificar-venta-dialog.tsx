@@ -1,4 +1,5 @@
 "use client";
+import { depositoDeLinea, depositoSalida } from "@/domain/stock";
 import { cantidadExacta, parteDeLinea } from "@/domain/unidades";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -148,6 +149,7 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
             })}
             listaId={lista}
             depositoId={np.depositoId}
+            venta
             filtroProductos={acopio ? (p) => acopio.preciosCongelados.some((c) => c.productoId === p.id) : undefined}
             precioDe={acopio ? (p) => precioCongelado(acopio, p.id)?.precio : undefined}
             precioFijo={(i) => (acopio ? `Precio congelado del acopio ${acopio.numero}` : (fact.get(i.id) ?? 0) > 0 ? "Ya facturado: el precio no se puede cambiar" : undefined)}
@@ -170,7 +172,7 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
                 if ((prev.devueltos ?? 0) > 0) return { texto: `Ya se devolvieron ${prev.devueltos}`, tono: "muted" };
               }
               const extra = agregado.get(p.id) ?? 0;
-              if (extra > 1e-9 && extra > posicionEn(posiciones.get(p.id), np.depositoId).disponible + 1e-9) return { texto: "Sin disponible suficiente: lo agregado queda pendiente de entrega hasta que ingrese", tono: "warning" };
+              if (extra > 1e-9 && extra > posicionEn(posiciones.get(p.id), prev ? depositoDeLinea(np, prev) : depositoSalida(p, np.depositoId)).disponible + 1e-9) return { texto: "Sin disponible suficiente: lo agregado queda pendiente de entrega hasta que ingrese", tono: "warning" };
               if (!prev) return { texto: "Nueva línea", tono: "muted" };
               return undefined;
             }}

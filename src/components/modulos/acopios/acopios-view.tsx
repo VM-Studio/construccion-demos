@@ -51,7 +51,7 @@ export function AcopiosView() {
       (!impagos || impago(r)),
   );
   const vig = base.filter((r) => r.estado === "VIGENTE");
-  const t = filas.reduce((a, r) => ({ i: a.i + r.acopio.importe, re: a.re + r.retirado, s: a.s + r.saldo, p: a.p + r.pendienteEntrega }), { i: 0, re: 0, s: 0, p: 0 });
+  const t = filas.reduce((a, r) => ({ i: a.i + r.acopio.importe, re: a.re + r.retirado, s: a.s + r.saldo, p: a.p + r.porEntregar }), { i: 0, re: 0, s: 0, p: 0 });
   const cli = (id: string) => db.clientes.find((c) => c.id === id);
   const obras = (r: AcopioResumen) => db.obras.filter((o) => r.acopio.obraIds.includes(o.id)).map((o) => o.nombre).join(", ");
 
@@ -66,7 +66,7 @@ export function AcopiosView() {
     { key: "i", header: "Importe", align: "right", sortable: true, sortValue: (r) => r.acopio.importe, footer: <span className="tnum">{formatMoney(t.i, { decimals: false })}</span>, cell: (r) => <span className="tnum">{formatMoney(r.acopio.importe, { decimals: false })}</span> },
     { key: "r", header: "Retirado", align: "right", footer: <span className="tnum">{formatMoney(t.re, { decimals: false })}</span>, cell: (r) => <span className="tnum">{formatMoney(r.retirado, { decimals: false })}</span>, hideOnMobile: true },
     { key: "s", header: "Saldo disponible", align: "right", sortable: true, sortValue: (r) => r.saldo, footer: <span className="tnum text-accent">{formatMoney(t.s, { decimals: false })}</span>, cell: (r) => <span className={cn("font-medium tnum", r.saldo < 0 && "text-danger")}>{formatMoney(r.saldo)}</span> },
-    { key: "p", header: "Pendiente entrega", align: "right", sortable: true, sortValue: (r) => r.pendienteEntrega, footer: <span className="tnum">{formatMoney(t.p, { decimals: false })}</span>, cell: (r) => (r.pendienteEntrega > 0.5 ? <span className="tnum">{formatMoney(r.pendienteEntrega, { decimals: false })}</span> : <span className="text-disabled">—</span>) },
+    { key: "p", header: "Pendiente entrega", align: "right", sortable: true, sortValue: (r) => r.porEntregar, footer: <span className="tnum">{formatMoney(t.p, { decimals: false })}</span>, cell: (r) => (r.porEntregar > 0.5 ? <span className="tnum">{formatMoney(r.porEntregar, { decimals: false })}</span> : <span className="text-disabled">—</span>) },
     { key: "fp", header: "Forma de pago", cell: (r) => (r.acopio.formaPago === "ANTICIPO" ? <Badge>Anticipo</Badge> : <Badge variant={impago(r) ? "danger" : "info"} className="whitespace-nowrap">Cta. cte. · pagado {formatPercent(r.pagadoPct, { decimals: 0 })}</Badge>) },
     { key: "e", header: "Estado", cell: (r) => <StatusBadge tipo="ACOPIO" estado={r.estado} /> },
   ];
@@ -76,7 +76,7 @@ export function AcopiosView() {
       "acopios.csv",
       aCSV(
         ["Número", "Circuito", "Cliente", "Obras", "Fecha", "Vencimiento", "Importe", "Retirado", "Saldo disponible", "Pendiente de entrega", "Forma de pago", "Pagado %", "Estado"],
-        filas.map((r) => [r.acopio.numero, `AC${r.acopio.circuito}`, cli(r.acopio.clienteId)?.razonSocial, obras(r), formatDate(r.acopio.fechaCreacion), formatDate(r.acopio.fechaVencimiento), Math.round(r.acopio.importe), Math.round(r.retirado), Math.round(r.saldo * 100) / 100, Math.round(r.pendienteEntrega), r.acopio.formaPago === "ANTICIPO" ? "Anticipo" : "Cuenta corriente", Math.round(r.pagadoPct * 100), r.estado]),
+        filas.map((r) => [r.acopio.numero, `AC${r.acopio.circuito}`, cli(r.acopio.clienteId)?.razonSocial, obras(r), formatDate(r.acopio.fechaCreacion), formatDate(r.acopio.fechaVencimiento), Math.round(r.acopio.importe), Math.round(r.retirado), Math.round(r.saldo * 100) / 100, Math.round(r.porEntregar), r.acopio.formaPago === "ANTICIPO" ? "Anticipo" : "Cuenta corriente", Math.round(r.pagadoPct * 100), r.estado]),
       ),
     );
 
@@ -102,7 +102,7 @@ export function AcopiosView() {
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <KpiCard label="Acopios vigentes" valor={String(vig.length)} icono={Boxes} />
         <KpiCard label="Saldo disponible total" valor={formatMoney(vig.reduce((a, r) => a + r.saldo, 0), { compact: true })} acento subtexto="depositado sin retirar" />
-        <KpiCard label="Pendiente de entrega" valor={formatMoney(base.reduce((a, r) => a + r.pendienteEntrega, 0), { compact: true })} subtexto="retirado con NP, sin remitir" />
+        <KpiCard label="Pendiente de entrega" valor={formatMoney(base.reduce((a, r) => a + r.porEntregar, 0), { compact: true })} subtexto="en acopio + retirado sin entregar" />
         <KpiCard label="Cuenta corriente impagos" valor={String(base.filter(impago).length)} subtexto={formatMoney(base.filter((r) => r.acopio.formaPago === "CUENTA_CORRIENTE").reduce((a, r) => a + Math.max(0, (r.acopio.importeConIIBB || r.acopio.importe) - r.pagado), 0), { compact: true }) + " sin cobrar"} onClick={() => setImpagos(true)} />
         <KpiCard label="Por vencer en 30 días" valor={String(vig.filter((r) => r.diasParaVencer <= 30).length)} subtexto={`${base.filter((r) => r.estado === "VENCIDO").length} vencidos con saldo`} onClick={() => setPorVencer(true)} />
       </div>

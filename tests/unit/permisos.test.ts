@@ -21,6 +21,8 @@ const ESPERADO_VENTAS: Permiso[] = [
   "acopios.editar",
   "despachos.ver",
   "ctacte.ver",
+  "ventas.facturar",
+  "ventas.cobrar",
 ];
 
 const ESPERADO_DEPOSITO: Permiso[] = [
@@ -53,8 +55,8 @@ function esperado(rol: Rol, permiso: Permiso): boolean {
 const MATRIZ = ROLES.flatMap((rol) => TODOS.map((permiso) => [rol, permiso, esperado(rol, permiso)] as const));
 
 describe("catálogo de permisos", () => {
-  it("tiene 45 permisos", () => {
-    expect(TODOS).toHaveLength(45);
+  it("tiene 46 permisos", () => {
+    expect(TODOS).toHaveLength(46);
   });
 
   it("las listas esperadas solo usan permisos existentes", () => {
@@ -73,9 +75,11 @@ describe("puede(): casos puntuales", () => {
     expect(ROLES.filter((rol) => puede({ rol, activo: true }, "config.usuarios"))).toEqual(["DUENO"]);
   });
 
-  it("VENTAS no ve costos/márgenes ni factura; DEPOSITO no ve circuito 2 ni dinero", () => {
+  it("VENTAS factura y cobra lo que vende pero no ve costos/márgenes ni registra cobranzas; DEPOSITO no ve circuito 2 ni dinero", () => {
     expect(puede({ rol: "VENTAS", activo: true }, "margenes.ver")).toBe(false);
-    expect(puede({ rol: "VENTAS", activo: true }, "ventas.facturar")).toBe(false);
+    expect(puede({ rol: "VENTAS", activo: true }, "ventas.facturar")).toBe(true);
+    expect(puede({ rol: "VENTAS", activo: true }, "ventas.cobrar")).toBe(true);
+    expect(puede({ rol: "VENTAS", activo: true }, "ctacte.cobrar")).toBe(false);
     expect(puede({ rol: "VENTAS", activo: true }, "stock.forzarVenta")).toBe(false);
     expect(puede({ rol: "DEPOSITO", activo: true }, "circuito2.ver")).toBe(false);
     expect(puede({ rol: "DEPOSITO", activo: true }, "ctacte.ver")).toBe(false);
@@ -84,9 +88,9 @@ describe("puede(): casos puntuales", () => {
 
   it("cantidad de permisos por rol", () => {
     const cuenta = (rol: Rol) => TODOS.filter((p) => puede({ rol, activo: true }, p)).length;
-    expect(cuenta("DUENO")).toBe(45);
-    expect(cuenta("ADMINISTRACION")).toBe(44);
-    expect(cuenta("VENTAS")).toBe(14);
+    expect(cuenta("DUENO")).toBe(46);
+    expect(cuenta("ADMINISTRACION")).toBe(45);
+    expect(cuenta("VENTAS")).toBe(16);
     expect(cuenta("DEPOSITO")).toBe(11);
   });
 });

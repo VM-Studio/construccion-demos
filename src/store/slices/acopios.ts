@@ -7,7 +7,7 @@ import { formatMoney, formatQty } from "@/lib/format";
 import { newId, round2 } from "@/lib/utils";
 import { ErrorNegocio, ejecutar, exigir } from "../helpers";
 import { actualizarEstadoAcopio, crearFacturaVenta, puntoVentaDe, saldoAcopio, validarRazonSocial } from "../ops";
-import { registrarCobro } from "./finanzas";
+import { imputarSaldosAFavor, registrarCobro } from "./finanzas";
 import type { GetFn, SetFn } from "../types";
 import type { Tx } from "../tx";
 
@@ -164,6 +164,10 @@ export function crearSliceAcopios(set: SetFn, get: GetFn) {
         if (data.formaPago === "ANTICIPO" && data.medios?.length) {
           const cob = registrarCobro(tx, { clienteId: c.id, circuito: data.circuito, sucursalId: data.sucursalId, razonSocialId: a.razonSocialId, fecha: data.fechaCreacion, medios: data.medios, imputaciones: [{ comprobanteId: fac.id, importe: fac.total }] });
           a.reciboIds.push(cob.id);
+        } else if (data.formaPago === "CUENTA_CORRIENTE") {
+          // Lo que el cliente ya había pagado a cuenta se descuenta de lo que pacta ahora.
+          const aplicado = imputarSaldosAFavor(tx, c.id, { deudaIds: [fac.id] });
+          if (aplicado > 0) tx.auditar("Aplicó saldo a favor", "Comprobante", fac.id, `${fac.numero} · ${formatMoney(aplicado)}`);
         }
         tx.patch("acopios", a.id, { comprobanteIds: a.comprobanteIds, reciboIds: a.reciboIds });
         const acopiados = items.map((i) => `${tx.find("productos", i.productoId)?.nombre ?? ""} × ${i.cantidad}`).join(", ");

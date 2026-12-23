@@ -2,6 +2,8 @@
  * GET /api/auditoria — auditoría paginada (?entidadId, usuarioId, desde, conEfectos=1, pagina, tamano).
  * El panel "¿Qué pasó?" la lee con efectos para mostrar lo que hicieron todos los usuarios.
  */
+import { obtenerEstado } from "@/server/estado";
+import { filtrarPorCliente, idsOcultos, soloSusClientes } from "@/domain/visibilidad";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/server/db";
@@ -37,6 +39,14 @@ export async function GET(req: Request) {
   if (!puede(actor, "auditoria.ver")) {
     if (!where.entidadId && q.conEfectos !== "1") where.usuarioId = actor.id;
     where.entidad = { not: "Usuario" };
+  }
+  // Rol VENTAS: nada de los clientes que no ve; sin entidad, solo lo suyo.
+  if (soloSusClientes(actor)) {
+    if (q.entidadId) {
+      const { db } = await obtenerEstado();
+      const ocultos = idsOcultos(db, filtrarPorCliente(db, actor));
+      where.entidadId = { in: q.entidadId.split(",").slice(0, 200).filter((id) => !ocultos.has(id)) };
+    } else where.usuarioId = actor.id;
   }
   const tamano = q.tamano ?? 500;
   const pagina = q.pagina ?? 0;

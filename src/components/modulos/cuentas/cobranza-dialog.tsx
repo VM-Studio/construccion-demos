@@ -1,5 +1,6 @@
 "use client";
 
+import { faltaCuenta } from "@/domain/caja";
 import * as React from "react";
 import { toast } from "sonner";
 import { History, Info, Pencil, Printer, Wand2 } from "lucide-react";
@@ -159,6 +160,8 @@ export function CobranzaDialog({
       observaciones: obs || undefined,
       razonSocialId,
     };
+    const sinCuenta = faltaCuenta(datos.medios, db.bancos ?? []);
+    if (sinCuenta) return toast.error(sinCuenta);
     setGuardando(true);
     const r = editar
       ? await medir("modificarRecibo", { clienteId }, () => modificar(editar.id, datos))

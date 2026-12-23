@@ -8,12 +8,12 @@ import { COLECCIONES_CLIENTE, estadoPara, seleccionar, type ColeccionCliente } f
 
 export const dynamic = "force-dynamic";
 
-const VALIDAS = new Set<string>([...COLECCIONES_CLIENTE, "config", "numeradores"]);
+const VALIDAS = new Set<string>([...COLECCIONES_CLIENTE, "config", "numeradores", "comprometidoOculto"]);
 
 export async function GET(req: Request) {
   const actor = await obtenerActor();
   if (!actor) return NextResponse.json({ error: "Sesión requerida" }, { status: 401 });
   const pedidas = (new URL(req.url).searchParams.get("c") ?? "").split(",").filter((c) => VALIDAS.has(c)) as ColeccionCliente[];
   const { version, db } = await estadoPara(actor);
-  return NextResponse.json({ version: String(version), datos: seleccionar(db, pedidas.length ? pedidas : [...COLECCIONES_CLIENTE, "config", "numeradores"]) }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ version: String(version), datos: seleccionar(db, pedidas.length ? pedidas : [...COLECCIONES_CLIENTE, "config", "numeradores", "comprometidoOculto"]) }, { headers: { "Cache-Control": "no-store" } });
 }

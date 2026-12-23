@@ -5,12 +5,11 @@
  * (stock por artículo y depósito, cuentas, acopios, KPIs del tablero y documentos).
  */
 import type { EstadoInicial, Producto } from "@/domain/types";
-import { lineasPendientes } from "@/domain/stock";
 import { margenPeriodo, ventasFacturadas } from "@/domain/metricas";
 import { estadoInfo, type TipoEstado } from "@/domain/estados";
 import { periodoDesdePreset } from "@/lib/periodos";
 import { formatMoney, formatNumber, formatQty } from "@/lib/format";
-import { acopiosProveedorResumenDe, acopiosResumenDe, hoyKey, posicionesDe } from "@/store/calculos";
+import { acopiosProveedorResumenDe, acopiosResumenDe, entregasClientesDe, hoyKey, posicionesDe } from "@/store/calculos";
 import { calcularAlertas } from "@/store/alertas-calc";
 import type { CambioCampo, Diferencia, TipoCreado } from "./slice";
 
@@ -102,9 +101,8 @@ export function foto(db: EstadoInicial, usuarioId?: string | null): Foto {
     for (const [dep, d] of Object.entries(pos.porDeposito)) stock.set(`${pid}|${dep}`, { fisico: d.fisico, pendiente: d.pendiente, reservado: d.reservado, disponible: d.disponible, enTransito: d.enTransito });
   const costos = new Map(db.productos.map((p) => [p.id, { ultimo: p.costoUltimo, promedio: p.costoPromedio }]));
 
-  const pendientes = lineasPendientes(db.notasPedido, db.remitos);
-  const pendCli = new Map<string, number>();
-  for (const l of pendientes) pendCli.set(l.clienteId, (pendCli.get(l.clienteId) ?? 0) + l.pendiente * l.precio);
+  // Todo lo que se le debe a cada cliente: en acopio + vendido o retirado sin entregar.
+  const entregas = entregasClientesDe(db);
   const saldoCli = new Map<string, number>();
   const saldoProv = new Map<string, number>();
   let porCobrar = 0;
@@ -120,8 +118,8 @@ export function foto(db: EstadoInicial, usuarioId?: string | null): Foto {
   const vigentes = resumen.filter((a) => a.estado === "VIGENTE" || a.estado === "VENCIDO");
   const acopiosCli = new Map<string, number>();
   for (const a of vigentes) acopiosCli.set(a.acopio.clienteId, (acopiosCli.get(a.acopio.clienteId) ?? 0) + 1);
-  const clientes = new Map(db.clientes.map((c) => [c.id, { saldo: r2(saldoCli.get(c.id) ?? 0), pendiente: r2(pendCli.get(c.id) ?? 0), acopios: acopiosCli.get(c.id) ?? 0 }]));
-  const acopios = new Map(resumen.map((a) => [a.acopio.id, { saldo: r2(a.saldo), retirado: r2(a.retirado), pendiente: r2(a.pendienteEntrega) }]));
+  const clientes = new Map(db.clientes.map((c) => [c.id, { saldo: r2(saldoCli.get(c.id) ?? 0), pendiente: r2(entregas.get(c.id)?.total ?? 0), acopios: acopiosCli.get(c.id) ?? 0 }]));
+  const acopios = new Map(resumen.map((a) => [a.acopio.id, { saldo: r2(a.saldo), retirado: r2(a.retirado), pendiente: r2(a.porEntregar) }]));
 
   const resumenProv = acopiosProveedorResumenDe(db);
   const faltaProv = new Map<string, number>();
@@ -141,7 +139,7 @@ export function foto(db: EstadoInicial, usuarioId?: string | null): Foto {
     porCobrar: r2(porCobrar),
     deudaMercaderia: r2(vigentes.reduce((s, a) => s + Math.max(0, a.saldo), 0)),
     acopiosProv: r2(resumenProv.filter((a) => a.estado === "VIGENTE" || a.estado === "VENCIDO").reduce((s, a) => s + a.pendientePesos, 0)),
-    pendientesEntrega: r2(pendientes.reduce((s, l) => s + l.pendiente * l.precio, 0)),
+    pendientesEntrega: r2([...entregas.values()].reduce((s, e) => s + e.total, 0)),
     remitosSinFirmar: db.remitos.filter((r) => r.estado === "HECHO" && !r.firmadoAdjuntoId && (r.tipo === "VENTA" || r.tipo === "DESACOPIO")).length,
     alertas: calcularAlertas(db, null, usuario, hoyKey()).reduce((s, a) => s + a.cantidad, 0),
   };

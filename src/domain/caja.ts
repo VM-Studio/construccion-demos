@@ -1,5 +1,5 @@
 /** Caja chica: saldos por caja y moneda, préstamos entre cajas y arqueos (funciones puras). */
-import type { Caja, MedioCobro, Moneda, MovimientoCaja } from "./types";
+import type { Banco, Caja, MedioCobro, Moneda, MovimientoCaja } from "./types";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -101,6 +101,19 @@ export function cajaPorDefecto(cajas: Caja[], sucursalId?: string, moneda: Moned
   const pref = moneda === "USD" ? activas.filter((c) => c.moneda === "USD") : activas.filter((c) => c.moneda === "ARS" || !c.moneda);
   const lista = pref.length ? pref : activas;
   return lista.find((c) => c.sucursalId && c.sucursalId === sucursalId) ?? lista.find((c) => !c.sucursalId) ?? lista[0];
+}
+
+/** Cuenta de Mercado Pago (billetera propia cargada como banco). */
+export function cuentaMercadoPago(bancos: Banco[]): Banco | undefined {
+  return [...bancos].filter((b) => b.activo && /mercado\s*pago/i.test(b.nombre)).sort((a, b) => a.orden - b.orden)[0];
+}
+
+/** Aviso si falta decir a qué banco entró una transferencia o a qué cuenta un cobro de Mercado Pago (si hay cuentas cargadas). */
+export function faltaCuenta(medios: Pick<MedioCobro, "medio" | "bancoId" | "importe">[], bancos: Banco[]): string | undefined {
+  if (!bancos.some((b) => b.activo)) return undefined;
+  if (medios.some((m) => m.medio === "TRANSFERENCIA" && m.importe !== 0 && !m.bancoId)) return "Elegí a qué banco entró la transferencia.";
+  if (medios.some((m) => m.medio === "MERCADOPAGO" && m.importe !== 0 && !m.bancoId) && !cuentaMercadoPago(bancos)) return "Elegí a qué cuenta entró el cobro de Mercado Pago.";
+  return undefined;
 }
 
 /** ¿La caja guarda esta moneda? (sin moneda propia guarda pesos y dólares). */

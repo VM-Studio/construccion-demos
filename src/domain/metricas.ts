@@ -144,6 +144,46 @@ export function serieVentasMargen(db: EstadoInicial, r: Rango, filtro: FiltroMet
   return [...buckets.values()].sort((a, b) => a.clave.localeCompare(b.clave));
 }
 
+export interface VentasDelDia {
+  /** AAAA-MM-DD */
+  dia: string;
+  porSucursal: Record<string, { total: number; cantidad: number }>;
+  total: number;
+  cantidad: number;
+}
+
+/**
+ * Lo que vende cada sucursal por día (del más nuevo al más viejo): ventas confirmadas, con IVA y
+ * menos lo devuelto ese día. Los retiros de acopio no son ventas nuevas: no suman.
+ */
+export function ventasPorDiaYSucursal(db: Pick<EstadoInicial, "notasPedido" | "devoluciones">, desde: string, hasta: string): VentasDelDia[] {
+  const m = new Map<string, VentasDelDia>();
+  for (let d = parseISO(hasta); d >= parseISO(desde); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1)) {
+    const dia = claveFecha(d.toISOString(), "dia");
+    m.set(dia, { dia, porSucursal: {}, total: 0, cantidad: 0 });
+  }
+  const sumar = (fecha: string, sucursalId: string, total: number, cantidad: number) => {
+    const x = m.get(claveFecha(fecha, "dia"));
+    if (!x) return;
+    const s = (x.porSucursal[sucursalId] ??= { total: 0, cantidad: 0 });
+    s.total = redondear(s.total + total);
+    s.cantidad += cantidad;
+    x.total = redondear(x.total + total);
+    x.cantidad += cantidad;
+  };
+  const ventas = new Map(db.notasPedido.filter((n) => n.origen !== "ACOPIO" && n.estado !== "BORRADOR" && n.estado !== "ANULADA").map((n) => [n.id, n]));
+  for (const n of ventas.values()) sumar(n.fecha, n.sucursalId, n.total, 1);
+  for (const d of db.devoluciones) {
+    const n = ventas.get(d.notaPedidoId);
+    if (!n) continue;
+    const neto = n.total - n.iva;
+    // El importe de la devolución (negativo) está sin IVA: se lleva a precio final como la venta.
+    sumar(d.fecha, n.sucursalId, neto > 0 ? d.monto * (n.total / neto) : d.monto, 0);
+  }
+  return [...m.values()];
+}
+const redondear = (n: number) => Math.round(n * 100) / 100;
+
 /** Ranking de productos por margen y facturación (NP confirmadas en el rango). */
 export function rankingProductos(db: EstadoInicial, r: Rango, filtro: FiltroMetricas | string | null) {
   const f = filtroDe(filtro);

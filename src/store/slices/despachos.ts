@@ -1,7 +1,7 @@
-import type { Chofer, Despacho, HojaRuta, ModalidadEntrega, Vehiculo } from "@/domain/types";
+import type { Chofer, Cliente, Despacho, HojaRuta, ModalidadEntrega, NotaPedido, Vehiculo } from "@/domain/types";
 import { newId } from "@/lib/utils";
 import { ErrorNegocio, ejecutar, exigir } from "../helpers";
-import { crearRemitoNP, marcarHecho, pasarAPicking, pendienteSinRemito, puntoVentaDe } from "../ops";
+import { crearRemitoNP, marcarHecho, pasarAPicking, pendienteSinRemito, porDeposito, puntoVentaDe, sucursalDeDeposito } from "../ops";
 import type { Tx } from "../tx";
 import type { GetFn, SetFn } from "../types";
 
@@ -25,8 +25,8 @@ export interface DespachoInput {
   observaciones?: string;
 }
 
-/** Crea un despacho en ESPERA para una NP (programar entrega). */
-export function crearDespachoTx(tx: Tx, data: DespachoInput): Despacho {
+/** Programar entrega de una NP: un despacho en ESPERA por cada depósito del que sale la mercadería. */
+export function crearDespachosTx(tx: Tx, data: DespachoInput): Despacho[] {
   const np = tx.must("notasPedido", data.notaPedidoId);
   if (np.estado === "BORRADOR" || np.estado === "ANULADA") throw new ErrorNegocio("La nota de pedido no está confirmada.");
   const enDespachos = (itemId: string) =>
@@ -40,19 +40,25 @@ export function crearDespachoTx(tx: Tx, data: DespachoInput): Despacho {
   if (!lineas.length) throw new ErrorNegocio("No hay cantidades pendientes para programar.");
   const c = tx.must("clientes", np.clienteId);
   const modalidad = data.modalidad ?? np.modalidadEntrega;
+  return porDeposito(np, lineas).map((g) => crearDespachoDeposito(tx, np, c, modalidad, g.depositoId, g.lineas, data));
+}
+
+function crearDespachoDeposito(tx: Tx, np: NotaPedido, c: Cliente, modalidad: ModalidadEntrega, depositoId: string, lineas: { itemId: string; cantidad: number }[], data: DespachoInput): Despacho {
+  const sucursalId = depositoId === np.depositoId ? np.sucursalId : sucursalDeDeposito(tx, depositoId, np.sucursalId);
   const obraId = np.items.find((i) => i.id === lineas[0].itemId)?.obraId;
   const obra = obraId ? tx.find("obras", obraId) : undefined;
-  const dep = tx.find("depositos", np.depositoId);
+  const dep = tx.find("depositos", depositoId);
   const d: Despacho = {
     id: newId("des"),
-    numero: tx.numero("DES", null, puntoVentaDe(tx, np.sucursalId)),
-    sucursalId: np.sucursalId,
-    depositoId: np.depositoId,
+    numero: tx.numero("DES", null, puntoVentaDe(tx, sucursalId)),
+    sucursalId,
+    depositoId,
     clienteId: c.id,
     notaPedidoId: np.id,
     modalidad,
     estado: "ESPERA",
-    posicion: data.posicion ?? (modalidad === "RETIRA" ? (dep?.posiciones.find((p) => /mostrador/i.test(p)) ?? dep?.posiciones[0] ?? "") : (dep?.posiciones[0] ?? "")),
+    // La posición elegida es del depósito de la venta: si sale de otro, va la primera de ese depósito.
+    posicion: (depositoId === np.depositoId || dep?.posiciones.includes(data.posicion ?? "") ? data.posicion : undefined) ?? (modalidad === "RETIRA" ? (dep?.posiciones.find((p) => /mostrador/i.test(p)) ?? dep?.posiciones[0] ?? "") : (dep?.posiciones[0] ?? "")),
     fechaProgramada: data.fechaProgramada ?? tx.ahora,
     fechaEspera: tx.ahora,
     direccionEntrega: data.direccionEntrega ?? np.direccionEntrega ?? (obra ? [obra.direccion, obra.localidad].filter(Boolean).join(", ") : modalidad === "RETIRA" ? "Retira en mostrador" : c.direccion),
@@ -83,19 +89,18 @@ export function crearSliceDespachos(set: SetFn, get: GetFn) {
     crearDespacho: (data: DespachoInput) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "ventas.editar");
-        const d = crearDespachoTx(tx, data);
-        return { id: d.id, numero: d.numero };
+        const ds = crearDespachosTx(tx, data);
+        return { id: ds[0].id, numero: ds.map((d) => d.numero).join(" y ") };
       }),
 
-    /** Programa varias líneas pendientes (mismo cliente y depósito) en un despacho por NP. */
+    /** Programa varias líneas pendientes (mismo cliente) en un despacho por NP y depósito. */
     programarEntregas: (lineas: { notaPedidoId: string; itemId: string; cantidad: number }[], opts: { fechaProgramada?: string; modalidad?: ModalidadEntrega } = {}) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "ventas.editar");
         if (!lineas.length) throw new ErrorNegocio("Seleccioná al menos una línea.");
         const nps = [...new Set(lineas.map((l) => l.notaPedidoId))].map((id) => tx.must("notasPedido", id));
-        if (new Set(nps.map((n) => n.clienteId)).size > 1 || new Set(nps.map((n) => n.depositoId)).size > 1)
-          throw new ErrorNegocio("Las líneas tienen que ser del mismo cliente y del mismo depósito.");
-        return nps.map((np) => crearDespachoTx(tx, { notaPedidoId: np.id, lineas: lineas.filter((l) => l.notaPedidoId === np.id), ...opts }).numero);
+        if (new Set(nps.map((n) => n.clienteId)).size > 1) throw new ErrorNegocio("Las líneas tienen que ser del mismo cliente.");
+        return nps.flatMap((np) => crearDespachosTx(tx, { notaPedidoId: np.id, lineas: lineas.filter((l) => l.notaPedidoId === np.id), ...opts }).map((d) => d.numero));
       }),
 
     /** ESPERA → PREPARACION: asigna posición y crea (o pasa) el remito a PICKING. */

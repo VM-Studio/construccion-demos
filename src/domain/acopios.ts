@@ -270,6 +270,45 @@ export function pagadoAcopio(acopio: Pick<Acopio, "comprobanteIds"> & { id?: str
   return Math.max(0, Math.round((bruto - porNotaCredito) * 100) / 100);
 }
 
+/** Lo que el cliente todavía tiene en el acopio (sin retirar) en plata: su saldo, salvo que esté cancelado. */
+export function montoEnAcopio(estado: EstadoAcopio, saldo: number): number {
+  return estado === "CANCELADO" || saldo <= EPS ? 0 : Math.round(saldo * 100) / 100;
+}
+
+export interface LineaEnAcopio {
+  key: string;
+  acopioId: string;
+  clienteId: string;
+  /**
+   * ARTICULO: le queda por retirar esa cantidad. SALDO: plata para retirar lo que necesite de la
+   * lista congelada (acopio por importe, o lo que sobra de los artículos). USADO: parte del saldo de
+   * los artículos que ya usó en otros (resta).
+   */
+  tipo: "ARTICULO" | "SALDO" | "USADO";
+  productoId?: string;
+  cantidad?: number;
+  precio?: number;
+  importe: number;
+  observacion?: string;
+}
+
+/**
+ * Lo que se le debe al cliente de un acopio y todavía no retiró, línea por línea. Siempre suma el
+ * saldo disponible del acopio: es material pendiente de entrega aunque no tenga nota de pedido.
+ */
+export function lineasEnAcopio(acopio: Acopio, saldo: number, notas: NotaPedido[], devoluciones: DevolucionNP[]): LineaEnAcopio[] {
+  const total = montoEnAcopio(acopio.estado, saldo);
+  if (!total) return [];
+  const base = { acopioId: acopio.id, clienteId: acopio.clienteId };
+  const out: LineaEnAcopio[] = articulosAcopiados(acopio, notas, devoluciones)
+    .filter((a) => a.queda > 0.0005)
+    .map((a) => ({ ...base, key: `${acopio.id}-${a.productoId}`, tipo: "ARTICULO", productoId: a.productoId, cantidad: a.queda, precio: a.precio, importe: Math.round(a.queda * a.precio * 100) / 100, observacion: a.observacion }));
+  const resto = Math.round((total - out.reduce((s, l) => s + l.importe, 0)) * 100) / 100;
+  if (resto > 0.5 || (!out.length && resto > 0)) out.push({ ...base, key: `${acopio.id}-saldo`, tipo: "SALDO", importe: resto });
+  else if (resto < -0.5) out.push({ ...base, key: `${acopio.id}-usado`, tipo: "USADO", importe: resto });
+  return out;
+}
+
 export interface ValidacionRetiro {
   ok: boolean;
   saldoAntes: number;

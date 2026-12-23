@@ -28,7 +28,7 @@ const COLECCIONES = [
   "transferencias", "ajustes", "ordenesCompra", "recepciones", "acopiosProveedor", "clientes", "obras", "cotizaciones", "notasPedido",
   "devoluciones", "ajustesAcopio", "acopios", "remitos", "adjuntos", "comprobantes", "vehiculos", "choferes", "despachos", "hojasRuta",
   "cobranzas", "pagosProveedores", "cheques", "cajas", "movimientosCaja", "arqueosCaja", "razonesSociales", "bancos", "movimientosBanco",
-  "conciliaciones", "prestamos", "vencimientos", "config", "numeradores",
+  "conciliaciones", "prestamos", "vencimientos", "config", "numeradores", "comprometidoOculto",
 ] as const;
 type Col = (typeof COLECCIONES)[number];
 const ES_COLECCION = new Set<string>(COLECCIONES);

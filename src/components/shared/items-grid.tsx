@@ -1,5 +1,7 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
+import { depositoSalida, nombreSalida } from "@/domain/stock";
 import * as React from "react";
 import { Lock, PackageOpen, Trash2 } from "lucide-react";
 import { NumberInput } from "@/components/ui/input";
@@ -61,11 +63,14 @@ export function ItemsGrid<T extends LineaBase>({
   ocultarTotales,
   fijo,
   observacionLinea,
+  venta,
 }: {
   items: T[];
   onChange: (items: T[]) => void;
   crearItem: (p: Producto) => T;
   depositoId?: string | null;
+  /** Venta: los artículos que salen siempre de otro depósito (ej. arena → CD) muestran el disponible de ese depósito. */
+  venta?: boolean;
   listaId?: string;
   proveedorId?: string;
   mostrarCosto?: boolean;
@@ -140,7 +145,8 @@ export function ItemsGrid<T extends LineaBase>({
             {items.map((i) => {
               const p = productos.get(i.productoId);
               if (!p) return null;
-              const pos = posicionEn(posiciones.get(p.id), depositoId ?? null);
+              const pos = posicionEn(posiciones.get(p.id), venta && depositoId ? depositoSalida(p, depositoId) : (depositoId ?? null));
+              const saleDe = venta && depositoId && depositoSalida(p, depositoId) !== depositoId ? nombreSalida(p.depositoSalidaId!, db) : undefined;
               const aviso = avisoLinea?.(i, p);
               const bpt = barrasDeHierroEnTN(p);
               return (
@@ -153,8 +159,9 @@ export function ItemsGrid<T extends LineaBase>({
                     <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-muted">
                       {p.marca && <span>{p.marca}</span>}
                       {depositoId !== undefined && (
-                        <span className={cn("tnum", pos.disponible < i.cantidad && "text-danger")}>Disponible {formatQty(pos.disponible, p.unidad)}</span>
+                        <span className={cn("tnum", pos.disponible < i.cantidad && "text-danger")}>Disponible {formatQty(pos.disponible, p.unidad)}{saleDe ? ` en ${saleDe}` : ""}</span>
                       )}
+                      {saleDe && <Badge>Sale de {saleDe}</Badge>}
                       {p.unidadesPorPallet && <span>{p.unidadesPorPallet} por pallet</span>}
                     </div>
                     {observacionLinea &&
@@ -315,6 +322,7 @@ export function ItemsGrid<T extends LineaBase>({
             <ProductoPicker
               onSelect={(p) => onChange([...items, crearItem(p)])}
               depositoId={depositoId}
+              venta={venta}
               listaId={listaId}
               proveedorId={proveedorId}
               mostrarCosto={mostrarCosto}

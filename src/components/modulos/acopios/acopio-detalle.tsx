@@ -1,4 +1,5 @@
 "use client";
+import { EnAcopioTabla } from "./en-acopio-tabla";
 import * as React from "react";
 import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
@@ -37,7 +38,7 @@ import { ArticulosAcopio, MovimientosAcopio } from "./acopio-tablas";
 import { DescargarDesacopio } from "./descargar-desacopio";
 import { ArticulosAcopiadosCard } from "./articulos-acopiados";
 import { ModificarAcopioDialog } from "./modificar-acopio-dialog";
-import { articulosAcopiados } from "@/domain/acopios";
+import { articulosAcopiados, lineasEnAcopio } from "@/domain/acopios";
 import { Switch } from "@/components/ui/switch";
 
 /** Cabecera estilo documento + KPIs (compartida con el estado de desacopio). */
@@ -46,9 +47,8 @@ export function CabeceraAcopio({ acopio, acciones }: { acopio: Acopio; acciones?
   const r = useAcopiosResumen().find((x) => x.acopio.id === acopio.id)!;
   const c = db.clientes.find((x) => x.id === acopio.clienteId);
   const adjuntos = useAdjuntos("ACOPIO", acopio.id);
-  // Acopio por artículos: lo pendiente de entrega es lo que queda en el acopio más lo retirado sin remitir.
-  const arts = articulosAcopiados(acopio, db.notasPedido, db.devoluciones);
-  const porEntregar = arts.length ? Math.round(arts.reduce((a, x) => a + x.porEntregar * x.precio, 0) * 100) / 100 : r.pendienteEntrega;
+  // Pendiente de entrega = lo que queda en el acopio más lo retirado que no se entregó.
+  const porEntregar = r.porEntregar;
   return (
     <>
       <PageHeader
@@ -79,7 +79,7 @@ export function CabeceraAcopio({ acopio, acciones }: { acopio: Acopio; acciones?
         <KpiCard label="Importe" valor={formatMoney(acopio.importe, { compact: acopio.importe >= 10_000_000 })} subtexto={acopio.alicuotaIIBBPct ? `con IIBB ${formatMoney(acopio.importeConIIBB, { compact: true })}` : undefined} />
         <KpiCard label="Retirado" valor={formatMoney(r.retirado, { compact: r.retirado >= 10_000_000 })} subtexto={`${formatPercent(r.retiradoPct, { decimals: 0 })} del importe`} />
         <KpiCard label="Saldo disponible" valor={<span className={r.saldo < 0 ? "text-danger" : ""}>{formatMoney(r.saldo)}</span>} acento />
-        <KpiCard label="Pendiente de entrega" valor={formatMoney(porEntregar, { compact: porEntregar >= 10_000_000 })} subtexto={arts.length ? "en acopio + retirado sin remitir" : "retirado sin remitir"} />
+        <KpiCard label="Pendiente de entrega" valor={formatMoney(porEntregar, { compact: porEntregar >= 10_000_000 })} subtexto={r.pendienteEntrega > 0.5 ? `${formatMoney(r.pendienteEntrega, { compact: r.pendienteEntrega >= 10_000_000 })} ya retirado sin entregar` : "todavía en el acopio"} />
         {acopio.formaPago === "CUENTA_CORRIENTE" && <KpiCard label="Pagado" valor={formatMoney(r.pagado, { compact: r.pagado >= 10_000_000 })} subtexto={<span className={r.pagado + 0.5 < r.retirado ? "font-medium text-danger" : ""}>{formatPercent(r.pagadoPct, { decimals: 0 })} del total</span>} />}
       </div>
       <div className="mb-4">
@@ -112,7 +112,8 @@ export function AcopioDetalle({ id }: { id: string }) {
   const lineas = pendientes.filter((l) => nps.has(l.notaPedidoId));
   const activo = res.estado !== "CANCELADO";
   const arts = articulosAcopiados(acopio, db.notasPedido, db.devoluciones);
-  const conPendiente = arts.length ? arts.filter((a) => a.porEntregar > 0.0005).length : lineas.length;
+  const enAcopio = lineasEnAcopio(acopio, res.saldo, db.notasPedido, db.devoluciones);
+  const conPendiente = arts.length ? arts.filter((a) => a.porEntregar > 0.0005).length : lineas.length + enAcopio.length;
   const retiro = (articulo?: string) => router.push(`/ventas/notas-pedido/nueva?cliente=${acopio.clienteId}&origen=acopio&acopio=${acopio.id}${articulo ? `&articulo=${articulo}` : ""}`);
   const abrirImpresion = () => {
     // Por artículos se imprime lo acopiado con sus comentarios; la lista congelada entera, a pedido.
@@ -174,7 +175,20 @@ export function AcopioDetalle({ id }: { id: string }) {
               )}
             </div>
           ) : (
-            <PendientesTabla lineas={lineas} vacio={nps.size ? "Todo lo retirado ya se entregó" : "Todavía no hay retiros: lo que se retire y no se entregue en el momento aparece acá."} />
+            <div className="space-y-4">
+              {enAcopio.length > 0 && (
+                <div>
+                  <h3 className="mb-2 text-[13px] font-semibold">En el acopio <span className="font-normal text-muted">· lo que todavía no retiró</span></h3>
+                  <EnAcopioTabla lineas={enAcopio} />
+                </div>
+              )}
+              {(lineas.length > 0 || !enAcopio.length) && (
+                <div>
+                  {enAcopio.length > 0 && <h3 className="mb-2 text-[13px] font-semibold">Retirado sin entregar</h3>}
+                  <PendientesTabla lineas={lineas} vacio="Todo lo retirado ya se entregó" />
+                </div>
+              )}
+            </div>
           )}
         </TabsContent>
         <TabsContent value="pagos"><PagosAcopio acopio={acopio} onCobrar={puedeCobrar ? () => setDialogo("cobro") : undefined} /></TabsContent>

@@ -1,7 +1,7 @@
 import type { EstadoInicial } from "./types";
 import { movimientosAcopio, pendienteLinea, saldoDisponible } from "./acopios";
 import { pendienteRetirar } from "./acopiosProveedor";
-import { calcularDisponible, lineasPendientes } from "./stock";
+import { calcularDisponible, lineasPendientes, depositoDeLinea } from "./stock";
 import { parsearNumeroDoc } from "./numeracion";
 
 export interface ResultadoIntegridad {
@@ -80,7 +80,7 @@ export function verificarIntegridad(db: EstadoInicial): ResultadoIntegridad {
     for (const l of lineas) pend.set(`${l.productoId}|${l.depositoId}`, (pend.get(`${l.productoId}|${l.depositoId}`) ?? 0) + l.pendiente);
     const res = new Map<string, number>();
     for (const r of db.remitos) if (r.estado === "PICKING" && (r.tipo === "VENTA" || r.tipo === "DESACOPIO")) for (const it of r.items) res.set(`${it.productoId}|${r.depositoId}`, (res.get(`${it.productoId}|${r.depositoId}`) ?? 0) + it.cantidad);
-    const forzados = new Set(db.notasPedido.filter((n) => n.forzadoSinDisponible && n.estado !== "ENTREGADA" && n.estado !== "ANULADA").flatMap((n) => n.items.map((i) => `${i.productoId}|${n.depositoId}`)));
+    const forzados = new Set(db.notasPedido.filter((n) => n.forzadoSinDisponible && n.estado !== "ENTREGADA" && n.estado !== "ANULADA").flatMap((n) => n.items.map((i) => `${i.productoId}|${depositoDeLinea(n, i)}`)));
     let negativos = 0;
     for (const s of db.stock) {
       const k = `${s.productoId}|${s.depositoId}`;

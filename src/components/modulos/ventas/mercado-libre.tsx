@@ -37,7 +37,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function MercadoLibreView() {
   const db = useDb();
-  const puede = usePuede("ventas.facturar");
+  const puede = usePuede("ctacte.cobrar");
   const [nueva, setNueva] = React.useState(false);
   const [acreditar, setAcreditar] = React.useState<Comprobante | null>(null);
   const [ver, setVer] = React.useState<Comprobante | null>(null);
@@ -159,6 +159,7 @@ function NuevaVentaMLDialog({ onClose }: { onClose: () => void }) {
             crearItem={(p: Producto) => ({ id: newId("l"), productoId: p.id, cantidad: 1, precio: precioLista(p.id, lista, obtenerDb()), descuentoPct: 0 })}
             listaId={lista}
             depositoId={sucursal?.depositoId}
+            venta
             totales={{ descuentoPct: 0, ivaPct: circuito === 1 ? db.config.ivaPct : 0 }}
           />
           <div className="rounded-card border border-border p-3">

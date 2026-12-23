@@ -15,7 +15,7 @@ import { generarMovimientosDesdeOperaciones } from "./movimientos";
 const BAJO_MINIMO = ["70102", "60401", "86005", "20207", "84002", "83005", "30107"];
 
 /**
- * Estado con SOLO la estructura de la empresa: Aceros RNF, 2 sucursales con sus depósitos y
+ * Estado con SOLO la estructura de la empresa: Aceros RNF, 3 sucursales (Casa Central, Sucursal 2 y CD) con sus depósitos y
  * posiciones de carga, 2 unidades de negocio con sus rubros (sin artículos), 3 listas de precios
  * (sin precios), motivos de ajuste, 4 usuarios, configuración y numeración en 0.
  * Cero clientes, proveedores, artículos, movimientos, documentos, adjuntos y auditoría.
@@ -82,7 +82,8 @@ export function seedEjemplo(hoyParam: Date = new Date()): EstadoInicial {
 
   const base = seedBase(hoyParam, ts0);
   const extra = seedOrganizacionEjemplo(ts0);
-  const org = { sucursales: base.sucursales, depositos: base.depositos, unidadesNegocio: base.unidadesNegocio, usuarios: [...base.usuarios, ...extra.usuarios], vehiculos: extra.vehiculos, choferes: extra.choferes };
+  // La historia de ejemplo se arma con las dos sucursales que venden (CD arranca sin movimientos).
+  const org = { sucursales: base.sucursales.filter((s) => s.id !== "suc_cd"), depositos: base.depositos.filter((d) => d.id !== "dep_cd"), unidadesNegocio: base.unidadesNegocio, usuarios: [...base.usuarios, ...extra.usuarios], vehiculos: extra.vehiculos, choferes: extra.choferes };
   const rubros = base.rubros;
   const proveedores = seedProveedores(ts0);
   const listasPrecios = base.listasPrecios;
@@ -238,8 +239,6 @@ export function seedEjemplo(hoyParam: Date = new Date()): EstadoInicial {
 
   return {
     ...base,
-    sucursales: org.sucursales,
-    depositos: org.depositos,
     usuarios: org.usuarios,
     unidadesNegocio: org.unidadesNegocio,
     rubros,

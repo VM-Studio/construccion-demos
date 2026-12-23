@@ -2,6 +2,7 @@
  * GET /api/cambios?desde=<id> — cambios publicados después de `desde` (una consulta indexada por PK).
  * Lo consulta cada navegador cada 3 s para enterarse de lo que cargaron los demás usuarios.
  */
+import { soloSusClientes } from "@/domain/visibilidad";
 import { NextResponse } from "next/server";
 import { prisma } from "@/server/db";
 import { obtenerActorLigero } from "@/server/auth/actor";
@@ -56,7 +57,7 @@ export async function GET(req: Request) {
     if (cols.length) datos = seleccionar((await estadoPara(actor as Usuario)).db, cols);
   }
   return NextResponse.json(
-    { ultimo, cambios: cambios.map((c) => ({ id: c.id, tipos: c.tipos, usuarioId: c.usuarioId, resumen: c.resumen, href: c.href })), ...(datos ? { datos } : {}), ...(delta ? { delta } : {}) },
+    { ultimo, cambios: cambios.map((c) => ({ id: c.id, tipos: c.tipos, usuarioId: c.usuarioId, resumen: soloSusClientes(actor) ? null : c.resumen, href: c.href })), ...(datos ? { datos } : {}), ...(delta ? { delta } : {}) },
     { headers: { "Cache-Control": "no-store", "Server-Timing": `db;dur=${(performance.now() - t0).toFixed(1)}` } },
   );
 }

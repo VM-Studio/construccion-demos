@@ -1,4 +1,5 @@
 import { errorConversiones } from "@/domain/sueltos";
+import { soloSusClientes, veCliente } from "@/domain/visibilidad";
 import type { Cliente, ListaPrecios, Obra, PrecioProducto, Producto, Proveedor, Rubro } from "@/domain/types";
 import { calcularPrecioDesdeMarkup, aplicarCambiosPrecio, calcularActualizacionMasiva, costoEnPesos, type CambioPrecio, type Redondeo } from "@/domain/precios";
 import { validarCUIT, buscarPorCuit } from "@/domain/cuit";
@@ -132,6 +133,7 @@ function crearDerivado(tx: Tx, origen: Producto, c: DuplicarProductoInput, reser
     costoPromedio: costo,
     fechaUltimoCosto: tx.ahora,
     stockMinimo: c.stockMinimo ?? origen.stockMinimo,
+    depositoSalidaId: origen.depositoSalidaId,
     activo: c.activo ?? origen.activo,
     unidadAlternativa: "unidadAlternativa" in c ? c.unidadAlternativa : origen.unidadAlternativa,
     factorAlternativa: "unidadAlternativa" in c ? c.factorAlternativa : origen.factorAlternativa,
@@ -208,6 +210,7 @@ export function crearSliceCatalogo(set: SetFn, get: GetFn) {
           presentacionDeId: conPres ? data.presentacionDeId : undefined,
           presentacionCantidad: conPres ? data.presentacionCantidad : undefined,
           presentacionUnidad: conPres ? data.presentacionUnidad : undefined,
+          depositoSalidaId: data.depositoSalidaId && tx.find("depositos", data.depositoSalidaId) ? data.depositoSalidaId : undefined,
           unidadAlternativa: data.unidadAlternativa,
           factorAlternativa: data.unidadAlternativa ? data.factorAlternativa : undefined,
         };
@@ -425,7 +428,11 @@ export function crearSliceCatalogo(set: SetFn, get: GetFn) {
           if (err) throw new ErrorNegocio(err);
         }
         const dupC = buscarPorCuit(tx.get("clientes"), data.cuit, id);
+        const yo = tx.find("usuarios", tx.usuarioId);
+        if (dupC && yo && !veCliente(yo, dupC)) throw new ErrorNegocio("Ese CUIT ya está cargado en un cliente de otro vendedor: pedile a Administración que te lo asigne.");
         if (dupC) throw new ErrorNegocio(`Ya existe el cliente ${dupC.razonSocial} con ese CUIT.`);
+        // Rol Ventas: el cliente que carga queda a su nombre (es de los que ve) y no lo puede pasar a otro.
+        if (yo && soloSusClientes(yo)) data = { ...data, vendedorId: id ? tx.must("clientes", id).vendedorId : yo.id };
         // También es proveedor: vínculo para compensar cuentas corrientes ("" = quitar el vínculo).
         if (data.proveedorId !== undefined) {
           if (data.proveedorId) {
@@ -456,6 +463,8 @@ export function crearSliceCatalogo(set: SetFn, get: GetFn) {
     asignarClientesVendedor: (vendedorId: string | null, clienteIds: string[]) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "clientes.editar");
+        const yo = tx.find("usuarios", tx.usuarioId);
+        if (yo && soloSusClientes(yo)) throw new ErrorNegocio("Solo Dueño o Administración asignan clientes a los vendedores.", "PERMISO");
         const v = vendedorId ? tx.must("usuarios", vendedorId) : undefined;
         if (v && !esVendedor(v)) throw new ErrorNegocio(`${v.nombre} no es vendedor: marcalo como vendedor primero.`);
         if (v && !v.activo) throw new ErrorNegocio(`${v.nombre} está desactivado.`);

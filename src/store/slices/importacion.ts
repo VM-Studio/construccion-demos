@@ -1,4 +1,5 @@
 import type { Cliente, Obra, Producto, Proveedor } from "@/domain/types";
+import { soloSusClientes } from "@/domain/visibilidad";
 import { calcularPrecioDesdeMarkup } from "@/domain/precios";
 import { validarCUIT } from "@/domain/cuit";
 import { newId } from "@/lib/utils";
@@ -69,7 +70,8 @@ export function crearSliceImportacion(set: SetFn, get: GetFn) {
           }
           if (codigos.has(data.codigo.toLowerCase())) throw new ErrorNegocio(`El código de cliente ${data.codigo} ya existe.`);
           codigos.add(data.codigo.toLowerCase());
-          const nuevo: Cliente = { ...data, id: newId("cli"), ...tx.meta() };
+          const yo = tx.find("usuarios", tx.usuarioId);
+          const nuevo: Cliente = { ...data, ...(yo && soloSusClientes(yo) ? { vendedorId: yo.id } : {}), id: newId("cli"), ...tx.meta() };
           tx.insert("clientes", nuevo);
           for (const nombre of obras) {
             if (!nombre.trim()) continue;

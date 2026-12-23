@@ -2,12 +2,13 @@
  * Cálculos derivados puros (posiciones de stock, saldos, resúmenes de acopios, índices).
  * Sin React ni store: se usan en el cliente (vía selectors) y en el servidor.
  */
+import type { ComprometidoOculto, EstadoVisible } from "@/domain/visibilidad";
 import type { Acopio, AcopioProveedor, Comprobante, EstadoInicial, NotaPedido, Producto } from "@/domain/types";
 import { calcularRentabilidadPedido, type Rentabilidad } from "@/domain/ventas";
-import { diasParaVencer, estadoDerivado, montoPendienteEntrega, pagadoAcopio, retiradoAcopio, saldoDisponible } from "@/domain/acopios";
+import { diasParaVencer, estadoDerivado, lineasEnAcopio, montoEnAcopio, montoPendienteEntrega, pagadoAcopio, retiradoAcopio, saldoDisponible } from "@/domain/acopios";
 import { deudaConProveedor, pendienteRetirar, retiradoAcopioProveedor, saldoDisponible as saldoACP } from "@/domain/acopiosProveedor";
 import { estaVencido, esComprobanteDeuda } from "@/domain/cuentasCorrientes";
-import { estadoStock, lineasPendientes, reservadoPorLinea, type EstadoStock } from "@/domain/stock";
+import { estadoStock, lineasEnPreparacion, lineasPendientes, reservadoPorLinea, type EstadoStock } from "@/domain/stock";
 
 // ───────────────────────── Memoización ─────────────────────────
 
@@ -138,8 +139,23 @@ export const selectPosiciones = memo(
   },
 );
 
-export function posicionesDe(db: EstadoInicial) {
-  return selectPosiciones(db.productos, db.depositos, db.stock, db.notasPedido, db.remitos, db.ordenesCompra, db.acopiosProveedor, db.transferencias);
+/** Suma lo comprometido con ventas que el usuario no ve (rol Ventas): el disponible es el real para todos. */
+const conComprometidoOculto = memo((pos: Map<string, PosicionProducto>, ocultos: ComprometidoOculto[]): Map<string, PosicionProducto> => {
+  const out = new Map(pos);
+  for (const o of ocultos) {
+    const p = out.get(o.productoId);
+    if (!p) continue;
+    const q = o.pendiente + o.reservado;
+    const d = p.porDeposito[o.depositoId] ?? VACIA;
+    const suma = <T extends PosicionDeposito>(x: T): T => ({ ...x, pendiente: x.pendiente + o.pendiente, reservado: x.reservado + o.reservado, comprometido: x.comprometido + q, disponible: x.disponible - q });
+    out.set(o.productoId, { ...suma(p), porDeposito: { ...p.porDeposito, [o.depositoId]: suma(d) } });
+  }
+  return out;
+});
+
+export function posicionesDe(db: EstadoVisible) {
+  const pos = selectPosiciones(db.productos, db.depositos, db.stock, db.notasPedido, db.remitos, db.ordenesCompra, db.acopiosProveedor, db.transferencias);
+  return db.comprometidoOculto?.length ? conComprometidoOculto(pos, db.comprometidoOculto) : pos;
 }
 
 /** Posición de un producto según el depósito activo (o total). */
@@ -219,7 +235,12 @@ export interface AcopioResumen {
   estado: Acopio["estado"];
   saldo: number;
   retirado: number;
+  /** Retirado con nota de pedido y todavía sin entregar. */
   pendienteEntrega: number;
+  /** Lo que sigue en el acopio (no se retiró): su saldo, salvo cancelado. */
+  enAcopio: number;
+  /** Todo lo que se le debe de este acopio: lo que sigue en el acopio + lo retirado sin entregar. */
+  porEntregar: number;
   pagado: number;
   retiradoPct: number;
   pagadoPct: number;
@@ -248,12 +269,17 @@ export const selectAcopiosResumen = memo(
       const retirado = retiradoAcopio(a.id, np, dp);
       const pagado = pagadoAcopio(a, [...a.comprobanteIds.map((id) => compPorId.get(id)).filter((c): c is Comprobante => !!c), ...(ncPor.get(a.id) ?? [])]);
       const total = a.importeConIIBB || a.importe;
+      const estado = estadoDerivado(a, hoy, saldo);
+      const pendienteEntrega = montoPendienteEntrega(a.id, np);
+      const enAcopio = montoEnAcopio(estado, saldo);
       return {
         acopio: a,
-        estado: estadoDerivado(a, hoy, saldo),
+        estado,
         saldo,
         retirado,
-        pendienteEntrega: montoPendienteEntrega(a.id, np),
+        pendienteEntrega,
+        enAcopio,
+        porEntregar: Math.round((enAcopio + pendienteEntrega) * 100) / 100,
         pagado,
         retiradoPct: a.importe ? Math.min(1, Math.max(0, retirado / a.importe)) : 0,
         pagadoPct: total ? Math.min(1, pagado / total) : 0,
@@ -265,6 +291,47 @@ export const selectAcopiosResumen = memo(
 
 export function acopiosResumenDe(db: EstadoInicial) {
   return selectAcopiosResumen(db.acopios, db.notasPedido, db.devoluciones, db.ajustesAcopio, db.comprobantes, hoyKey());
+}
+
+/** Lo que cada cliente tiene acopiado y todavía no retiró, línea por línea (artículos o saldo en pesos). */
+export const selectEnAcopio = memo((resumen: AcopioResumen[], notas: NotaPedido[], devoluciones: EstadoInicial["devoluciones"]) =>
+  resumen.filter((r) => r.enAcopio > 0).flatMap((r) => lineasEnAcopio(r.acopio, r.saldo, notas, devoluciones)),
+);
+
+export const enAcopioDe = (db: EstadoInicial) => selectEnAcopio(acopiosResumenDe(db), db.notasPedido, db.devoluciones);
+
+export const selectEnPreparacion = memo((notas: NotaPedido[], remitos: EstadoInicial["remitos"]) => lineasEnPreparacion(notas, remitos));
+
+export interface EntregaCliente {
+  /** Todavía en el acopio, sin retirar. */
+  enAcopio: number;
+  /** Vendido o retirado de acopio, sin remitir. */
+  sinRemitir: number;
+  /** En remitos que se están preparando. */
+  enPreparacion: number;
+  /** Todo lo que se le debe entregar. */
+  total: number;
+  lineas: number;
+}
+
+/** Pendiente de entrega por cliente: TODO el material que se le debe, esté o no en una nota de pedido. */
+export const selectEntregasClientes = memo((enAcopio: ReturnType<typeof selectEnAcopio>, pendientes: ReturnType<typeof selectPendientes>, preparacion: ReturnType<typeof selectPendientes>): Map<string, EntregaCliente> => {
+  const out = new Map<string, EntregaCliente>();
+  const de = (id: string) => out.get(id) ?? out.set(id, { enAcopio: 0, sinRemitir: 0, enPreparacion: 0, total: 0, lineas: 0 }).get(id)!;
+  const sumar = (id: string, k: "enAcopio" | "sinRemitir" | "enPreparacion", $: number, linea = true) => {
+    const e = de(id);
+    e[k] += $;
+    e.total += $;
+    if (linea) e.lineas++;
+  };
+  for (const l of enAcopio) sumar(l.clienteId, "enAcopio", l.importe, l.tipo !== "USADO");
+  for (const l of pendientes) sumar(l.clienteId, "sinRemitir", l.pendiente * l.precio);
+  for (const l of preparacion) sumar(l.clienteId, "enPreparacion", l.pendiente * l.precio);
+  return out;
+});
+
+export function entregasClientesDe(db: EstadoInicial) {
+  return selectEntregasClientes(enAcopioDe(db), selectPendientes(db.notasPedido, db.remitos), selectEnPreparacion(db.notasPedido, db.remitos));
 }
 
 // ───────────────────────── Acopios con proveedores ─────────────────────────

@@ -7,7 +7,7 @@ import { crearSeed } from "../src/data/seed";
 import { verificarIntegridad } from "../src/domain/integridad";
 import { articulosAcopiados, saldoDisponible } from "../src/domain/acopios";
 import { pendienteRetirar } from "../src/domain/acopiosProveedor";
-import { posicionesDe, acopiosResumenDe } from "../src/store/calculos";
+import { posicionesDe, acopiosResumenDe, entregasClientesDe } from "../src/store/calculos";
 import { minutosPreparacion } from "../src/domain/despachos";
 import { readFileSync } from "node:fs";
 import Papa from "papaparse";
@@ -32,6 +32,12 @@ import { presentarLinea, presentarItemRemito } from "../src/lib/lineas";
 import { saldoProveedor } from "../src/domain/cuentasCorrientes";
 import { proveedorDeCliente } from "../src/domain/compensaciones";
 import { porRazonSocial } from "../src/domain/tesoreria";
+
+import { depositoSalidaSugerido } from "../src/domain/stock";
+import { ventasPorDiaYSucursal } from "../src/domain/metricas";
+import { filtrarPorCliente } from "../src/domain/visibilidad";
+const diaDe = (f: string) => new Date(f).toDateString();
+const clienteNuevo = { tipo: "CONSUMIDOR_FINAL", cuit: "", condicionIVA: "CF", circuitoHabitual: 2, email: "", telefono: "", direccion: "", localidad: "", listaPreciosId: "lst_pub", condicionPago: "CONTADO", limiteCredito: 0, sucursalPreferidaId: "suc_central", facturaEnUSD: false, activo: true };
 
 const motor = crearMotorMemoria(crearSeed(new Date()));
 const s = () => motor;
@@ -461,14 +467,13 @@ console.log("\n12) Pedido de los dueños (12/2026): OC confirmada en un paso, mo
   const linea = np0.items[0];
   m.login("usr_lucas");
   const mod = paso("Vendedor agrega una línea", m.modificarVenta(np0.id, { items: [{ id: linea.id, productoId: pa.id, obraId: linea.obraId, cantidad: 2, precioUnitario: 1000 }, { productoId: pb.id, obraId: "obra_bencen_1", cantidad: 3, precioUnitario: 500 }] }));
-  check("Sin permiso de facturar: queda por facturar", mod?.porFacturar === true && !mod.facturaId);
+  check("El vendedor factura lo que agrega", !!mod?.facturaId && !mod.porFacturar);
   m.login("usr_felipe");
   const np1 = m.db.notasPedido.find((n) => n.id === np0.id)!;
   check("Totales recalculados", np1.monto === 3500 && Math.abs(np1.total - 4235) < 0.01, `${np1.monto} / ${np1.total}`);
   check("La línea nueva queda pendiente de entrega", np1.pendienteEntrega && np1.estado === "ENTREGADA_PARCIAL");
   check("Costo snapshot de la línea vieja intacto", np1.items[0].costoUnitarioSnapshot === linea.costoUnitarioSnapshot);
-  const fc = paso("Administración factura lo agregado", m.facturarNotaPedido(np0.id));
-  const comp = m.db.comprobantes.find((c) => c.id === fc?.id);
+  const comp = m.db.comprobantes.find((c) => c.id === mod?.facturaId);
   check("Factura complementaria solo por lo agregado", !!comp && Math.abs(comp.total - 1815) < 0.01 && comp.items?.length === 1 && comp.items[0].productoId === pb.id, `${comp?.total}`);
   rechaza("No se factura dos veces", m.facturarNotaPedido(np0.id));
   check("Total facturado = total de la venta", Math.abs(m.db.comprobantes.filter((c) => c.notaPedidoId === np0.id && c.tipo === "FACTURA" && c.estado !== "ANULADO").reduce((a, c) => a + c.total, 0) - np1.total) < 0.02);
@@ -1099,6 +1104,60 @@ console.log("\nAjustes 21/12: modificar un acopio fiscal (AC1) por importe → f
   check("Nota de crédito por $ 300.000 aplicada a lo impago: debe $ 900.000", !!nc && nc.total === 300_000 && Math.abs(deuda - 900_000) < 0.01, String(deuda));
   const res0 = acopiosResumenDe(m.db).find((r) => r.acopio.id === a().id)!;
   check("Pagado sigue en 0 (la NC no es un pago)", res0.pagado === 0, String(res0.pagado));
+  const res = verificarIntegridad(m.db);
+  check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
+}
+
+console.log("\nAjustes 23/12: CD, cobro en mostrador, bancos, pendiente de entrega y clientes de cada vendedor");
+{
+  const m = crearMotorMemoria(crearSeed(new Date()));
+  m.login("usr_felipe");
+  const disp = (id: string, d: string) => posicionesDe(m.db).get(id)?.porDeposito[d]?.disponible ?? 0;
+  // Arena (o el primero de la lista) sale siempre de CD.
+  const arena = m.db.productos.find((p) => depositoSalidaSugerido(p, m.db.sucursales, m.db.unidadesNegocio) === "dep_cd")!;
+  check("Arena, piedra, tosca, cascote y ladrillos se sugieren para CD", !!arena, arena?.nombre);
+  arena.depositoSalidaId = "dep_cd";
+  const comun = m.db.productos.find((p) => p.id !== arena.id && p.activo && !p.depositoSalidaId && disp(p.id, "dep_2") >= 5)!;
+  paso("Inventario inicial en CD", m.crearAjuste({ depositoId: "dep_cd", items: [{ productoId: arena.id, cantidad: 50, signo: 1, motivo: "INVENTARIO_INICIAL", costoUnitario: 100 }] }));
+  check("CD tiene 50", disp(arena.id, "dep_cd") === 50, String(disp(arena.id, "dep_cd")));
+  const arena2 = disp(arena.id, "dep_2");
+  const base = { clienteId: "cli_bencen", sucursalId: "suc_2", depositoId: "dep_2", fecha: hoy, circuito: 2 as const, origen: "NUEVA" as const, formaPago: "CONTADO" as const, items: [{ productoId: arena.id, obraId: "obra_bencen_1", cantidad: 3, precioUnitario: 1000 }, { productoId: comun.id, obraId: "obra_bencen_1", cantidad: 2, precioUnitario: 500 }], descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA" as const };
+  const v = paso("Venta de Sucursal 2 con arena y otro artículo, cobrada por Mercado Pago sin elegir cuenta", m.crearVenta(base, undefined, { retiraAhora: true, facturar: true, cobro: { medios: [{ medio: "MERCADOPAGO", importe: 4000, referencia: "QR" }] } }));
+  const rms = m.db.remitos.filter((r) => r.notaPedidoId === v.npId);
+  check("Dos remitos: uno de CD y otro de Sucursal 2", rms.length === 2 && new Set(rms.map((r) => r.depositoId)).size === 2 && rms.every((r) => r.estado === "HECHO"), rms.map((r) => `${r.numero} ${r.depositoId}`).join(" · "));
+  check("La arena bajó de CD y no de Sucursal 2", disp(arena.id, "dep_cd") === 47 && disp(arena.id, "dep_2") === arena2);
+  const rc = m.db.cobranzas.find((c) => c.medios.some((x) => x.medio === "MERCADOPAGO" && x.referencia === "QR" && c.total === 4000));
+  check("El cobro entró a la cuenta de Mercado Pago", rc?.medios[0].bancoId === "bco_mp" && movimientosDeBanco(m.db, "bco_mp").some((x) => x.importe === 4000));
+  paso("Anular el recibo de Mercado Pago", m.anularCobranza(rc!.id, "Prueba"));
+  const npV = m.db.notasPedido.find((n) => n.id === v.npId)!;
+  paso("Devolución de los dos artículos", m.registrarDevolucion({ notaPedidoId: npV.id, items: npV.items.map((i) => ({ itemId: i.id, cantidad: i.cantidad })), motivo: "Prueba" }));
+  check("La arena volvió a CD y lo otro a Sucursal 2", disp(arena.id, "dep_cd") === 50 && disp(arena.id, "dep_2") === arena2, String(disp(arena.id, "dep_cd")));
+  // Ventas por día de la sucursal
+  const v2 = paso("Venta en efectivo", m.crearVenta({ ...base, items: [base.items[1]] }, undefined, { retiraAhora: true, facturar: true, cobro: { medios: [{ medio: "EFECTIVO", importe: 1000 }] } }));
+  const dia = ventasPorDiaYSucursal(m.db, hoy.slice(0, 10), hoy.slice(0, 10))[0];
+  const esperado = m.db.notasPedido.filter((n) => n.sucursalId === "suc_2" && n.origen !== "ACOPIO" && !["BORRADOR", "ANULADA"].includes(n.estado) && diaDe(n.fecha) === diaDe(hoy));
+  check("Ventas del día de Sucursal 2", dia.porSucursal.suc_2.cantidad === esperado.length && esperado.some((n) => n.id === v2.npId), JSON.stringify(dia.porSucursal.suc_2));
+
+  // Pendiente de entrega: acopio por importe sin retiros = todo el saldo.
+  const antes = entregasClientesDe(m.db).get("cli_sp2")?.total ?? 0;
+  const ac = paso("Acopio por $ 1.200.000", m.crearAcopio({ clienteId: "cli_sp2", sucursalId: "suc_central", depositoId: "dep_central", fechaCreacion: hoy, fechaVencimiento: new Date(Date.now() + 180 * 86400000).toISOString(), circuito: 2, obraIds: ["obra_sp2_1"], importe: 1_200_000, alicuotaIIBBPct: 0, formaPago: "CUENTA_CORRIENTE", listaPreciosBaseId: "lst_may", unidadNegocioId: "un_cor" }));
+  check("Lo acopiado sin retirar se le debe al cliente", Math.abs((entregasClientesDe(m.db).get("cli_sp2")?.total ?? 0) - antes - 1_200_000) < 0.01);
+  const pc = m.db.acopios.find((a) => a.id === ac.id)!.preciosCongelados.find((p) => p.productoId === comun.id) ?? m.db.acopios.find((a) => a.id === ac.id)!.preciosCongelados[0];
+  paso("Retiro pendiente de entrega", m.guardarNotaPedido({ clienteId: "cli_sp2", sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "ACOPIO", acopioId: ac.id, formaPago: "ACOPIO", items: [{ productoId: pc.productoId, obraId: "obra_sp2_1", cantidad: 1, precioUnitario: pc.precio }], descuentoPct: 0, pendienteEntrega: true, modalidadEntrega: "RETIRA" }));
+  check("Pedir un retiro no cambia lo que se le debe (baja al entregar)", Math.abs((entregasClientesDe(m.db).get("cli_sp2")?.total ?? 0) - antes - 1_200_000) < 0.01, String((entregasClientesDe(m.db).get("cli_sp2")?.total ?? 0) - antes));
+
+  // Cada vendedor ve Consumidor final y sus clientes.
+  const cf = paso("Consumidor final", m.guardarCliente({ ...clienteNuevo, razonSocial: "CONSUMIDOR FINAL" } as never)) as unknown as { id: string };
+  m.login("usr_rocio");
+  const propio = paso("Rocío crea un cliente", m.guardarCliente({ ...clienteNuevo, razonSocial: "Cliente de Rocío" } as never)) as unknown as { id: string };
+  const rocio = m.db.usuarios.find((u) => u.id === "usr_rocio")!;
+  const ve = filtrarPorCliente(m.db, rocio);
+  const idDe = (x: unknown) => (typeof x === "string" ? x : (x as { id: string }).id);
+  check("Ve Consumidor final y los suyos, nada más", ve.clientes.some((c) => c.id === idDe(cf)) && ve.clientes.some((c) => c.id === idDe(propio)) && ve.clientes.every((c) => c.vendedorId === "usr_rocio" || c.id === idDe(cf)), `${ve.clientes.length} de ${m.db.clientes.length}`);
+  check("No recibe ventas ni comprobantes de otros clientes", ve.notasPedido.every((n) => ve.clientes.some((c) => c.id === n.clienteId)) && ve.comprobantes.every((c) => !c.clienteId || ve.clientes.some((x) => x.id === c.clienteId)));
+  const todo = posicionesDe(m.db), suyo = posicionesDe(ve);
+  const dif = [...todo.values()].filter((p) => m.db.depositos.some((d) => Math.abs((p.porDeposito[d.id]?.disponible ?? 0) - (suyo.get(p.producto.id)?.porDeposito[d.id]?.disponible ?? 0)) > 0.001));
+  check("El stock disponible que ve es el real", dif.length === 0, dif.slice(0, 3).map((p) => p.producto.nombre).join(" · "));
   const res = verificarIntegridad(m.db);
   check("Integridad", res.ok, res.chequeos.filter((c) => !c.ok).map((c) => c.errores[0]).join(" | "));
 }

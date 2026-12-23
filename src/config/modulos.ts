@@ -71,7 +71,7 @@ export const MODULOS: Modulo[] = [
       p("listas-precios", "Listas de precios", "/ventas/listas-precios", "productos.ver"),
       p("vendedores", "Vendedores", "/ventas/vendedores", "clientes.ver"),
       p("devoluciones", "Devoluciones", "/ventas/devoluciones", "ventas.ver"),
-      p("mercado-libre", "Mercado Libre", "/ventas/mercado-libre", "ventas.ver"),
+      p("mercado-libre", "Mercado Libre", "/ventas/mercado-libre", "ctacte.cobrar"),
       p("anuladas", "Ventas anuladas", "/ventas/anuladas", "ventas.ver"),
       p("cheques", "Cartera de cheques", "/cuentas-corrientes/cheques", "ctacte.ver"),
     ],

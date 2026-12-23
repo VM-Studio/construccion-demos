@@ -7,7 +7,7 @@
 import * as React from "react";
 import Link from "next/link";
 import type { Banco, EstadoInicial, RazonSocial } from "@/domain/types";
-import { useDb } from "@/store/selectors";
+import { useDb, usePuede } from "@/store/selectors";
 import { Select } from "@/components/ui/select";
 import { FormField } from "@/components/ui/form-field";
 
@@ -40,7 +40,7 @@ export function SelectorRazonSocial({ value, onChange, label = "Razón social", 
       value={value ?? ""}
       placeholder="Elegí la razón social"
       onValueChange={(v) => onChange(v || undefined)}
-      options={[{ value: "", label: "Sin elegir" }, ...razones.map((r) => ({ value: r.id, label: r.activa ? r.nombre : `${r.nombre} (de baja)` }))]}
+      options={[{ value: "", label: conCampo ? "Sin elegir" : "Razón social (opcional)" }, ...razones.map((r) => ({ value: r.id, label: r.activa ? r.nombre : `${r.nombre} (de baja)` }))]}
     />
   );
   if (!conCampo) return <div className={className}>{sel}</div>;
@@ -51,13 +51,22 @@ export function SelectorRazonSocial({ value, onChange, label = "Razón social", 
   );
 }
 
-/** Selector de banco / billetera propia. No se muestra si no hay bancos cargados. */
-export function SelectorBanco({ value, onChange, label = "Banco", className, size = "sm", placeholder = "Banco / cuenta" }: { value?: string; onChange: (id: string | undefined) => void; label?: string; className?: string; size?: "sm"; placeholder?: string }) {
-  const bancos = useBancos(value);
-  if (!bancos.length) return null;
+/** "Galicia · Aceros RNF": el banco con su titular (hay bancos repetidos en las dos sociedades). */
+export function etiquetaBanco(db: Pick<EstadoInicial, "razonesSociales">, b: Banco): string {
+  const titular = (db.razonesSociales ?? []).find((r) => r.id === b.razonSocialId)?.nombre;
+  return titular && !b.nombre.toLowerCase().includes(titular.toLowerCase()) ? `${b.nombre} · ${titular}` : b.nombre;
+}
+
+/** Selector de banco / billetera propia, con su titular. */
+export function SelectorBanco({ value, onChange, label = "Banco", className, size = "sm", placeholder = "Banco / cuenta", razonSocialId }: { value?: string; onChange: (id: string | undefined) => void; label?: string; className?: string; size?: "sm"; placeholder?: string; /** Primero las cuentas de esta razón social. */ razonSocialId?: string }) {
+  const db = useDb();
+  const todos = useBancos(value);
+  const puedeCargar = usePuede("config.ver");
+  const bancos = razonSocialId ? [...todos.filter((b) => b.razonSocialId === razonSocialId), ...todos.filter((b) => b.razonSocialId !== razonSocialId)] : todos;
+  if (!bancos.length) return puedeCargar ? <Link href="/configuracion?tab=empresas" className="text-[12px] text-warning underline underline-offset-2">Cargá los bancos para elegir a cuál entra</Link> : null;
   return (
     <div className={className}>
-      <Select size={size} aria-label={label} value={value ?? ""} placeholder={placeholder} onValueChange={(v) => onChange(v || undefined)} options={[{ value: "", label: "Sin elegir" }, ...bancos.map((b) => ({ value: b.id, label: b.activo ? b.nombre : `${b.nombre} (de baja)` }))]} />
+      <Select size={size} aria-label={label} value={value ?? ""} placeholder={placeholder} onValueChange={(v) => onChange(v || undefined)} options={[{ value: "", label: placeholder }, ...bancos.map((b) => ({ value: b.id, label: `${etiquetaBanco(db, b)}${b.activo ? "" : " (de baja)"}` }))]} />
     </div>
   );
 }

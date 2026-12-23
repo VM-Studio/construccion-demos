@@ -1,4 +1,7 @@
 "use client";
+import { faltaCuenta } from "@/domain/caja";
+import { esConsumidorFinalGenerico } from "@/domain/visibilidad";
+import { depositoSalida } from "@/domain/stock";
 import { opcionesVendedor } from "@/domain/vendedores";
 import * as React from "react";
 import Link from "next/link";
@@ -6,7 +9,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { AlertTriangle, Calculator, CheckCircle2, Clock, Info, Plus, Save, ShieldAlert, Users } from "lucide-react";
 import { useStore } from "@/store";
-import { posicionEn, useAcopiosResumen, useDb, usePendientes, usePosiciones, usePuede, useUnidadNegocio, useUsuario } from "@/store/selectors";
+import { posicionEn, useAcopiosResumen, useDb, usePendientes, usePosiciones, usePuede, useUnidadNegocio, useSucursalPropia, useUsuario } from "@/store/selectors";
 import type { Circuito, FormaPagoVenta, ModalidadEntrega, Moneda, NotaPedido, OrigenVenta, Producto } from "@/domain/types";
 import { precioLista } from "@/domain/precios";
 import { calcularTotales } from "@/domain/ventas";
@@ -40,7 +43,7 @@ import { PendientesTabla } from "./pendientes-tabla";
 import { CalculadoraHierros } from "./cotizaciones";
 import { baseDesdeBarras, cantidadExacta, esBarraDeHierro, precioABase, precioEn } from "@/domain/unidades";
 import { obtenerDb } from "@/lib/datos/almacen";
-import { MediosEditor, mediosParaEnviar, nuevoMedio, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
+import { CobroRapido, MediosEditor, mediosParaEnviar, nuevoMedio, pesosDe, type FilaMedio } from "@/components/shared/medios-editor";
 import { aDolares, formatUSD, useTipoCambio, useTipoCambioFecha } from "@/lib/tipo-cambio";
 import { NumberInput } from "@/components/ui/input";
 
@@ -78,13 +81,14 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     return [{ id: newId("l"), productoId: art.productoId, obraId: ac.obraIds[0], cantidad: art.queda, precio: art.precio, descuentoPct: 0, observacion: art.observacion }];
   };
 
-  const sucUsuario = usuario?.sucursalId ?? "suc_central";
+  // La venta arranca en la sucursal (y el depósito) de quien la carga.
+  const sucPropia = useSucursalPropia();
   const [clienteId, setClienteId] = React.useState(base?.clienteId ?? params.get("cliente") ?? cotizacion?.clienteId ?? "");
   const cliente = db.clientes.find((c) => c.id === clienteId);
   const aFavor = clienteId ? saldoAFavorCliente(clienteId, db.comprobantes) : 0;
-  const [sucursalId, setSucursalId] = React.useState(base?.sucursalId ?? cliente?.sucursalPreferidaId ?? sucUsuario);
+  const [sucursalId, setSucursalId] = React.useState(base?.sucursalId ?? sucPropia ?? cliente?.sucursalPreferidaId ?? db.sucursales[0]?.id ?? "suc_central");
   const [depositoId, setDepositoId] = React.useState(base?.depositoId ?? db.sucursales.find((s) => s.id === sucursalId)?.depositoId ?? "dep_central");
-  const [vendedorId, setVendedorId] = React.useState(base?.vendedorId ?? cliente?.vendedorId ?? (usuario?.rol === "VENTAS" ? usuario.id : ""));
+  const [vendedorId, setVendedorId] = React.useState(base?.vendedorId ?? (usuario?.rol === "VENTAS" ? usuario.id : (cliente?.vendedorId ?? "")));
   const [fecha, setFecha] = React.useState(diaLocal(borrador?.fecha ?? new Date()));
   const [origen, setOrigen] = React.useState<OrigenVenta>(base?.origen ?? (params.get("origen") === "acopio" || params.get("acopio") ? "ACOPIO" : "NUEVA"));
   const [acopioId, setAcopioId] = React.useState(base?.acopioId ?? params.get("acopio") ?? "");
@@ -126,6 +130,14 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const acopioRes = acopiosRes.find((a) => a.acopio.id === acopioId);
   const acopio = origen === "ACOPIO" ? acopioRes?.acopio : undefined;
 
+  /** Cargando a nombre de otro vendedor: la venta sale de la sucursal de ese vendedor. */
+  const elegirVendedor = (id: string) => {
+    setVendedorId(id);
+    const suya = db.usuarios.find((u) => u.id === id)?.sucursalId;
+    if (acopio || usuario?.sucursalId || !suya) return;
+    setSucursalId(suya);
+    setDepositoId(db.sucursales.find((s) => s.id === suya)?.depositoId ?? depositoId);
+  };
   // Al elegir cliente: precarga lista, condición, circuito, vendedor, sucursal y acopio único.
   const elegirCliente = (id: string) => {
     setClienteId(id);
@@ -135,8 +147,8 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     setCircuito(c.circuitoHabitual);
     if (!c.facturaEnUSD) setMoneda("ARS");
     setFormaPago(c.condicionPago === "CONTADO" ? "CONTADO" : "CUENTA_CORRIENTE");
-    if (c.vendedorId) setVendedorId(c.vendedorId);
-    if (!usuario?.sucursalId) {
+    if (c.vendedorId && usuario?.rol !== "VENTAS") setVendedorId(c.vendedorId);
+    if (!sucPropia) {
       setSucursalId(c.sucursalPreferidaId);
       setDepositoId(db.sucursales.find((s) => s.id === c.sucursalPreferidaId)?.depositoId ?? depositoId);
     }
@@ -181,7 +193,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const t = calcularTotales(items.map((i) => ({ cantidad: cantidadExacta(i, db.productos.find((p) => p.id === i.productoId)), precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct })), acopio ? 0 : descuento, ivaPct);
   // Venta en un paso: facturar y cobrar en el momento (como en el sistema anterior).
   const puedeFacturar = puede(usuario, "ventas.facturar");
-  const puedeCobrar = puede(usuario, "ctacte.cobrar");
+  const puedeCobrar = puede(usuario, "ventas.cobrar");
   const [facturar, setFacturar] = React.useState(puedeFacturar);
   const [cobrar, setCobrar] = React.useState(puedeFacturar && puedeCobrar && formaPago === "CONTADO");
   const [medios, setMedios] = React.useState<FilaMedio[]>(() => [nuevoMedio("EFECTIVO", 0)]);
@@ -192,7 +204,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const [descontarStock, setDescontarStock] = React.useState(false);
   const cobrado = medios.reduce((a, m) => a + pesosDe(m), 0);
   React.useEffect(() => {
-    setMedios((ms) => (ms.length === 1 && ms[0].medio === "EFECTIVO" && ms[0].moneda !== "USD" ? [{ ...ms[0], importe: t.total }] : ms));
+    setMedios((ms) => (ms.length === 1 && ms[0].moneda !== "USD" ? [{ ...ms[0], importe: t.total }] : ms));
   }, [t.total]);
   React.useEffect(() => {
     setCobrar(puedeFacturar && puedeCobrar && formaPago === "CONTADO");
@@ -277,6 +289,8 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     if (!items.length) return toast.error("Agregá al menos un artículo.");
     if (origen === "ACOPIO" && !acopio) return toast.error("Elegí el acopio del que se retira.");
     if (cobrar && cobrado <= 0) return toast.error("Cargá el importe cobrado o desactivá el cobro.");
+    const sinCuenta = !acopio && facturar && cobrar ? faltaCuenta(mediosParaEnviar(medios), db.bancos ?? []) : undefined;
+    if (sinCuenta) return toast.error(sinCuenta);
     const pend = pendiente || dejarPendiente;
     if (pend !== pendiente) setPendiente(true);
     // Nunca se bloquea por stock: lo que no tiene disponible queda pendiente de entrega (lo decide el servidor).
@@ -327,7 +341,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     return m;
   }, [items]);
   const productoBloqueo = bloqueo?.codigo === "SIN_DISPONIBLE" ? db.productos.find((p) => bloqueo.error.includes(p.codigo)) : undefined;
-  const lineasProductoBloqueo = usePendientes().filter((l) => l.productoId === (verPendientes ?? "") && l.depositoId === depositoId);
+  const lineasProductoBloqueo = usePendientes().filter((l) => l.productoId === (verPendientes ?? "") && l.depositoId === depositoSalida(prod(verPendientes ?? ""), depositoId));
 
   const sel = "grid gap-3 sm:grid-cols-2 lg:grid-cols-5";
   const faltan = borrador ? [] : prerequisitos("notasPedido", db);
@@ -348,7 +362,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
           texto={`Necesitás ${faltan.map((f) => f.nombre).join(" y ")}. Podés crearlos desde los buscadores de abajo sin perder lo cargado, o ir a su pantalla.`}
         />
       )}
-      {clienteId && !acopio && obrasCliente.length === 0 && (
+      {clienteId && !acopio && obrasCliente.length === 0 && !(cliente && esConsumidorFinalGenerico(cliente)) && (
         <AvisoFaltantes
           className="mb-4"
           faltan={[]}
@@ -380,7 +394,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                   <DateInput id="np-f" value={fecha} onChange={(e) => setFecha(e.target.value)} />
                 </FormField>
                 <FormField label="Vendedor">
-                  <Select aria-label="Vendedor" value={vendedorId} onValueChange={setVendedorId} options={opcionesVendedor(db.usuarios, [vendedorId, usuario?.id])} />
+                  <Select aria-label="Vendedor" value={vendedorId} onValueChange={elegirVendedor} options={opcionesVendedor(db.usuarios, [vendedorId, usuario?.id])} />
                 </FormField>
               </div>
 
@@ -537,6 +551,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                 onChange={cambiarItems}
                 crearItem={crearItem}
                 depositoId={depositoId}
+                venta
                 listaId={acopio ? undefined : lista}
                 conDescuento={!acopio}
                 ocultarTotales
@@ -581,7 +596,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                 avisoLinea={(i, p) => {
                   const ac = acopiados.find((a) => a.productoId === p.id);
                   if (ac && i.cantidad > ac.queda + 1e-9) return { texto: `Supera lo acopiado: le quedan ${formatQty(ac.queda, p.unidad)} (la diferencia se descuenta del saldo en pesos del acopio)`, tono: "warning" };
-                  const disp = posicionEn(posiciones.get(p.id), depositoId).disponible;
+                  const disp = posicionEn(posiciones.get(p.id), depositoSalida(p, depositoId)).disponible;
                   if (i.cantidad > disp + 1e-9) return { texto: pendiente ? "Sin disponible suficiente: se vende igual y queda pendiente de entrega hasta que ingrese mercadería" : "Sin disponible suficiente: se vende igual; lo que no hay queda pendiente de entrega (se lleva ahora solo lo que hay)", tono: "warning" };
                   const costoU = acopio ? precioCongelado(acopio, p.id)?.costoSnapshot : p.costoPromedio;
                   if (!acopio && verMargen && costoU && (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100) < costoU) return { texto: "Precio por debajo del costo", tono: "warning" };
@@ -605,7 +620,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                   <dt className="text-muted">Importe</dt><dd className="text-right tnum">{formatMoney(acopio.importe)}</dd>
                   <dt className="text-muted">Retirado</dt><dd className="text-right tnum">{formatMoney(acopioRes.retirado)}</dd>
                   <dt className="text-muted">Saldo disponible</dt><dd className="text-right font-medium tnum">{formatMoney(acopioRes.saldo)}</dd>
-                  <dt className="text-muted">Pendiente de entrega</dt><dd className="text-right tnum">{formatMoney(acopioRes.pendienteEntrega)}</dd>
+                  <dt className="text-muted">Pendiente de entrega</dt><dd className="text-right tnum">{formatMoney(acopioRes.porEntregar)}</dd>
                   {acopio.formaPago === "CUENTA_CORRIENTE" && (<><dt className="text-muted">Pagado</dt><dd className="text-right tnum">{formatMoney(acopioRes.pagado)}</dd></>)}
                   <dt className="text-muted">Vencimiento</dt><dd className={cn("text-right", acopioRes.diasParaVencer <= 30 && "font-medium text-warning")}>{formatDate(acopio.fechaVencimiento)}</dd>
                 </dl>
@@ -687,6 +702,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                     {facturar && puedeCobrar && <label className="flex items-center gap-2"><Switch checked={cobrar} onCheckedChange={setCobrar} /> Registrar el cobro ahora</label>}
                     {facturar && cobrar && (
                       <>
+                        <CobroRapido medios={medios} onChange={setMedios} total={t.total} sucursalId={sucursalId} />
                         <MediosEditor medios={medios} onChange={setMedios} sucursalId={sucursalId} razonSocialId={razonSocialId} aCobrar={t.total} />
                         <p className={cn("text-right text-[12px]", Math.abs(cobrado - t.total) > 0.01 ? "text-warning" : "text-muted")}>Cobrado {formatMoney(cobrado)} de {formatMoney(t.total)}</p>
                       </>

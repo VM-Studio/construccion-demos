@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Boxes, Check, Eye, Plus, Printer, Search } from "lucide-react";
 import { useStore } from "@/store";
-import { useDb, useUsuario } from "@/store/selectors";
+import { useDb, useUsuario, useSucursalPropia } from "@/store/selectors";
 import type { Circuito, FormaPagoAcopio } from "@/domain/types";
 import { PageHeader } from "@/components/shared/page-header";
 import { SelectorCliente } from "@/components/shared/alta-rapida";
@@ -43,11 +43,12 @@ export function AcopioNuevo() {
   const router = useRouter();
   const params = useSearchParams();
   const usuario = useUsuario();
+  const sucPropia = useSucursalPropia();
   const [clienteId, setClienteId] = React.useState(params.get("cliente") ?? "");
   const c = db.clientes.find((x) => x.id === clienteId);
-  const [sucursalId, setSucursalId] = React.useState(c?.sucursalPreferidaId ?? usuario?.sucursalId ?? "suc_central");
+  const [sucursalId, setSucursalId] = React.useState(sucPropia ?? c?.sucursalPreferidaId ?? db.sucursales[0]?.id ?? "suc_central");
   const [depositoId, setDepositoId] = React.useState(db.sucursales.find((s) => s.id === sucursalId)?.depositoId ?? "dep_central");
-  const [vendedorId, setVendedorId] = React.useState(c?.vendedorId ?? "");
+  const [vendedorId, setVendedorId] = React.useState(usuario?.rol === "VENTAS" ? usuario.id : (c?.vendedorId ?? ""));
   const [fecha, setFecha] = React.useState(diaLocal(new Date()));
   const [vence, setVence] = React.useState(diaLocal(new Date(Date.now() + db.config.diasVencimientoAcopio * 86_400_000)));
   const [circuito, setCircuito] = React.useState<Circuito>(c?.circuitoHabitual ?? 2);
@@ -79,9 +80,11 @@ export function AcopioNuevo() {
     if (!x) return;
     setCircuito(x.circuitoHabitual);
     setLista(x.listaPreciosId);
-    if (x.vendedorId) setVendedorId(x.vendedorId);
-    setSucursalId(x.sucursalPreferidaId);
-    setDepositoId(db.sucursales.find((s) => s.id === x.sucursalPreferidaId)?.depositoId ?? depositoId);
+    if (x.vendedorId && usuario?.rol !== "VENTAS") setVendedorId(x.vendedorId);
+    if (!sucPropia) {
+      setSucursalId(x.sucursalPreferidaId);
+      setDepositoId(db.sucursales.find((s) => s.id === x.sucursalPreferidaId)?.depositoId ?? depositoId);
+    }
     setObraIds(actual.obras.filter((o) => o.clienteId === id && o.activa).map((o) => o.id));
   };
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { depositoSalida } from "@/domain/stock";
 import * as React from "react";
 import { Command } from "cmdk";
 import { Plus, Search } from "lucide-react";
@@ -30,9 +31,12 @@ export function ProductoPicker({
   disabled,
   className,
   permitirAlta,
+  venta,
 }: {
   onSelect: (p: Producto) => void;
   depositoId?: string | null;
+  /** Venta: disponible del depósito del que sale cada artículo (ej. arena → CD). */
+  venta?: boolean;
   listaId?: string;
   proveedorId?: string;
   mostrarCosto?: boolean;
@@ -59,7 +63,7 @@ export function ProductoPicker({
   const otros = proveedorId ? activos.filter((p) => p.proveedorHabitualId !== proveedorId) : activos;
 
   const item = (p: Producto) => {
-    const pos = posicionEn(posiciones.get(p.id), depositoId ?? null);
+    const pos = posicionEn(posiciones.get(p.id), venta && depositoId ? depositoSalida(p, depositoId) : (depositoId ?? null));
     const valor = precioDe ? precioDe(p) : mostrarCosto ? p.costoUltimo : listaId ? precioLista(p.id, listaId, db) : undefined;
     return (
       <Command.Item

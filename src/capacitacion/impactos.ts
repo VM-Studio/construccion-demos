@@ -183,7 +183,7 @@ export const IMPACTOS: Record<string, Impacto> = {
       e("notas", "al vender a esos clientes, el vendedor se precarga solo", "cambia"),
       e("repVentas", "el reporte por vendedor junta las ventas de sus clientes", "cambia"),
     ],
-    porQue: "Cada vendedor ve y atiende su cartera de clientes; las ventas ya hechas no cambian.",
+    porQue: "Los usuarios de Ventas ven solo Consumidor final y los clientes a su cargo; las ventas ya hechas no cambian.",
   },
   marcarVendedor: {
     titulo: "Marcar como vendedor",

@@ -4,10 +4,12 @@
  * se ponen en cero):
  * - VENTAS: sin costos ni márgenes (costos de artículos, snapshots, costos congelados) y sin compras.
  * - DEPOSITO: sin precios de venta ni saldos de dinero (listas, montos, comprobantes, cobros).
+ * - VENTAS: además, solo Consumidor final y sus clientes (`src/domain/visibilidad.ts`).
  * - Sin "ver circuito 2": se excluyen todos los documentos de circuito 2.
  */
 import { puede } from "@/domain/permisos";
 import type { EstadoInicial, Usuario } from "@/domain/types";
+import { COLECCIONES_POR_CLIENTE, filtrarPorCliente, soloSusClientes, type EstadoVisible } from "@/domain/visibilidad";
 import { obtenerEstado } from "./estado";
 import { vencimientoCertificado } from "./arca/config";
 import type { Delta } from "@/lib/sincronizacion/delta";
@@ -22,9 +24,9 @@ export const COLECCIONES_CLIENTE = [
   "cobranzas", "pagosProveedores", "cheques", "cajas", "movimientosCaja", "arqueosCaja", "razonesSociales", "bancos", "movimientosBanco", "conciliaciones",
   "prestamos", "vencimientos",
 ] as const satisfies readonly Coleccion[];
-export type ColeccionCliente = (typeof COLECCIONES_CLIENTE)[number] | "config" | "numeradores";
+export type ColeccionCliente = (typeof COLECCIONES_CLIENTE)[number] | "config" | "numeradores" | "comprometidoOculto";
 
-const cache = new Map<string, EstadoInicial>();
+const cache = new Map<string, EstadoVisible>();
 
 const sinCostos = <T extends object>(x: T, campos: string[]): T => {
   const o = { ...x } as Record<string, unknown>;
@@ -33,32 +35,34 @@ const sinCostos = <T extends object>(x: T, campos: string[]): T => {
 };
 
 /** Estado visible para el actor (memoizado por versión, rol y permiso de circuito 2). */
-export async function estadoPara(actor: Usuario): Promise<{ version: bigint; db: EstadoInicial }> {
+export async function estadoPara(actor: Usuario): Promise<{ version: bigint; db: EstadoVisible }> {
   const { version, db } = await obtenerEstado();
   const veC2 = puede(actor, "circuito2.ver");
   const verCostos = puede(actor, "margenes.ver");
   const verDinero = puede(actor, "ventas.ver") || puede(actor, "ctacte.ver");
   const verCompras = puede(actor, "compras.ver") || puede(actor, "proveedores.ver");
-  const clave = `${version}|${actor.rol}|${veC2}|${verCostos}|${verDinero}|${verCompras}`;
+  const clave = `${version}|${actor.rol}|${veC2}|${verCostos}|${verDinero}|${verCompras}|${soloSusClientes(actor) ? actor.id : ""}`;
   const enCache = cache.get(clave);
   if (enCache) return { version, db: enCache };
 
+  // Rol VENTAS: solo Consumidor final y sus clientes, con sus documentos.
+  const todo = filtrarPorCliente(db, actor);
   const c2 = <T extends { circuito?: number }>(xs: T[]) => (veC2 ? xs : xs.filter((x) => x.circuito !== 2));
   const certVence = vencimientoCertificado()?.toISOString();
-  let v: EstadoInicial = {
-    ...db,
+  let v: EstadoVisible = {
+    ...todo,
     config: certVence ? { ...db.config, arcaCertVence: certVence } : db.config,
-    acopios: c2(db.acopios),
-    notasPedido: c2(db.notasPedido),
-    devoluciones: c2(db.devoluciones),
-    ajustesAcopio: c2(db.ajustesAcopio),
-    remitos: c2(db.remitos),
-    comprobantes: c2(db.comprobantes),
-    cobranzas: c2(db.cobranzas),
-    pagosProveedores: c2(db.pagosProveedores),
-    ordenesCompra: c2(db.ordenesCompra),
-    acopiosProveedor: c2(db.acopiosProveedor),
-    cotizaciones: c2(db.cotizaciones),
+    acopios: c2(todo.acopios),
+    notasPedido: c2(todo.notasPedido),
+    devoluciones: c2(todo.devoluciones),
+    ajustesAcopio: c2(todo.ajustesAcopio),
+    remitos: c2(todo.remitos),
+    comprobantes: c2(todo.comprobantes),
+    cobranzas: c2(todo.cobranzas),
+    pagosProveedores: c2(todo.pagosProveedores),
+    ordenesCompra: c2(todo.ordenesCompra),
+    acopiosProveedor: c2(todo.acopiosProveedor),
+    cotizaciones: c2(todo.cotizaciones),
   };
   if (!verCostos) {
     v = {
@@ -74,6 +78,8 @@ export async function estadoPara(actor: Usuario): Promise<{ version: bigint; db:
     };
   }
   if (!verCompras) v = { ...v, ordenesCompra: [], recepciones: [], acopiosProveedor: [], pagosProveedores: [], comprobantes: v.comprobantes.filter((c) => !c.proveedorId) };
+  // Sin acceso a caja y bancos: los nombres sirven para elegir dónde entra un cobro; saldos y movimientos, no.
+  if (!puede(actor, "caja.ver")) v = { ...v, movimientosCaja: [], arqueosCaja: [], movimientosBanco: [], conciliaciones: [], prestamos: [], vencimientos: [], bancos: v.bancos.map((b) => sinCostos(b, ["saldoInicial", "saldoInicialFecha"])) };
   if (!verDinero) {
     v = {
       ...v,
@@ -104,8 +110,8 @@ export async function estadoPara(actor: Usuario): Promise<{ version: bigint; db:
   return { version, db: v };
 }
 
-export function seleccionar(db: EstadoInicial, colecciones: ColeccionCliente[]) {
-  return Object.fromEntries(colecciones.map((c) => [c, db[c]]));
+export function seleccionar(db: EstadoVisible, colecciones: ColeccionCliente[]) {
+  return Object.fromEntries(colecciones.map((c) => [c, c === "comprometidoOculto" ? (db.comprometidoOculto ?? []) : db[c]]));
 }
 
 const DEL_CLIENTE = new Set<string>(COLECCIONES_CLIENTE);
@@ -118,6 +124,11 @@ const DEL_CLIENTE = new Set<string>(COLECCIONES_CLIENTE);
 export async function deltaPara(actor: Usuario, ids: Map<string, Set<string> | "todas">, config = false, numeradores = false): Promise<Delta> {
   const { version, db } = await estadoPara(actor);
   const delta: Delta = { version: String(version), filas: {}, bajas: {}, completas: {} };
+  if (soloSusClientes(actor)) {
+    // Si cambió un cliente (alta, asignación a un vendedor), cambia también qué documentos ve.
+    if (ids.has("clientes")) ids = new Map([...ids, ...COLECCIONES_POR_CLIENTE.map((c) => [c, "todas"] as const)]);
+    if (["clientes", "notasPedido", "remitos", "devoluciones"].some((c) => ids.has(c))) delta.completas.comprometidoOculto = db.comprometidoOculto ?? [];
+  }
   for (const [col, sel] of ids) {
     if (!DEL_CLIENTE.has(col)) continue;
     const vista = db[col as (typeof COLECCIONES_CLIENTE)[number]] as { id: string }[];

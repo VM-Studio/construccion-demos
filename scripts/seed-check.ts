@@ -26,7 +26,7 @@ console.log("\nAceros RNF · base vacía (solo estructura)\n");
     if (!v) ok = false;
   };
   cond("Sin datos maestros ni operativos", estaVacio(b) && !b.adjuntos.length && !b.auditoria.length && !b.vehiculos.length && !b.choferes.length && !b.stock.length && !b.precios.length);
-  cond("2 sucursales con depósito y posiciones", b.sucursales.length === 2 && b.depositos.length === 2 && b.depositos.every((d) => d.posiciones.length >= 4), b.sucursales.map((s) => `${s.nombre} PV ${s.puntoVenta}`).join(" · "));
+  cond("3 sucursales con depósito y posiciones", b.sucursales.length === 3 && b.depositos.length === 3 && b.depositos.every((d) => d.posiciones.length >= 4), b.sucursales.map((s) => `${s.nombre} PV ${s.puntoVenta}`).join(" · "));
   cond("2 unidades de negocio con rubros", b.unidadesNegocio.length === 2 && b.unidadesNegocio.every((u) => b.rubros.some((r) => r.unidadNegocioId === u.id)), `${b.rubros.length} rubros`);
   cond("3 listas de precios sin precios", b.listasPrecios.length === 3, b.listasPrecios.map((l) => `${l.nombre} ${l.markupPorDefecto} %`).join(" · "));
   cond("4 usuarios (dueño, administración, ventas, depósito)", b.usuarios.length === 4 && ["DUENO", "ADMINISTRACION", "VENTAS", "DEPOSITO"].every((r) => b.usuarios.some((u) => u.rol === r)));

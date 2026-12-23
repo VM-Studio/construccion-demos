@@ -4,6 +4,7 @@
  * bloquear y corre la acción en el motor transaccional.
  */
 import { puede } from "@/domain/permisos";
+import { filtrarPorCliente, idsOcultos, soloSusClientes } from "@/domain/visibilidad";
 import type { EstadoInicial, Usuario } from "@/domain/types";
 import type { AccionesNegocio } from "@/store/negocio";
 import { ejecutarAccion, type ResultadoServidor } from "../motor";
@@ -51,6 +52,13 @@ function tocaCircuito2(args: unknown[], db: EstadoInicial): boolean {
   return recorrer(args, 0);
 }
 
+/** ¿Los argumentos nombran (en cualquier nivel) alguno de estos ids? */
+function tocaIds(args: unknown, ids: Set<string>, prof = 0): boolean {
+  if (typeof args === "string") return ids.has(args);
+  if (prof > 8 || !args || typeof args !== "object") return false;
+  return Object.values(args).some((x) => tocaIds(x, ids, prof + 1));
+}
+
 /** Actor de la sesión, opcionalmente con IP y navegador para la auditoría. */
 export type Actor = Usuario | { actor: Usuario; ip?: string; userAgent?: string };
 
@@ -63,6 +71,7 @@ export function servicio<N extends NombreExpuesto>(nombre: N) {
     if (!permisos.some((p) => puede(actor, p))) throw new ErrorPermiso();
     const { db } = await obtenerEstado();
     if (!puede(actor, "circuito2.ver") && tocaCircuito2(args as unknown[], db)) throw new ErrorPermiso();
+    if (soloSusClientes(actor) && tocaIds(args as unknown[], idsOcultos(db, filtrarPorCliente(db, actor)))) throw new ErrorPermiso();
     const bloqueos = (def.bloqueos as ((a: unknown, d: unknown) => ReturnType<NonNullable<typeof def.bloqueos>>) | undefined)?.(args, db);
     let accionId = accionIdDe(nombre, args as unknown[], def.accionId);
     if (nombre === "confirmarNotaPedido") accionId = db.notasPedido.find((n) => n.id === args[0])?.origen === "ACOPIO" ? "confirmarNotaPedidoAcopio" : "confirmarNotaPedidoNueva";

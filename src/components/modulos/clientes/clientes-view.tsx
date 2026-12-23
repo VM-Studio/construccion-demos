@@ -1,4 +1,5 @@
 "use client";
+import { soloSusClientes, enListadoDeSucursal } from "@/domain/visibilidad";
 import { opcionesVendedor } from "@/domain/vendedores";
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -7,7 +8,7 @@ import { toast } from "sonner";
 import { useStore } from "@/store";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { medir } from "@/capacitacion";
-import { useDb, usePendientes, usePuede, useSaldosClientes, useAcopiosResumen, useSucursalActiva, useVeCircuito2 } from "@/store/selectors";
+import { useDb, useEntregasClientes, usePuede, useSaldosClientes, useAcopiosResumen, useSucursalActiva, useVeCircuito2, useUsuario } from "@/store/selectors";
 import { nombreTipoCliente, CONDICION_PAGO_LABEL, opcionesTipoCliente } from "@/domain/estados";
 import type { Cliente } from "@/domain/types";
 import { PageHeader } from "@/components/shared/page-header";
@@ -38,7 +39,7 @@ export function useResumenClientes(): Map<string, ResumenCliente> {
   const db = useDb();
   const saldos = useSaldosClientes();
   const acopios = useAcopiosResumen();
-  const pendientes = usePendientes();
+  const entregas = useEntregasClientes();
   const veC2 = useVeCircuito2();
   return React.useMemo(() => {
     const out = new Map<string, ResumenCliente>();
@@ -51,16 +52,17 @@ export function useResumenClientes(): Map<string, ResumenCliente> {
         r.saldoAcopios += a.saldo;
       }
     }
-    for (const l of pendientes) {
-      const r = out.get(l.clienteId);
-      if (r) r.pendiente += l.pendiente * l.precio;
+    for (const [id, e] of entregas) {
+      const r = out.get(id);
+      if (r) r.pendiente = e.total;
     }
     return out;
-  }, [db.clientes, saldos, acopios, pendientes, veC2]);
+  }, [db.clientes, saldos, acopios, entregas, veC2]);
 }
 
 export function ClientesView() {
   const db = useDb();
+  const usuario = useUsuario();
   const router = useRouter();
   const params = useSearchParams();
   const sucursal = useSucursalActiva();
@@ -79,7 +81,7 @@ export function ClientesView() {
 
   const filas = [...resumen.values()].filter(
     (r) =>
-      (!sucursal || r.c.sucursalPreferidaId === sucursal) &&
+      enListadoDeSucursal(usuario, r.c, sucursal) &&
       (!tipo || r.c.tipo === tipo) &&
       (!circuito || String(r.c.circuitoHabitual) === circuito) &&
       (!vendedor || r.c.vendedorId === vendedor) &&
@@ -139,7 +141,7 @@ export function ClientesView() {
     <>
       <PageHeader
         titulo="Clientes"
-        descripcion="Centro de operación comercial: desde el cliente se acopia, se vende, se cobra y se entrega."
+        descripcion={usuario && soloSusClientes(usuario) ? "Consumidor final y tus clientes: los que cargás vos o te asigna administración." : "Centro de operación comercial: desde el cliente se acopia, se vende, se cobra y se entrega."}
         acciones={
           <>
             {puedeCrear && <Button variant="secondary" onClick={() => setImportar(true)}><Upload /> Importar CSV</Button>}
@@ -151,7 +153,7 @@ export function ClientesView() {
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard label="Saldo en cuentas corrientes" valor={formatMoney(t.s, { compact: true })} subtexto={t.v > 0 ? <span className="text-danger">{formatMoney(t.v, { compact: true })} vencido</span> : "sin deuda vencida"} />
         <KpiCard label="Saldo disponible en acopios" valor={formatMoney(t.ac, { compact: true })} acento />
-        <KpiCard label="Pendiente de entrega" valor={formatMoney(t.p, { compact: true })} />
+        <KpiCard label="Pendiente de entrega" valor={formatMoney(t.p, { compact: true })} subtexto="en acopio + vendido sin entregar" />
         <KpiCard label="Clientes" valor={String(filas.length)} subtexto={`${filas.filter((f) => f.acopios).length} con acopio vigente`} />
       </div>
       <DataTable

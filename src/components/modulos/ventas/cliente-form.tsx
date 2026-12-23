@@ -159,7 +159,7 @@ export function ClienteForm({ cliente, onSaved, compacto }: { cliente?: Cliente;
           <Select disabled={ro} value={f.sucursalPreferidaId} onValueChange={(v) => set("sucursalPreferidaId", v)} options={db.sucursales.map((s) => ({ value: s.id, label: s.nombre }))} />
         </FormField>
         <FormField label="Vendedor">
-          <Select disabled={ro} value={f.vendedorId ?? ""} onValueChange={(v) => set("vendedorId", v || undefined)} options={opcionesVendedor(db.usuarios, f.vendedorId)} />
+          <Select disabled={ro || usuario?.rol === "VENTAS"} value={f.vendedorId ?? ""} onValueChange={(v) => set("vendedorId", v || undefined)} options={opcionesVendedor(db.usuarios, f.vendedorId)} />
         </FormField>
         {!compacto && (
           <FormField label="También es proveedor" hint="Para compensar su cuenta corriente con la de proveedor. Si tiene el mismo CUIT se vincula solo.">

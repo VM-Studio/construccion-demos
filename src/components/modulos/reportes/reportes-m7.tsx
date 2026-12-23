@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useAcopiosProveedorResumen, useDb, usePendientes, useSucursalActiva, useUnidadNegocio, useVeCircuito2 } from "@/store/selectors";
+import { useAcopiosProveedorResumen, useDb, useEnAcopio, useEnPreparacion, usePendientes, useSucursalActiva, useUnidadNegocio, useVeCircuito2 } from "@/store/selectors";
 import { ahorroAcopio } from "@/domain/acopiosProveedor";
 import { minutosEspera, minutosPreparacion, minutosTotal, promedio } from "@/domain/despachos";
 import { DataTable, type Column } from "@/components/shared/data-table";
@@ -25,32 +25,56 @@ export function ReportePendientes() {
   const veC2 = useVeCircuito2();
   const [dim, setDim] = React.useState<"cliente" | "producto" | "antiguedad">("cliente");
   const np = new Map(db.notasPedido.map((n) => [n.id, n]));
-  const lineas = usePendientes().filter((l) => {
+  const sinRemitir = usePendientes();
+  const preparando = useEnPreparacion();
+  const enAcopio = useEnAcopio();
+  const aco = new Map(db.acopios.map((a) => [a.id, a]));
+  const acopiado = enAcopio.filter((l) => {
+    const a = aco.get(l.acopioId);
+    return !!a && (!suc || a.sucursalId === suc) && (veC2 || a.circuito !== 2) && (!un || a.unidadNegocioId === un);
+  });
+  const lineas = [...sinRemitir, ...preparando].filter((l) => {
     const n = np.get(l.notaPedidoId)!;
     return (!suc || n.sucursalId === suc) && (veC2 || n.circuito !== 2) && (!un || db.productos.find((p) => p.id === l.productoId)?.unidadNegocioId === un);
   });
   const tramo = (dias: number) => (dias <= 7 ? "0–7 días" : dias <= 15 ? "8–15 días" : dias <= 30 ? "16–30 días" : "Más de 30 días");
-  const m = new Map<string, { clave: string; nombre: string; lineas: number; pesos: number; costo: number; viejo: number }>();
+  const m = new Map<string, { clave: string; nombre: string; lineas: number; pesos: number; acopio: number; costo: number; viejo: number }>();
   for (const l of lineas) {
     const n = np.get(l.notaPedidoId)!;
     const dias = Math.floor((Date.now() - Date.parse(n.fecha)) / 86_400_000);
     const p = db.productos.find((x) => x.id === l.productoId);
     const k = dim === "cliente" ? l.clienteId : dim === "producto" ? l.productoId : tramo(dias);
     const nombre = dim === "cliente" ? (db.clientes.find((c) => c.id === k)?.razonSocial ?? k) : dim === "producto" ? `${p?.codigo} ${p?.nombre}` : k;
-    const x = m.get(k) ?? { clave: k, nombre, lineas: 0, pesos: 0, costo: 0, viejo: 0 };
+    const x = m.get(k) ?? { clave: k, nombre, lineas: 0, pesos: 0, acopio: 0, costo: 0, viejo: 0 };
     x.lineas++;
     x.pesos += l.pendiente * l.precio;
     x.costo += l.pendiente * (p?.costoPromedio ?? 0);
     x.viejo = Math.max(x.viejo, dias);
     m.set(k, x);
   }
+  // Lo que sigue en los acopios sin retirar también es mercadería que se debe.
+  for (const l of acopiado) {
+    const a = aco.get(l.acopioId)!;
+    const p = db.productos.find((x) => x.id === l.productoId);
+    const dias = Math.floor((Date.now() - Date.parse(a.fechaCreacion)) / 86_400_000);
+    const k = dim === "cliente" ? l.clienteId : dim === "producto" ? (l.productoId ?? "saldo-acopios") : tramo(dias);
+    const nombre = dim === "cliente" ? (db.clientes.find((c) => c.id === k)?.razonSocial ?? k) : dim === "producto" ? (p ? `${p.codigo} ${p.nombre}` : "Saldo de acopios por importe") : k;
+    const x = m.get(k) ?? { clave: k, nombre, lineas: 0, pesos: 0, acopio: 0, costo: 0, viejo: 0 };
+    if (l.tipo !== "USADO") x.lineas++;
+    x.pesos += l.importe;
+    x.acopio += l.importe;
+    x.costo += (l.cantidad ?? 0) * (p?.costoPromedio ?? 0);
+    x.viejo = Math.max(x.viejo, dias);
+    m.set(k, x);
+  }
   const filas = [...m.values()];
   type F = (typeof filas)[number];
-  const t = filas.reduce((a, f) => ({ l: a.l + f.lineas, p: a.p + f.pesos, c: a.c + f.costo }), { l: 0, p: 0, c: 0 });
+  const t = filas.reduce((a, f) => ({ l: a.l + f.lineas, p: a.p + f.pesos, a: a.a + f.acopio, c: a.c + f.costo }), { l: 0, p: 0, a: 0, c: 0 });
   const columnas: Column<F>[] = [
     { key: "n", header: dim === "cliente" ? "Cliente" : dim === "producto" ? "Artículo" : "Antigüedad", footer: "Total", sortable: true, sortValue: (f) => f.nombre, cell: (f) => <span className="block min-w-[200px]">{f.nombre}</span> },
     { key: "l", header: "Líneas", align: "right", footer: <span className="tnum">{t.l}</span>, cell: (f) => <span className="tnum">{f.lineas}</span> },
     { key: "p", header: "$ comprometido (precio)", align: "right", sortable: true, sortValue: (f) => f.pesos, footer: <span className="tnum text-accent">{formatMoney(t.p, { decimals: false })}</span>, cell: (f) => <span className="font-medium tnum">{formatMoney(f.pesos, { decimals: false })}</span> },
+    { key: "a", header: "De eso, en acopios", align: "right", sortable: true, sortValue: (f) => f.acopio, footer: <span className="tnum">{formatMoney(t.a, { decimals: false })}</span>, cell: (f) => <span className="tnum text-muted">{f.acopio ? formatMoney(f.acopio, { decimals: false }) : "—"}</span> },
     { key: "c", header: "A costo de hoy", align: "right", footer: <span className="tnum">{formatMoney(t.c, { decimals: false })}</span>, cell: (f) => <span className="tnum text-muted">{formatMoney(f.costo, { decimals: false })}</span> },
     { key: "v", header: "Más antiguo (días)", align: "right", sortable: true, sortValue: (f) => f.viejo, cell: (f) => <span className={cn("tnum", f.viejo > 30 && "font-medium text-danger")}>{f.viejo}</span> },
   ];
@@ -58,19 +82,19 @@ export function ReportePendientes() {
     <ReporteLayout
       slug="pendientes-entrega"
       titulo="Pendientes de entrega"
-      descripcion="Lo vendido o retirado de acopio que todavía no se entregó: por cliente, por artículo o por antigüedad."
+      descripcion="Todo el material que se debe: lo vendido o retirado sin entregar y lo que sigue en los acopios. El costo no incluye los acopios por importe (no se sabe qué van a retirar)."
       filtros={<Segmented value={dim} onChange={setDim} options={[{ value: "cliente", label: "Por cliente" }, { value: "producto", label: "Por artículo" }, { value: "antiguedad", label: "Por antigüedad" }]} />}
       kpis={
         <>
-          <KpiCard label="$ comprometido" valor={formatMoney(t.p, { compact: true })} acento />
+          <KpiCard label="$ comprometido" valor={formatMoney(t.p, { compact: true })} acento subtexto={`${formatMoney(t.a, { compact: true })} en acopios`} />
           <KpiCard label="Líneas" valor={String(t.l)} />
           <KpiCard label="A costo de reposición" valor={formatMoney(t.c, { compact: true })} />
           <KpiCard label="Más de 30 días" valor={String(lineas.filter((l) => Date.now() - Date.parse(np.get(l.notaPedidoId)!.fecha) > 30 * 86_400_000).length)} />
         </>
       }
-      exportar={() => ({ head: ["Grupo", "Líneas", "$ comprometido", "Costo hoy", "Más antiguo (días)"], rows: filas.map((f) => [f.nombre, f.lineas, Math.round(f.pesos), Math.round(f.costo), f.viejo]), foot: ["Total", t.l, Math.round(t.p), Math.round(t.c), ""] })}
+      exportar={() => ({ head: ["Grupo", "Líneas", "$ comprometido", "En acopios", "Costo hoy", "Más antiguo (días)"], rows: filas.map((f) => [f.nombre, f.lineas, Math.round(f.pesos), Math.round(f.acopio), Math.round(f.costo), f.viejo]), foot: ["Total", t.l, Math.round(t.p), Math.round(t.a), Math.round(t.c), ""] })}
     >
-      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.clave} onRowClick={() => router.push("/pendientes-entrega")} initialSort={{ key: "p", dir: "desc" }} showFooter empty={{ titulo: "Sin entregas pendientes", descripcion: "Sale de lo vendido o retirado de acopio que todavía no tiene remito hecho." }} />
+      <DataTable rows={filas} columns={columnas} getRowId={(f) => f.clave} onRowClick={() => router.push("/pendientes-entrega")} initialSort={{ key: "p", dir: "desc" }} showFooter empty={{ titulo: "Sin entregas pendientes", descripcion: "Sale de los acopios con saldo y de lo vendido o retirado que todavía no tiene remito hecho." }} />
     </ReporteLayout>
   );
 }

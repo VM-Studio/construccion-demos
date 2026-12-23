@@ -2,6 +2,7 @@
  * Importación masiva desde CSV: plantillas, mapeo automático de columnas y
  * validación fila a fila. Funciones puras: no tocan el store ni React.
  */
+import { depositoSalidaSugerido } from "./stock";
 import type {
   Circuito,
   Cliente,
@@ -443,6 +444,9 @@ export function validarFilaArticulo(f: FilaSistema, db: DbImportacion, ctx: Cont
   if (porPallet) datos.unidadesPorPallet = porPallet;
   if (codigoBarras) datos.codigoBarras = codigoBarras;
   if (proveedorHabitualId) datos.proveedorHabitualId = proveedorHabitualId;
+  // Arena, piedra, tosca, cascote y ladrillos salen siempre de CD.
+  const depositoSalidaId = depositoSalidaSugerido({ nombre, unidadNegocioId }, db.sucursales, db.unidadesNegocio);
+  if (depositoSalidaId) datos.depositoSalidaId = depositoSalidaId;
   return { ok: true, errores, datos };
 }
 

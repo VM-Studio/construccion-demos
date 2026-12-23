@@ -1,5 +1,6 @@
 "use client";
 
+import { depositoSalidaSugerido, nombreSalida } from "@/domain/stock";
 import { useMovimientos } from "@/lib/datos/hooks";
 import * as React from "react";
 import Link from "next/link";
@@ -224,6 +225,9 @@ function TabGeneral({
     return { ...vacio(rubroInicial, siguienteCodigoProducto(rubroInicial, db.productos, db.rubros)), proveedorHabitualId: proveedorRecordado };
   };
   const [f, setF] = React.useState<Form>(inicial);
+  // Artículo nuevo: arena, piedra, tosca, cascote y ladrillos del corralón arrancan con salida desde CD.
+  const [salidaTocada, setSalidaTocada] = React.useState(false);
+  const salida = producto || origen || salidaTocada ? f.depositoSalidaId : depositoSalidaSugerido({ nombre: f.nombre, unidadNegocioId: db.rubros.find((r) => r.id === f.rubroId)?.unidadNegocioId }, db.sucursales, db.unidadesNegocio);
   // Bolsones / bolsitas que se arman con este material (se guardan junto con el artículo, solo si se tocaron).
   const vinculosIniciales = React.useCallback(
     (): VinculoPresentacion[] => (producto ? presentacionesDe(producto.id, db.productos).map((p) => ({ productoId: p.id, cantidad: p.presentacionCantidad ?? 0, unidad: p.presentacionUnidad ?? "KG" })) : []),
@@ -323,7 +327,7 @@ function TabGeneral({
       r = await medir(accionId, { productoIds: [origen.id] }, () => duplicar(origen.id, cambios));
     } else {
       // Con costo en USD, el costo en pesos lo calcula el servidor con su dólar vigente.
-      const data = { ...f, monedaCosto: f.monedaCosto ?? "ARS", costoUSD: enUSD ? f.costoUSD : undefined, costoPromedio: producto ? f.costoPromedio : f.costoPromedio || f.costoUltimo, marca: f.marca || undefined, codigoBarras: f.codigoBarras || undefined };
+      const data = { ...f, depositoSalidaId: salida, monedaCosto: f.monedaCosto ?? "ARS", costoUSD: enUSD ? f.costoUSD : undefined, costoPromedio: producto ? f.costoPromedio : f.costoPromedio || f.costoUltimo, marca: f.marca || undefined, codigoBarras: f.codigoBarras || undefined };
       r = await medir(accionId, { productoIds: producto ? [producto.id] : [], proveedorId: f.proveedorHabitualId }, () => guardar(data, producto?.id, vinculosTocados ? vinculos : undefined));
     }
     if (r.ok) {
@@ -426,6 +430,20 @@ function TabGeneral({
           setVinculosTocados(true);
         }}
       />
+      {db.depositos.length > 1 && (
+        <FormField label="Sale siempre de" hint={salida ? "Se venda desde la sucursal que se venda, el stock, el remito y el despacho salen de ese depósito." : "Sale del depósito de la sucursal que vende."}>
+          <Select
+            aria-label="Sale siempre de"
+            disabled={ro || !!origen}
+            value={salida ?? "-"}
+            onValueChange={(v) => {
+              setSalidaTocada(true);
+              set("depositoSalidaId", v === "-" ? undefined : v);
+            }}
+            options={[{ value: "-", label: "La sucursal que vende" }, ...db.depositos.map((d) => ({ value: d.id, label: `${nombreSalida(d.id, db)} · ${d.nombre}` }))]}
+          />
+        </FormField>
+      )}
       <div className="grid gap-4 sm:grid-cols-3">
         <FormField label="Proveedor habitual" className="sm:col-span-2">
           <div className={cn("flex items-center gap-1", resaltar("proveedorHabitualId"))}>

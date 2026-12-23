@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowRight, ArrowUpRight, Bell, CalendarClock, ChevronRi
 import { posicionFinanciera } from "@/domain/posicion";
 import { calendarioVencimientos, proyeccionBancos } from "@/domain/vencimientos";
 import { useStore } from "@/store";
-import { useDb, usePendientes, usePuede, useSucursalActiva, useUsuario } from "@/store/selectors";
+import { useAcopiosResumen, useDb, useEnAcopio, useEnPreparacion, usePendientes, usePuede, useSucursalActiva, useUsuario } from "@/store/selectors";
 import { useAlertas } from "@/store/alertas";
 import { ventasFacturadas } from "@/domain/metricas";
 import { useModulosVisibles } from "@/components/layout/use-modulo";
@@ -33,7 +33,10 @@ export function InicioView() {
   const sucursalId = useSucursalActiva();
   const modulos = useModulosVisibles();
   const alertas = useAlertas();
-  const pendientes = usePendientes();
+  const sinRemitir = usePendientes();
+  const preparando = useEnPreparacion();
+  const enAcopio = useEnAcopio();
+  const acopios = useAcopiosResumen();
   const verVentas = usePuede("ventas.ver");
   const verCaja = usePuede("caja.ver");
   const setModulo = useStore((s) => s.setModuloActivo);
@@ -47,9 +50,12 @@ export function InicioView() {
     const ventasHoy = ventasFacturadas(db, { desde: ini.toISOString(), hasta: new Date(ini.getTime() + 86399999).toISOString() }, sucursalId);
     const despachos = db.despachos.filter((d) => (d.estado === "ESPERA" || d.estado === "PREPARACION") && diaLocal(d.fechaProgramada) <= hoy && (!sucursalId || d.sucursalId === sucursalId)).length;
     const np = new Map(db.notasPedido.map((n) => [n.id, n]));
-    const pend = pendientes.filter((l) => !sucursalId || np.get(l.notaPedidoId)?.sucursalId === sucursalId);
-    return { ventasHoy, despachos, pendLineas: pend.length, pendPesos: pend.reduce((a, l) => a + l.pendiente * l.precio, 0) };
-  }, [db, sucursalId, pendientes, hoy]);
+    const pend = [...sinRemitir, ...preparando].filter((l) => !sucursalId || np.get(l.notaPedidoId)?.sucursalId === sucursalId);
+    // Lo que sigue en los acopios también es material que se debe.
+    const sucAcopio = new Map(acopios.map((r) => [r.acopio.id, r.acopio.sucursalId]));
+    const aco = enAcopio.filter((l) => !sucursalId || sucAcopio.get(l.acopioId) === sucursalId);
+    return { ventasHoy, despachos, pendLineas: pend.length + aco.filter((l) => l.tipo !== "USADO").length, pendPesos: pend.reduce((a, l) => a + l.pendiente * l.precio, 0) + aco.reduce((a, l) => a + l.importe, 0) };
+  }, [db, sucursalId, sinRemitir, preparando, enAcopio, acopios, hoy]);
 
   const finanzas = React.useMemo(() => {
     if (!verCaja || !(db.bancos ?? []).length) return null;

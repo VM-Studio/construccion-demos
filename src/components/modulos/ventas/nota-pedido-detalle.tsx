@@ -37,7 +37,7 @@ import { aDolares, formatUSD, textoTipoCambioAplicado } from "@/lib/tipo-cambio"
 import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
 import { ComprobanteDocumento } from "@/components/modulos/cuentas/documentos";
 import { ProgramarEntregaDialog, useFilasPendientes } from "./pendientes-tabla";
-import { lineasPendientes } from "@/domain/stock";
+import { lineasPendientes, depositoDeLinea, nombreSalida } from "@/domain/stock";
 import { presentarLinea, textoParte } from "@/lib/lineas";
 import { ModificarVentaDialog } from "./modificar-venta-dialog";
 import { AvisoCompensacion } from "@/components/modulos/cuentas/compensacion-dialog";
@@ -99,7 +99,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
   const filasPend = useFilasPendientes(lineasPend);
   const hayPendienteSinRemito = lineasPend.length > 0;
   const prod = (id: string) => db.productos.find((p) => p.id === id);
-  const ctx = { clienteId: np.clienteId, productoIds: np.items.map((i) => i.productoId), depositoIds: [np.depositoId], acopioId: np.acopioId, notaPedidoId: np.id };
+  const ctx = { clienteId: np.clienteId, productoIds: np.items.map((i) => i.productoId), depositoIds: [...new Set(np.items.map((i) => depositoDeLinea(np, i)))], acopioId: np.acopioId, notaPedidoId: np.id };
   const puedeGenerarRemito = abierta && hayPendienteSinRemito && puedeEditar;
   const puedeFacturarNP = abierta && np.origen !== "ACOPIO" && porFacturar.length > 0 && puedeFacturar;
   const puedeModificar = abierta && (np.origen === "ACOPIO" ? puedeEditarAcopio : puedeEditar);
@@ -233,7 +233,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                       const pend = np.estado === "ANULADA" ? 0 : pendienteLinea(i);
                       return (
                         <tr key={i.id} className="h-10 border-t border-border">
-                          <td className="px-3 py-1.5"><span className="mr-1.5 font-mono text-[11px] text-muted">{p?.codigo}</span>{p?.nombre}{i.observacion && <span className="block text-[12px] text-muted">{i.observacion}</span>}</td>
+                          <td className="px-3 py-1.5"><span className="mr-1.5 font-mono text-[11px] text-muted">{p?.codigo}</span>{p?.nombre}{i.depositoId && i.depositoId !== np.depositoId && <Badge className="ml-1.5">Sale de {nombreSalida(i.depositoId, db)}</Badge>}{i.observacion && <span className="block text-[12px] text-muted">{i.observacion}</span>}</td>
                           <td className="px-3 text-[12px] text-muted">{db.obras.find((o) => o.id === i.obraId)?.nombre ?? "—"}</td>
                           <td className="px-3 text-right tnum">{presentarLinea(i, p).texto}</td>
                           <td className="px-3 text-right tnum">{textoParte(i.entregados, i, p)}</td>
@@ -417,7 +417,7 @@ export function DevolucionDialog({ np, open, onOpenChange }: { np: NotaPedido; o
   }, [open]);
   const total = np.items.reduce((a, i) => a + (cant[i.id] ?? 0) * i.precioUnitario * (1 - (i.descuentoPct ?? 0) / 100), 0);
   const registrar = async () => {
-    const r = await medir("crearDevolucion", { clienteId: np.clienteId, productoIds: np.items.filter((i) => (cant[i.id] ?? 0) > 0).map((i) => i.productoId), depositoIds: [np.depositoId], acopioId: np.acopioId, notaPedidoId: np.id }, () => useStore.getState().registrarDevolucion({ notaPedidoId: np.id, items: Object.entries(cant).map(([itemId, cantidad]) => ({ itemId, cantidad })), motivo }));
+    const r = await medir("crearDevolucion", { clienteId: np.clienteId, productoIds: np.items.filter((i) => (cant[i.id] ?? 0) > 0).map((i) => i.productoId), depositoIds: [...new Set(np.items.map((i) => depositoDeLinea(np, i)))], acopioId: np.acopioId, notaPedidoId: np.id }, () => useStore.getState().registrarDevolucion({ notaPedidoId: np.id, items: Object.entries(cant).map(([itemId, cantidad]) => ({ itemId, cantidad })), motivo }));
     if (!r.ok) return toast.error(r.error);
     const d = r.data;
     const partes = np.acopioId

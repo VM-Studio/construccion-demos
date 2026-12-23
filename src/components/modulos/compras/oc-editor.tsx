@@ -248,7 +248,7 @@ export function OCEditor({ id }: { id: string }) {
             {atrasada && <Badge variant="danger">Atrasada</Badge>}
           </span>
         }
-        descripcion={oc ? `Emitida ${formatDate(oc.fechaEmision)} por ${db.usuarios.find((u) => u.id === oc.usuarioId)?.nombre ?? ""}` : "Cargá los productos a pedir al proveedor"}
+        descripcion={oc ? `Emitida ${formatDate(oc.fechaEmision)} por ${db.usuarios.find((u) => u.id === oc.usuarioId)?.nombre ?? ""}` : "Un pedido puntual al proveedor: qué, cuánto y a qué precio. Para pagar por adelantado y retirar de a poco a precio congelado, usá Nuevo acopio con proveedor."}
         acciones={
           oc && (
             <Button variant="secondary" onClick={() => setImprimir(true)}>

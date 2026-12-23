@@ -1,12 +1,14 @@
 "use client";
 
+import { VentasDiarias } from "./ventas-diarias";
+import { nombreSalida } from "@/domain/stock";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { ArrowRight, BarChart3, Boxes, ChevronRight, DollarSign, Factory, Landmark, PackageCheck, PackageX, Percent, ShoppingCart, Timer, Truck, Warehouse } from "lucide-react";
-import { useDb, usePuede, useSucursalActiva, useSaldosClientes, useAcopiosResumen, useAcopiosProveedorResumen, usePendientes, usePosiciones, useUnidadNegocio, useUsuario, useVeCircuito2 } from "@/store/selectors";
+import { useDb, usePuede, useSucursalActiva, useSaldosClientes, useAcopiosResumen, useAcopiosProveedorResumen, useEnAcopio, useEnPreparacion, usePendientes, usePosiciones, useUnidadNegocio, useUsuario, useVeCircuito2 } from "@/store/selectors";
 import { minutosPreparacion, promedio } from "@/domain/despachos";
 import { useAlertas } from "@/store/alertas";
 import { PageHeader } from "@/components/shared/page-header";
@@ -181,6 +183,8 @@ export function TableroView() {
         </Card>
       </div>
 
+      {verVentas && <VentasDiarias />}
+
       {/* Fila 3 */}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {verVentas && <DespachosHoy />}
@@ -214,6 +218,8 @@ function GraficoVentas({ periodo, filtro, verMargen }: { periodo: Periodo; filtr
   const filtroGrafico = React.useMemo(() => ({ ...filtro, unidadNegocioId: unGrafico === "todas" ? null : unGrafico }), [filtro, unGrafico]);
   const serie = React.useMemo(() => serieVentasMargen(db, periodo, filtroGrafico, agrEfectiva), [db, periodo, filtroGrafico, agrEfectiva]);
   const hayDatos = serie.some((s) => s.ventas !== 0);
+  const conVentas = new Set(serie.flatMap((s) => Object.keys(s.porSucursal)));
+  const sucursalesGrafico = db.sucursales.filter((x) => conVentas.has(x.id));
   return (
     <Card className="lg:col-span-8">
       <CardHeader className="flex-wrap">
@@ -239,12 +245,9 @@ function GraficoVentas({ periodo, filtro, verMargen }: { periodo: Periodo; filtr
           <VentasMargenChart data={serie.map((s) => ({ clave: s.clave, ventas: s.ventas, margen: verMargen ? s.margen : 0 }))} etiquetaX={etiquetaClave(agrEfectiva)} />
         ) : (
           <BarrasAgrupadasChart
-            data={serie.map((s) => ({ clave: s.clave, central: s.porSucursal.suc_central ?? 0, s2: s.porSucursal.suc_2 ?? 0 }))}
+            data={serie.map((s) => Object.fromEntries([["clave", s.clave], ...sucursalesGrafico.map((x) => [x.id, Math.round(s.porSucursal[x.id] ?? 0)])]))}
             etiquetaX={etiquetaClave(agrEfectiva)}
-            series={[
-              { key: "central", nombre: "Casa Central", color: COLORES.barraAlt },
-              { key: "s2", nombre: "Sucursal 2", color: COLORES.barra },
-            ]}
+            series={sucursalesGrafico.map((x, i) => ({ key: x.id, nombre: x.nombre, color: [COLORES.barraAlt, COLORES.barra, COLORES.acento, COLORES.tinta][i % 4] }))}
           />
         )}
       </CardContent>
@@ -311,13 +314,22 @@ function PendientesEntregaCard() {
   const db = useDb();
   const sucursalId = useSucursalActiva();
   const pendientes = usePendientes();
+  const preparando = useEnPreparacion();
+  const enAcopio = useEnAcopio();
   const np = new Map(db.notasPedido.map((n) => [n.id, n]));
-  const lineas = pendientes.filter((l) => !sucursalId || np.get(l.notaPedidoId)?.sucursalId === sucursalId);
-  const pesos = lineas.reduce((a, l) => a + l.pendiente * l.precio, 0);
+  const deSucursal = (l: { notaPedidoId: string }) => !sucursalId || np.get(l.notaPedidoId)?.sucursalId === sucursalId;
+  const lineas = pendientes.filter(deSucursal);
+  const enPrep = preparando.filter(deSucursal);
+  const sucAcopio = new Map(db.acopios.map((a) => [a.id, a.sucursalId]));
+  // Lo que sigue en los acopios también es material que se le debe al cliente.
+  const acopiado = enAcopio.filter((l) => !sucursalId || sucAcopio.get(l.acopioId) === sucursalId);
+  const pesosAcopio = acopiado.reduce((a, l) => a + l.importe, 0);
+  const pesos = [...lineas, ...enPrep].reduce((a, l) => a + l.pendiente * l.precio, 0) + pesosAcopio;
   const programadas = new Set(db.despachos.filter((d) => d.estado === "ESPERA" || d.estado === "PREPARACION").map((d) => d.notaPedidoId));
   const sinProgramar = lineas.filter((l) => !programadas.has(l.notaPedidoId)).length;
   const porCliente = new Map<string, number>();
-  for (const l of lineas) porCliente.set(l.clienteId, (porCliente.get(l.clienteId) ?? 0) + l.pendiente * l.precio);
+  for (const l of [...lineas, ...enPrep]) porCliente.set(l.clienteId, (porCliente.get(l.clienteId) ?? 0) + l.pendiente * l.precio);
+  for (const l of acopiado) porCliente.set(l.clienteId, (porCliente.get(l.clienteId) ?? 0) + l.importe);
   const top = [...porCliente.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
   return (
     <Card className="flex flex-col">
@@ -330,7 +342,7 @@ function PendientesEntregaCard() {
       <div className="grid grid-cols-2 border-y border-border">
         <div className="border-r border-border px-4 py-2.5">
           <div className="text-[18px] font-semibold tnum">{formatMoney(pesos, { compact: true })}</div>
-          <div className="text-[11px] text-muted">a entregar · {lineas.length} líneas</div>
+          <div className="text-[11px] text-muted">a entregar · {formatMoney(pesosAcopio, { compact: true })} en acopios</div>
         </div>
         <div className="px-4 py-2.5">
           <div className={cn("text-[18px] font-semibold tnum", sinProgramar > 0 && "text-warning")}>{sinProgramar}</div>
@@ -452,18 +464,17 @@ function StockPorRubro() {
     .slice()
     .sort((a, b) => a.orden - b.orden)
     .map((r) => {
-      let norte = 0, sur = 0, bajo = 0;
+      const por: Record<string, number> = {};
+      let bajo = 0;
       for (const pos of posiciones.values()) {
         if (pos.producto.rubroId !== r.id) continue;
-        norte += Math.max(0, pos.porDeposito.dep_central?.fisico ?? 0) * pos.producto.costoPromedio;
-        sur += Math.max(0, pos.porDeposito.dep_2?.fisico ?? 0) * pos.producto.costoPromedio;
+        for (const d of db.depositos) por[d.id] = (por[d.id] ?? 0) + Math.max(0, pos.porDeposito[d.id]?.fisico ?? 0) * pos.producto.costoPromedio;
         if (pos.estado !== "OK") bajo++;
       }
-      return { id: r.id, nombre: r.nombre, norte, sur, total: norte + sur, bajo };
+      return { id: r.id, nombre: r.nombre, por, total: Object.values(por).reduce((a, x) => a + x, 0), bajo };
     });
   const total = filas.reduce((a, f) => a + f.total, 0);
-  const tN = filas.reduce((a, f) => a + f.norte, 0);
-  const tS = filas.reduce((a, f) => a + f.sur, 0);
+  const depositos = db.depositos.map((d) => ({ id: d.id, nombre: nombreSalida(d.id, db), total: filas.reduce((a, f) => a + (f.por[d.id] ?? 0), 0) }));
   const tB = filas.reduce((a, f) => a + f.bajo, 0);
   return (
     <Card data-tour="stock-rubro">
@@ -482,8 +493,7 @@ function StockPorRubro() {
           <thead className="bg-[#FAFAF8]">
             <tr className="text-[12px] text-muted">
               <th className="h-9 px-4 text-left font-medium">Rubro</th>
-              <th className="h-9 px-3 text-right font-medium">Casa Central</th>
-              <th className="h-9 px-3 text-right font-medium">Sucursal 2</th>
+              {depositos.map((d) => <th key={d.id} className="h-9 px-3 text-right font-medium">{d.nombre}</th>)}
               <th className="h-9 px-3 text-right font-medium">Total</th>
               <th className="h-9 px-3 text-right font-medium">% del total</th>
               <th className="h-9 px-4 text-right font-medium">Bajo mínimo</th>
@@ -493,8 +503,7 @@ function StockPorRubro() {
             {filas.map((f) => (
               <tr key={f.id} className="h-10 border-t border-border hover:bg-[#FAFAF8]">
                 <td className="px-4">{f.nombre}</td>
-                <td className="px-3 text-right tnum">{m(f.norte, { decimals: false })}</td>
-                <td className="px-3 text-right tnum">{m(f.sur, { decimals: false })}</td>
+                {depositos.map((d) => <td key={d.id} className="px-3 text-right tnum">{m(f.por[d.id] ?? 0, { decimals: false })}</td>)}
                 <td className="px-3 text-right font-medium tnum">{m(f.total, { decimals: false })}</td>
                 <td className="px-3 text-right text-muted tnum">
                   <div className="flex items-center justify-end gap-2">
@@ -517,8 +526,7 @@ function StockPorRubro() {
           <tfoot>
             <tr className="h-10 border-t border-border-strong bg-[#FAFAF8] font-semibold">
               <td className="px-4">Total</td>
-              <td className="px-3 text-right tnum">{m(tN, { decimals: false })}</td>
-              <td className="px-3 text-right tnum">{m(tS, { decimals: false })}</td>
+              {depositos.map((d) => <td key={d.id} className="px-3 text-right tnum">{m(d.total, { decimals: false })}</td>)}
               <td className="px-3 text-right text-accent tnum">{m(total, { decimals: false })}</td>
               <td className="px-3 text-right tnum">100 %</td>
               <td className="px-4 text-right tnum">{tB}</td>

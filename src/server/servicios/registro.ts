@@ -29,6 +29,13 @@ const npDeposito = (db: EstadoInicial, npId: string) => db.notasPedido.find((n) 
 const remitoDe = (db: EstadoInicial, id: string) => db.remitos.find((r) => r.id === id);
 const stockDe = (productoIds: string[], depositoIds: (string | undefined)[]): Bloqueos => ({ stock: { productoIds: [...new Set(productoIds)], depositoIds: [...new Set(depositoIds.filter(Boolean) as string[])] } });
 
+/** Artículos y depósitos que puede tocar una venta: el suyo y los de los artículos que salen siempre de otro (CD). */
+const stockVenta = (db: EstadoInicial, items: { productoId: string }[], depositoId: string | undefined, npId?: string): Bloqueos => {
+  const np = npId ? npDeposito(db, npId) : undefined;
+  const ids = new Set([...items, ...(np?.items ?? [])].map((i) => i.productoId));
+  return stockDe([...ids], [depositoId, np?.depositoId, ...(np?.items ?? []).map((i) => i.depositoId), ...db.productos.filter((p) => ids.has(p.id)).map((p) => p.depositoSalidaId)]);
+};
+
 const R = {
   ventas: ["/ventas", "/pendientes-entrega", "/stock", "/tablero", "/inicio"],
   stock: ["/stock", "/productos", "/tablero"],
@@ -129,7 +136,7 @@ export const REGISTRO: Registro = {
     rutas: [...R.ventas, ...R.acopios],
     bloqueos: ([id], db) => {
       const np = npDeposito(db, id);
-      return { ...stockDe(np?.items.map((i) => i.productoId) ?? [], [np?.depositoId]), acopioIds: np?.acopioId ? [np.acopioId] : [] };
+      return { ...stockVenta(db, [], np?.depositoId, np?.id), acopioIds: np?.acopioId ? [np.acopioId] : [] };
     },
   },
   crearNotaPedido: {
@@ -137,12 +144,12 @@ export const REGISTRO: Registro = {
     permiso: ["ventas.editar", "ventas.confirmar"],
     accionId: "confirmarNotaPedidoNueva",
     rutas: [...R.ventas, ...R.acopios],
-    bloqueos: ([d]) => ({ ...stockDe(d.items.map((i) => i.productoId), [d.depositoId]), acopioIds: d.acopioId ? [d.acopioId] : [] }),
+    bloqueos: ([d], db) => ({ ...stockVenta(db, d.items, d.acopioId ? (db.acopios.find((a) => a.id === d.acopioId)?.depositoId ?? d.depositoId) : d.depositoId), acopioIds: d.acopioId ? [d.acopioId] : [] }),
   },
   eliminarBorradorNP: { modulo: "ventas", permiso: "ventas.editar", rutas: R.ventas },
   anularNotaPedido: { modulo: "ventas", permiso: "ventas.anular", accionId: "anularNotaPedido", rutas: [...R.ventas, ...R.acopios], bloqueos: ([id], db) => ({ acopioIds: npDeposito(db, id)?.acopioId ? [npDeposito(db, id)!.acopioId!] : [] }) },
-  generarRemito: { modulo: "remitos", permiso: "ventas.editar", accionId: "generarRemito", rutas: R.remitos, bloqueos: ([id], db) => stockDe(npDeposito(db, id)?.items.map((i) => i.productoId) ?? [], [npDeposito(db, id)?.depositoId]) },
-  retiroEnMostrador: { modulo: "remitos", permiso: "ventas.editar", accionId: "retiroEnMostrador", rutas: R.remitos, bloqueos: ([id], db) => stockDe(npDeposito(db, id)?.items.map((i) => i.productoId) ?? [], [npDeposito(db, id)?.depositoId]) },
+  generarRemito: { modulo: "remitos", permiso: "ventas.editar", accionId: "generarRemito", rutas: R.remitos, bloqueos: ([id], db) => stockVenta(db, [], undefined, id) },
+  retiroEnMostrador: { modulo: "remitos", permiso: "ventas.editar", accionId: "retiroEnMostrador", rutas: R.remitos, bloqueos: ([id], db) => stockVenta(db, [], undefined, id) },
   facturarNotaPedido: { modulo: "ventas", permiso: "ventas.facturar", accionId: "facturarNotaPedido", rutas: [...R.ventas, ...R.finanzas] },
   modificarVenta: {
     modulo: "ventas",
@@ -151,7 +158,7 @@ export const REGISTRO: Registro = {
     rutas: [...R.ventas, ...R.finanzas, ...R.acopios],
     bloqueos: ([id, d], db) => {
       const np = npDeposito(db, id);
-      return { ...stockDe([...(np?.items.map((i) => i.productoId) ?? []), ...d.items.map((i) => i.productoId)], [np?.depositoId]), acopioIds: np?.acopioId ? [np.acopioId] : [] };
+      return { ...stockVenta(db, d.items, np?.depositoId, id), acopioIds: np?.acopioId ? [np.acopioId] : [] };
     },
   },
   registrarDevolucion: {
@@ -161,7 +168,7 @@ export const REGISTRO: Registro = {
     rutas: [...R.ventas, ...R.acopios, ...R.remitos],
     bloqueos: ([d], db) => {
       const np = npDeposito(db, d.notaPedidoId);
-      return { ...stockDe(np?.items.map((i) => i.productoId) ?? [], [np?.depositoId]), acopioIds: np?.acopioId ? [np.acopioId] : [] };
+      return { ...stockVenta(db, [], np?.depositoId, np?.id), acopioIds: np?.acopioId ? [np.acopioId] : [] };
     },
   },
   guardarCotizacion: { modulo: "ventas", permiso: "ventas.editar", accionId: "crearCotizacion", rutas: R.ventas },
@@ -171,7 +178,7 @@ export const REGISTRO: Registro = {
     permiso: ["ventas.editar", "ventas.confirmar"],
     accionId: "confirmarNotaPedidoNueva",
     rutas: [...R.ventas, ...R.finanzas],
-    bloqueos: ([d]) => ({ ...stockDe(d.items.map((i) => i.productoId), [d.depositoId]), acopioIds: d.acopioId ? [d.acopioId] : [] }),
+    bloqueos: ([d], db) => ({ ...stockVenta(db, d.items, d.acopioId ? (db.acopios.find((a) => a.id === d.acopioId)?.depositoId ?? d.depositoId) : d.depositoId), acopioIds: d.acopioId ? [d.acopioId] : [] }),
   },
   aceptarCotizacion: {
     modulo: "ventas",
@@ -181,7 +188,7 @@ export const REGISTRO: Registro = {
     bloqueos: ([id, a], db) => {
       const c = db.cotizaciones.find((x) => x.id === id);
       const suc = a.sucursalId ?? c?.sucursalId;
-      return stockDe(c?.items.map((i) => i.productoId) ?? [], [a.depositoId ?? db.sucursales.find((s) => s.id === suc)?.depositoId]);
+      return stockVenta(db, c?.items ?? [], a.depositoId ?? db.sucursales.find((s) => s.id === suc)?.depositoId);
     },
   },
   rechazarCotizacion: { modulo: "ventas", permiso: "ventas.editar", accionId: "rechazarCotizacion", rutas: R.ventas },
@@ -194,7 +201,7 @@ export const REGISTRO: Registro = {
     rutas: [...R.ventas, ...R.finanzas, ...R.remitos],
     bloqueos: ([id], db) => {
       const np = npDeposito(db, id);
-      return { ...stockDe(np?.items.map((i) => i.productoId) ?? [], [np?.depositoId]), acopioIds: np?.acopioId ? [np.acopioId] : [] };
+      return { ...stockVenta(db, [], np?.depositoId, np?.id), acopioIds: np?.acopioId ? [np.acopioId] : [] };
     },
   },
   cambiarFechaComprobante: { modulo: "ventas", permiso: "ventas.editar", accionId: "cambiarFechaComprobante", rutas: [...R.ventas, ...R.finanzas] },
@@ -207,7 +214,7 @@ export const REGISTRO: Registro = {
     rutas: [...R.ventas, ...R.finanzas],
     bloqueos: ([id], db) => {
       const np = npDeposito(db, db.comprobantes.find((c) => c.id === id)?.notaPedidoId ?? "");
-      return { ...stockDe(np?.items.map((i) => i.productoId) ?? [], [np?.depositoId]), acopioIds: np?.acopioId ? [np.acopioId] : [] };
+      return { ...stockVenta(db, [], np?.depositoId, np?.id), acopioIds: np?.acopioId ? [np.acopioId] : [] };
     },
   },
   // ── Acopios ──

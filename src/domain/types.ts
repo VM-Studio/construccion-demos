@@ -217,6 +217,8 @@ export interface Producto extends Entidad {
   /** Lo que contiene una presentación, en `presentacionUnidad` (ej. 900 KG, 1 M3). */
   presentacionCantidad?: number;
   presentacionUnidad?: Unidad;
+  /** "Sale siempre de": depósito del que se entrega este artículo, sea cual sea la sucursal que vende (ej. arena → CD). */
+  depositoSalidaId?: string;
 }
 
 export interface ConversionUnidad {
@@ -402,6 +404,8 @@ export interface ItemNP {
   obraId?: string;
   cantidad: number;
   entregados: number;
+  /** Depósito del que sale esta línea cuando no es el de la venta (artículos que salen siempre de CD). */
+  depositoId?: string;
   /** Cantidad devuelta por DP (resta del pendiente). */
   devueltos?: number;
   precioUnitario: number;

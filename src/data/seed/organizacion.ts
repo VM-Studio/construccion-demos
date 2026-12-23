@@ -12,11 +12,14 @@ export function seedOrganizacionBase(ts: string) {
   const sucursales: Sucursal[] = [
     { id: "suc_central", nombre: "Casa Central", direccion: "Av. Gral. San Martín 4520, Florida Oeste", telefono: "(011) 4730-5520", depositoId: "dep_central", puntoVenta: "0001", puntoVentaRemito: "00016", ...base },
     { id: "suc_2", nombre: "Sucursal 2", direccion: "Av. Ricardo Balbín 2870, San Martín", telefono: "(011) 4754-2870", depositoId: "dep_2", puntoVenta: "0002", puntoVentaRemito: "00006", ...base },
+    // Centro de distribución: de acá salen siempre arena, piedra, tosca, cascote y ladrillos (`Producto.depositoSalidaId`).
+    { id: "suc_cd", nombre: "CD", direccion: "", telefono: "", depositoId: "dep_cd", puntoVenta: "0003", puntoVentaRemito: "00017", ...base },
   ];
 
   const depositos: Deposito[] = [
     { id: "dep_central", nombre: "Depósito Casa Central", sucursalId: "suc_central", direccion: "Av. Gral. San Martín 4560, Florida Oeste", posiciones: ["Playa 1", "Playa 2", "Galpón", "Mostrador"], ...base },
     { id: "dep_2", nombre: "Depósito Sucursal 2", sucursalId: "suc_2", direccion: "Av. Ricardo Balbín 2890, San Martín", posiciones: ["Playa 1", "Playa 2", "Galpón", "Mostrador"], ...base },
+    { id: "dep_cd", nombre: "Depósito CD", sucursalId: "suc_cd", direccion: "", posiciones: ["Playa 1", "Playa 2", "Acopio a granel", "Carga"], ...base },
   ];
 
   const usuarios: Usuario[] = [

@@ -27,7 +27,41 @@ export interface LineaPendiente {
   productoId: string;
   depositoId: string;
   pendiente: number;
+  /** Precio neto de los descuentos de la línea y de la venta. */
   precio: number;
+}
+
+/** Precio unitario que efectivamente se cobró: sin el descuento de la línea ni el general de la venta. */
+export function precioNeto(n: Pick<NotaPedido, "descuentoPct">, it: Pick<NotaPedido["items"][number], "precioUnitario" | "descuentoPct">): number {
+  return it.precioUnitario * (1 - (it.descuentoPct ?? 0) / 100) * (1 - (n.descuentoPct ?? 0) / 100);
+}
+
+/** Depósito del que sale una línea: el suyo si el artículo sale siempre de otro lado (CD); si no, el de la venta. */
+export function depositoDeLinea(n: Pick<NotaPedido, "depositoId">, it: Pick<NotaPedido["items"][number], "depositoId">): string {
+  return it.depositoId || n.depositoId;
+}
+
+/** Artículos que salen del centro de distribución: arena, piedra, tosca, cascote y ladrillos (no los productos "para ladrillo"). */
+const SALE_DE_CD = /\b(arenas?|piedras?|toscas?|cascotes?|ladrillos?)\b/i;
+const PARA_OTRO = /\b(para|p\/|s[ií]mil|tipo)\b.*\b(arena|piedra|tosca|cascote|ladrillo)/i;
+/** ¿La sucursal es el centro de distribución (CD)? */
+export const esCentroDistribucion = (nombre: string) => /^\s*c\.?\s?d\.?\s*$|\bcentro de distribuci[oó]n\b/i.test(nombre);
+
+/** Depósito de salida sugerido para un artículo nuevo: el de CD si es arena, piedra, tosca, cascote o ladrillo del corralón. */
+export function depositoSalidaSugerido(p: { nombre: string; unidadNegocioId?: string }, sucursales: { nombre: string; depositoId: string }[], unidades: { id: string; nombre: string }[]): string | undefined {
+  if (!SALE_DE_CD.test(p.nombre) || PARA_OTRO.test(p.nombre)) return undefined;
+  if (/ferreter/i.test(unidades.find((u) => u.id === p.unidadNegocioId)?.nombre ?? "")) return undefined;
+  return sucursales.find((s) => esCentroDistribucion(s.nombre))?.depositoId || undefined;
+}
+
+/** Depósito del que sale un artículo vendido desde `depositoVenta`. */
+export function depositoSalida(p: Pick<Producto, "depositoSalidaId"> | undefined, depositoVenta: string): string {
+  return p?.depositoSalidaId || depositoVenta;
+}
+
+/** Nombre corto del lugar del que sale: la sucursal si el depósito es el principal; si no, el depósito. */
+export function nombreSalida(depositoId: string, db: { depositos: { id: string; nombre: string }[]; sucursales: { nombre: string; depositoId: string }[] }): string {
+  return db.sucursales.find((s) => s.depositoId === depositoId)?.nombre ?? db.depositos.find((d) => d.id === depositoId)?.nombre ?? "otro depósito";
 }
 
 /** Líneas de NP con pendiente de entrega (sin contar lo que ya está en picking). */
@@ -38,7 +72,22 @@ export function lineasPendientes(notas: NotaPedido[], remitos: Remito[]): LineaP
     if (!NP_ACTIVAS.has(n.estado)) continue;
     for (const it of n.items) {
       const p = pendienteLinea(it) - (res.get(it.id) ?? 0);
-      if (p > 0.0005) out.push({ notaPedidoId: n.id, itemId: it.id, clienteId: n.clienteId, obraId: it.obraId, productoId: it.productoId, depositoId: n.depositoId, pendiente: p, precio: it.precioUnitario });
+      if (p > 0.0005) out.push({ notaPedidoId: n.id, itemId: it.id, clienteId: n.clienteId, obraId: it.obraId, productoId: it.productoId, depositoId: depositoDeLinea(n, it), pendiente: p, precio: precioNeto(n, it) });
+    }
+  }
+  return out;
+}
+
+/** Líneas que ya se están preparando (remito en picking): todavía no se entregaron. */
+export function lineasEnPreparacion(notas: NotaPedido[], remitos: Remito[]): LineaPendiente[] {
+  const res = reservadoPorLinea(remitos);
+  const out: LineaPendiente[] = [];
+  if (!res.size) return out;
+  for (const n of notas) {
+    if (!NP_ACTIVAS.has(n.estado)) continue;
+    for (const it of n.items) {
+      const q = Math.min(res.get(it.id) ?? 0, pendienteLinea(it));
+      if (q > 0.0005) out.push({ notaPedidoId: n.id, itemId: it.id, clienteId: n.clienteId, obraId: it.obraId, productoId: it.productoId, depositoId: depositoDeLinea(n, it), pendiente: q, precio: precioNeto(n, it) });
     }
   }
   return out;

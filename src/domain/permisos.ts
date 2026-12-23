@@ -19,6 +19,7 @@ export const PERMISOS = {
   "ventas.editar": "Crear presupuestos y pedidos",
   "ventas.confirmar": "Confirmar pedidos",
   "ventas.facturar": "Facturar",
+  "ventas.cobrar": "Cobrar la venta en el momento (mostrador)",
   "ventas.anular": "Anular comprobantes",
   "clientes.editar": "Crear y editar clientes",
   "acopios.ver": "Ver acopios",
@@ -65,6 +66,9 @@ export const PERMISOS_POR_ROL: Record<Rol, Permiso[]> = {
     "ventas.ver",
     "ventas.editar",
     "ventas.confirmar",
+    // Mostrador: factura y cobra su venta en el momento (la cobranza de cuentas corrientes sigue en Administración).
+    "ventas.facturar",
+    "ventas.cobrar",
     "clientes.editar",
     "acopios.ver",
     "acopios.editar",

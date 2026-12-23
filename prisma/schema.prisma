@@ -420,6 +420,8 @@ model Producto {
   presentacionDeId     String?
   presentacionCantidad Decimal? @db.Decimal(14, 4)
   presentacionUnidad   Unidad?
+  /// "Sale siempre de": depósito del que se entrega (ej. arena → CD), sea cual sea la sucursal que vende.
+  depositoSalidaId     String?
   creadoEn             DateTime @default(now())
   actualizadoEn        DateTime @updatedAt
 
@@ -830,6 +832,8 @@ model ItemNP {
   obraId                String?
   cantidad              Decimal    @db.Decimal(14, 3)
   entregados            Decimal    @db.Decimal(14, 3)
+  /// Depósito del que sale la línea cuando no es el de la venta (artículos que salen siempre de CD).
+  depositoId            String?
   devueltos             Decimal?   @db.Decimal(14, 3)
   precioUnitario        Decimal    @db.Decimal(14, 2)
   costoUnitarioSnapshot Decimal    @db.Decimal(14, 4)

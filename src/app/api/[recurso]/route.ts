@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/server/db";
 import { obtenerActor } from "@/server/auth/actor";
 import { estadoPara } from "@/server/lectura";
-import { posicionesDe, acopiosResumenDe, acopiosProveedorResumenDe, selectSaldosClientes, selectSaldosProveedores, hoyKey } from "@/store/calculos";
+import { entregasClientesDe, posicionesDe, acopiosResumenDe, acopiosProveedorResumenDe, selectSaldosClientes, selectSaldosProveedores, hoyKey } from "@/store/calculos";
 import { calcularAlertas } from "@/store/alertas-calc";
 import { lineasPendientes } from "@/domain/stock";
 import { ventasFacturadas, margenPeriodo } from "@/domain/metricas";
@@ -60,14 +60,15 @@ const RECURSOS: Record<string, Fuente> = {
       const mes = periodoDesdePreset("MES");
       const acopios = acopiosResumenDe(db).filter((a) => a.estado === "VIGENTE" || a.estado === "VENCIDO");
       const acps = acopiosProveedorResumenDe(db).filter((a) => a.estado === "VIGENTE" || a.estado === "VENCIDO");
-      const pend = lineasPendientes(db.notasPedido, db.remitos);
+      // En acopio + vendido o retirado sin entregar.
+      const pend = [...entregasClientesDe(db).values()];
       return {
         ventasMes: ventasFacturadas(db, mes, null),
         ...(puede(actor, "margenes.ver") ? { margenMes: margenPeriodo(db, mes, null).margen } : {}),
         porCobrar: db.comprobantes.filter((c) => c.clienteId && c.estado !== "ANULADO").reduce((s, c) => s + c.saldoPendiente, 0),
         deudaMercaderia: acopios.reduce((s, a) => s + Math.max(0, a.saldo), 0),
         acopiosProveedores: acps.reduce((s, a) => s + a.pendientePesos, 0),
-        pendientesEntrega: pend.reduce((s, l) => s + l.pendiente * l.precio, 0),
+        pendientesEntrega: pend.reduce((s, e) => s + e.total, 0),
         remitosSinFirmar: db.remitos.filter((r) => r.estado === "HECHO" && !r.firmadoAdjuntoId && (r.tipo === "VENTA" || r.tipo === "DESACOPIO")).length,
       };
     },

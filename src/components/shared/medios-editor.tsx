@@ -8,7 +8,7 @@ import * as React from "react";
 import { HandCoins, Plus, Trash2 } from "lucide-react";
 import type { MedioCobro, MedioPago } from "@/domain/types";
 import { MEDIO_PAGO_LABEL, opciones } from "@/domain/estados";
-import { aceptaMoneda, cajaPorDefecto, entregadoYVuelto } from "@/domain/caja";
+import { aceptaMoneda, cajaPorDefecto, cuentaMercadoPago, entregadoYVuelto } from "@/domain/caja";
 import { SelectorBanco, SelectorRazonSocial } from "./multiempresa";
 import { useDb } from "@/store/selectors";
 import { Button } from "@/components/ui/button";
@@ -56,6 +56,41 @@ export function filasDeMedios(ms: MedioCobro[]): FilaMedio[] {
 /** Lo que entregó el cliente y el vuelto que se le da (en pesos). */
 export function entregadoYVueltoDe(ms: FilaMedio[]) {
   return entregadoYVuelto(ms.map((m) => ({ ...m, importe: pesosDe(m) })));
+}
+
+// Mercado Pago: cómo pagó (QR o transferencia) va adelante de la referencia: "QR · 12345".
+const MODO_MP = /^(QR|Transferencia)(?:\s·\s)?/i;
+const esQR = (m: Pick<MedioCobro, "referencia">) => /^QR\b/i.test(m.referencia ?? "");
+const detalleMP = (m: Pick<MedioCobro, "referencia">) => (m.referencia ?? "").replace(MODO_MP, "");
+const conModoMP = (m: Pick<MedioCobro, "referencia">, modo: "QR" | "TRANSFERENCIA", detalle = detalleMP(m)) => [modo === "QR" ? "QR" : "Transferencia", detalle].filter(Boolean).join(" · ");
+
+type FormaRapida = "EFECTIVO" | "MP_QR" | "MP_TRANSFERENCIA" | "TRANSFERENCIA";
+
+/** Mostrador: con qué paga, en un toque. Pone el total en ese medio; para combinar varios se usa el detalle de abajo. */
+export function CobroRapido({ medios, onChange, total, sucursalId }: { medios: FilaMedio[]; onChange: (m: FilaMedio[]) => void; total: number; sucursalId?: string }) {
+  const db = useDb();
+  const uno = medios.length === 1 ? medios[0] : undefined;
+  const actual: FormaRapida | undefined = !uno || uno.moneda === "USD" ? undefined : uno.medio === "EFECTIVO" ? "EFECTIVO" : uno.medio === "MERCADOPAGO" ? (esQR(uno) ? "MP_QR" : "MP_TRANSFERENCIA") : uno.medio === "TRANSFERENCIA" ? "TRANSFERENCIA" : undefined;
+  const caja = cajaPorDefecto(db.cajas, sucursalId);
+  const elegir = (f: FormaRapida) => {
+    const mp = f === "MP_QR" || f === "MP_TRANSFERENCIA";
+    const m = nuevoMedio(mp ? "MERCADOPAGO" : (f as MedioPago), total);
+    onChange([{ ...m, ...(f === "EFECTIVO" ? { cajaId: caja?.id } : {}), ...(mp ? { bancoId: cuentaMercadoPago(db.bancos ?? [])?.id, referencia: f === "MP_QR" ? "QR" : "Transferencia" } : {}) }]);
+  };
+  const boton = (f: FormaRapida, texto: string, destino: string) => (
+    <button type="button" key={f} aria-pressed={actual === f} onClick={() => elegir(f)} className={`rounded-control border px-2.5 py-2 text-left transition-colors ${actual === f ? "border-ink bg-subtle" : "border-border hover:border-border-strong"}`}>
+      <span className="block text-[13px] font-medium text-ink">{texto}</span>
+      <span className="block text-[11px] text-muted">{destino}</span>
+    </button>
+  );
+  return (
+    <div className="grid grid-cols-2 gap-2" role="group" aria-label="Con qué paga">
+      {boton("EFECTIVO", "Efectivo", `entra a ${caja?.nombre ?? "caja chica"}`)}
+      {boton("MP_QR", "Mercado Pago", "con QR")}
+      {boton("MP_TRANSFERENCIA", "Mercado Pago", "por transferencia")}
+      {boton("TRANSFERENCIA", "Banco", "transferencia: elegís cuál")}
+    </div>
+  );
 }
 
 /** Medios que pasan por un banco o billetera propia (se elige a cuál entra / de cuál sale). */
@@ -106,7 +141,7 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
               ) : m.chequeId ? (
                 <div className="flex h-8 items-center rounded-control bg-accent-soft px-2 text-[12px] font-medium text-accent">Cheque de cartera</div>
               ) : (
-                <Select size="sm" aria-label="Medio" value={m.medio} onValueChange={(v) => up(m._id, { medio: v as MedioPago, moneda: undefined, importeME: undefined, tipoCambio: undefined, cajaId: v === "EFECTIVO" ? (m.cajaId ?? cajaPorDefecto(db.cajas, sucursalId)?.id) : undefined, bancoId: v === "EFECTIVO" ? undefined : m.bancoId })} options={opts} />
+                <Select size="sm" aria-label="Medio" value={m.medio} onValueChange={(v) => up(m._id, { medio: v as MedioPago, moneda: undefined, importeME: undefined, tipoCambio: undefined, cajaId: v === "EFECTIVO" ? (m.cajaId ?? cajaPorDefecto(db.cajas, sucursalId)?.id) : undefined, bancoId: v === "EFECTIVO" ? undefined : v === "MERCADOPAGO" ? (cuentaMercadoPago(db.bancos ?? [])?.id ?? m.bancoId) : m.bancoId })} options={opts} />
               )}
               <div className="flex flex-wrap items-center gap-2">
                 {m.medio === "EFECTIVO" && (
@@ -138,6 +173,11 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
                 <Input className="h-8 text-[13px]" aria-label="Número de cheque" placeholder="Número" value={m.numeroCheque ?? ""} onChange={(e) => up(m._id, { numeroCheque: e.target.value })} />
                 <DateInput className="h-8 text-[13px]" aria-label="Fecha de cobro" value={m.fechaCobro ? diaLocal(m.fechaCobro) : ""} onChange={(e) => up(m._id, { fechaCobro: e.target.value ? deInput(e.target.value) : undefined })} />
               </div>
+            ) : m.medio === "MERCADOPAGO" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Segmented value={esQR(m) ? "QR" : "TRANSFERENCIA"} onChange={(v) => up(m._id, { referencia: conModoMP(m, v) })} options={[{ value: "TRANSFERENCIA", label: "Transferencia" }, { value: "QR", label: "QR" }]} />
+                <Input className="h-8 min-w-[120px] flex-1 text-[13px]" aria-label="Referencia" placeholder="Número de operación (opcional)" value={detalleMP(m)} onChange={(e) => up(m._id, { referencia: conModoMP(m, esQR(m) ? "QR" : "TRANSFERENCIA", e.target.value) })} />
+              </div>
             ) : m.medio !== "EFECTIVO" ? (
               <Input className="h-8 text-[13px]" aria-label="Referencia" placeholder={m.medio === "TRANSFERENCIA" ? "Número de operación (opcional)" : m.medio === "TARJETA" ? "Tarjeta y cupón (opcional)" : "Referencia (opcional)"} value={m.referencia ?? ""} onChange={(e) => up(m._id, { referencia: e.target.value })} />
             ) : null}
@@ -148,7 +188,7 @@ export function MediosEditor({ medios, onChange, sucursalId, sinComision = true,
             )}
             {!m.chequeId && !m._vuelto && (conBanco || hayRazones) && (
               <div className="flex flex-wrap items-center gap-2">
-                {conBanco && <SelectorBanco className="w-[200px]" value={m.bancoId} placeholder={sentido === "pago" ? "Sale de… (banco)" : "Entra a… (banco)"} onChange={(v) => up(m._id, { bancoId: v })} />}
+                {conBanco && <SelectorBanco className="w-[240px] max-w-full" razonSocialId={m.razonSocialId ?? razonSocialId} value={m.bancoId} placeholder={sentido === "pago" ? "Sale de… (banco)" : m.medio === "TRANSFERENCIA" ? "¿A qué banco entró?" : "Entra a… (cuenta)"} onChange={(v) => up(m._id, { bancoId: v })} />}
                 {hayRazones && <SelectorRazonSocial conCampo={false} size="sm" className="w-[200px]" label="Razón social del medio" value={m.razonSocialId ?? razonSocialId} onChange={(v) => up(m._id, { razonSocialId: v })} />}
               </div>
             )}

@@ -1,12 +1,13 @@
 "use client";
 
+import { enListadoDeSucursal } from "@/domain/visibilidad";
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { History, Info, Landmark, Wallet } from "lucide-react";
 import { useStore } from "@/store";
 import { Impacto, medir } from "@/capacitacion";
-import { useDb, usePuede, useSaldosClientes, useSaldosProveedores, useSucursalActiva } from "@/store/selectors";
+import { useDb, usePuede, useSaldosClientes, useSaldosProveedores, useSucursalActiva, useUsuario } from "@/store/selectors";
 import type { Cheque, Cliente, Proveedor } from "@/domain/types";
 import { antiguedadDeuda } from "@/domain/cuentasCorrientes";
 import { PageHeader } from "@/components/shared/page-header";
@@ -59,6 +60,7 @@ export function CuentasView({ tab }: { tab: keyof typeof TITULOS_CC }) {
 
 function ClientesCC({ filtroInicial }: { filtroInicial?: string | null }) {
   const db = useDb();
+  const usuario = useUsuario();
   const saldos = useSaldosClientes();
   const sucursalId = useSucursalActiva();
   const puedeCobrar = usePuede("ctacte.cobrar");
@@ -69,7 +71,7 @@ function ClientesCC({ filtroInicial }: { filtroInicial?: string | null }) {
   const sinMovimientos = !db.comprobantes.some((c) => c.clienteId) && !db.cobranzas.length;
   const botonSaldo = puedeCobrar && <Button size="sm" variant="secondary" onClick={() => setSaldoInicial(true)}><History /> Cargar saldo inicial</Button>;
 
-  const clientes = db.clientes.filter((c) => !sucursalId || c.sucursalPreferidaId === sucursalId);
+  const clientes = db.clientes.filter((c) => enListadoDeSucursal(usuario, c, sucursalId));
   const ids = new Set(clientes.map((c) => c.id));
   const comps = db.comprobantes.filter((c) => c.clienteId && ids.has(c.clienteId));
   const ant = antiguedadDeuda(comps, new Date());

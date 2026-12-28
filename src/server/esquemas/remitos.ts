@@ -18,6 +18,7 @@ export const generarRemito = z.tuple([
   id,
   z.object({ lineas: lista(lineaEntrega).optional(), estado: z.enum(["INICIAL", "PICKING", "HECHO"]).optional() }).optional(),
 ]);
+export const rehacerRemitos = z.tuple([id, z.object({ incluirPendiente: z.boolean().optional() }).optional()]);
 export const retiroEnMostrador = z.tuple([id, lista(lineaEntrega).optional()]);
 export const iniciarPicking = z.tuple([id]);
 export const marcarRemitoHecho = z.tuple([id]);

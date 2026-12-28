@@ -15,6 +15,10 @@ export async function cargarSaldoInicial(...args: Parameters<AccionesNegocio["ca
   return correr("cargarSaldoInicial", args);
 }
 
+export async function ajustarSaldoBanco(...args: Parameters<AccionesNegocio["ajustarSaldoBanco"]>) {
+  return correr("ajustarSaldoBanco", args);
+}
+
 export async function cambiarEstadoCheque(...args: Parameters<AccionesNegocio["cambiarEstadoCheque"]>) {
   return correr("cambiarEstadoCheque", args);
 }

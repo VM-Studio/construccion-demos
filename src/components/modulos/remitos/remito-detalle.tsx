@@ -27,6 +27,7 @@ import { presentarItemRemito, presentarLinea } from "@/lib/lineas";
 import { parteDeLinea, pesoKgDe } from "@/domain/unidades";
 import { cn } from "@/lib/utils";
 import { DevolucionDialog, saldosDeNP } from "@/components/modulos/ventas/nota-pedido-detalle";
+import { RehacerRemito } from "@/components/modulos/ventas/rehacer-remito";
 import { RemitoDocumento } from "./remito-documento";
 import { SubirFirmadoDialog } from "./subir-firmado";
 import { medir } from "@/capacitacion";
@@ -76,6 +77,7 @@ export function RemitoDetalle({ id }: { id: string }) {
   const saldos = np ? saldosDeNP(np, db) : null;
   const pasoActual = r.estado === "ANULADO" ? -1 : PASOS.indexOf(r.estado as (typeof PASOS)[number]);
   const devoluciones = db.devoluciones.filter((d) => d.notaPedidoId === r.notaPedidoId);
+  const reemplazos = r.estado === "ANULADO" && r.notaPedidoId ? db.remitos.filter((x) => x.id !== r.id && x.notaPedidoId === r.notaPedidoId && r.comentario?.includes(x.numero)) : [];
 
   const ctx = { remitoId: r.id, clienteId: r.clienteId, notaPedidoId: r.notaPedidoId, acopioId: r.acopioId, productoIds: r.items.map((i) => i.productoId), depositoIds: [r.depositoId] };
 
@@ -142,6 +144,12 @@ export function RemitoDetalle({ id }: { id: string }) {
         }
       />
       <div className="mb-4 space-y-2">
+      {r.estado === "ANULADO" && (
+        <div className="rounded-card border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">
+          Remito anulado{r.comentario ? ` · ${r.comentario.split(" · lo reemplaza")[0]}` : ""}{reemplazos.length ? " · lo reemplaza " : ""}
+          {reemplazos.map((x) => <Link key={x.id} href={`/remitos/${x.id}`} className="mr-2 font-medium underline underline-offset-2">{x.numero}</Link>)}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         {r.estado === "INICIAL" && puedeOperar && <Button onClick={iniciarPicking}><PlayCircle /> Iniciar picking</Button>}
         {r.estado === "PICKING" && puedeOperar && <Button onClick={marcarHecho}><Check /> Marcar como hecho / entregado</Button>}
@@ -150,6 +158,7 @@ export function RemitoDetalle({ id }: { id: string }) {
         {firmado && <Button variant="secondary" onClick={() => setVerFirmado(true)}><Eye /> Ver remito firmado</Button>}
         <Button variant="secondary" onClick={() => setImprimir("remito")}><Printer /> {r.estado === "HECHO" ? "Reimprimir" : "Imprimir"}</Button>
         {r.estado === "HECHO" && np && r.tipo !== "DEVOLUCION" && puedeVender && <Button variant="ghost" onClick={() => setDevolver(true)}><Undo2 /> Generar devolución</Button>}
+        {r.estado === "HECHO" && np && <RehacerRemito np={np} />}
         {(r.estado === "INICIAL" || r.estado === "PICKING") && puedeAnular && (
           <Button variant="ghost" onClick={() => confirmar({ titulo: `Anular ${r.numero}`, descripcion: "La mercadería vuelve a quedar pendiente de entrega.", confirmLabel: "Anular", variant: "danger", onConfirm: async () => { const x = await medir("anularRemito", ctx, () => useStore.getState().anularRemito(r.id, "Anulado por el usuario")); if (x.ok) toast.success("Remito anulado"); else toast.error(x.error); } })}>
             <XCircle /> Anular

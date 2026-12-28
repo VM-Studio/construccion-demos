@@ -59,9 +59,11 @@ export interface PosicionFinanciera {
   totalClientes: number;
   proveedores: SaldoProveedor[];
   totalProveedores: number;
+  /** Cheques depositados que todavía no se acreditaron. */
+  aAcreditar: number;
   prestamos: { prestamo: Prestamo; estado: EstadoPrestamo }[];
   totalPrestamos: number;
-  /** Disponible en pesos: bancos − a debitar + cajas en pesos + cheques en cartera. */
+  /** Disponible en pesos: bancos − a debitar + a acreditar + cajas en pesos + cheques en cartera. */
   disponible: number;
 }
 
@@ -131,11 +133,13 @@ export function posicionFinanciera(db: Datos, hoy: string = new Date().toISOStri
 
   const totalBancos = r2(resumen.reduce((a, r) => a + r.saldo, 0));
   const aDebitar = r2(resumen.reduce((a, r) => a + r.aDebitar, 0));
+  const aAcreditar = r2(resumen.reduce((a, r) => a + r.aAcreditar, 0));
   const total = (cs: Cheque[]) => r2(cs.reduce((a, c) => a + c.importe, 0));
   return {
     empresas: grupos,
     totalBancos,
     aDebitar,
+    aAcreditar,
     cajasPesos,
     cajasDolares,
     echeqCustodia: { total: total(echeqs), cheques: echeqs },
@@ -147,7 +151,7 @@ export function posicionFinanciera(db: Datos, hoy: string = new Date().toISOStri
     totalProveedores: r2(proveedores.reduce((a, p) => a + Math.max(0, p.saldo) + p.acopioDeuda, 0)),
     prestamos,
     totalPrestamos: r2(prestamos.reduce((a, p) => a + p.estado.saldoCuotas, 0)),
-    disponible: r2(totalBancos - aDebitar + cajasPesos + total(cartera)),
+    disponible: r2(totalBancos - aDebitar + aAcreditar + cajasPesos + total(cartera)),
   };
 }
 

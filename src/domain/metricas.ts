@@ -5,7 +5,7 @@
  */
 import { differenceInCalendarDays, parseISO, startOfDay, startOfWeek, format } from "date-fns";
 import type { Comprobante, EstadoInicial, NotaPedido } from "./types";
-import { calcularRentabilidadPedido, calcularRentabilidadItem } from "./ventas";
+import { calcularRentabilidadPedido, calcularRentabilidadItem, ventaNeta } from "./ventas";
 
 export interface Rango {
   desde: string;
@@ -74,8 +74,10 @@ export function notasVendidas(db: EstadoInicial, r: Rango, filtro: FiltroMetrica
   const f = filtroDe(filtro);
   const unDe = new Map(db.productos.map((p) => [p.id, p.unidadNegocioId]));
   const out: { nota: NotaPedido; /** alias de `nota` */ pedido: NotaPedido; fecha: string; ingreso: number; costo: number; margen: number; margenPct: number }[] = [];
-  for (const np of db.notasPedido) {
-    if (np.estado === "BORRADOR" || np.estado === "ANULADA") continue;
+  for (const bruta of db.notasPedido) {
+    if (bruta.estado === "BORRADOR" || bruta.estado === "ANULADA") continue;
+    // Lo devuelto no es venta ni margen.
+    const np = ventaNeta(bruta);
     if (f.sucursalId && np.sucursalId !== f.sucursalId) continue;
     if (f.circuito2 === false && np.circuito === 2) continue;
     const fecha = fechaVentaNP(np);

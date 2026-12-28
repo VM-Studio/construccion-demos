@@ -202,7 +202,7 @@ export function ReporteStockCritico() {
     .filter((p) => p.producto.activo && p.estado !== "OK")
     .map((pos) => {
       const p = pos.producto;
-      const vendido = db.movimientos.filter((m) => m.productoId === p.id && (m.tipo === "EGRESO_VENTA" || m.tipo === "EGRESO_ACOPIO") && m.fecha >= desde).reduce((a, m) => a + m.cantidad, 0);
+      const vendido = db.movimientos.filter((m) => m.productoId === p.id && (m.tipo === "EGRESO_VENTA" || m.tipo === "EGRESO_ACOPIO" || m.tipo === "DEVOLUCION_CLIENTE") && m.fecha >= desde).reduce((a, m) => a - m.signo * m.cantidad, 0);
       const diaria = vendido / 30;
       return { pos, p, diaria, cobertura: diaria > 0 ? Math.max(0, pos.disponible) / diaria : Infinity, sugerida: cantidadReposicion(p, pos.disponible, pos.enTransito), proveedor: db.proveedores.find((x) => x.id === p.proveedorHabitualId) };
     });

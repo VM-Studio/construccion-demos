@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useDb, usePosiciones, posicionEn, usePuede, useUnidadNegocio } from "@/store/selectors";
 import { AltaRapidaSheet } from "./alta-rapida";
 import { precioLista } from "@/domain/precios";
+import { puntajeBusqueda } from "@/domain/productos";
 import { formatMoney, formatQty } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Producto } from "@/domain/types";
@@ -97,7 +98,7 @@ export function ProductoPicker({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[min(560px,calc(100vw-32px))] p-0" align="start">
-        <Command loop className="flex flex-col" filter={(value, search) => (search.toLowerCase().split(/\s+/).filter(Boolean).every((w) => value.toLowerCase().includes(w)) ? 1 : 0)}>
+        <Command loop className="flex flex-col" filter={(value, search) => (value.startsWith("__nuevo") ? 0.01 : puntajeBusqueda(value, search))}>
           <div className="flex items-center gap-2 border-b border-border px-3">
             <Search className="size-4 text-disabled" />
             <Command.Input autoFocus value={busqueda} onValueChange={setBusqueda} placeholder="Buscar por código, nombre, marca o código de barras…" className="h-10 w-full bg-transparent text-[13px] outline-none placeholder:text-disabled" />

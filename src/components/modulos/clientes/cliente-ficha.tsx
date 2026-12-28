@@ -8,7 +8,7 @@ import { Boxes, FileText, Pencil, Plus, ShoppingCart, Wallet, PackageOpen, Check
 import { useStore } from "@/store";
 import { useAcopiosResumen, useDb, useEnAcopio, useEnPreparacion, useEntregasClientes, usePendientes, usePuede, useRentabilidadNP, useSaldosClientes } from "@/store/selectors";
 import { CONDICION_IVA_LABEL, CONDICION_PAGO_LABEL, FORMA_PAGO_LABEL, TIPO_COMPROBANTE_LABEL, nombreTipoCliente } from "@/domain/estados";
-import { porcentajeEntregado } from "@/domain/ventas";
+import { porcentajeEntregado, ventaNeta } from "@/domain/ventas";
 import type { Obra } from "@/domain/types";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
@@ -366,7 +366,7 @@ function VentasCliente({ id }: { id: string }) {
   const descarga = useDescargaPdf();
   // Las anuladas no suman nada: se ocultan salvo que se pidan.
   const [verAnuladas, setVerAnuladas] = React.useState(false);
-  const todas = db.notasPedido.filter((n) => n.clienteId === id && n.estado !== "BORRADOR");
+  const todas = db.notasPedido.filter((n) => n.clienteId === id && n.estado !== "BORRADOR").map(ventaNeta);
   const anuladas = todas.filter((n) => n.estado === "ANULADA").length;
   const filas = verAnuladas ? todas : todas.filter((n) => n.estado !== "ANULADA");
   type F = (typeof filas)[number];

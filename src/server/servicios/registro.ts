@@ -149,6 +149,16 @@ export const REGISTRO: Registro = {
   eliminarBorradorNP: { modulo: "ventas", permiso: "ventas.editar", rutas: R.ventas },
   anularNotaPedido: { modulo: "ventas", permiso: "ventas.anular", accionId: "anularNotaPedido", rutas: [...R.ventas, ...R.acopios], bloqueos: ([id], db) => ({ acopioIds: npDeposito(db, id)?.acopioId ? [npDeposito(db, id)!.acopioId!] : [] }) },
   generarRemito: { modulo: "remitos", permiso: "ventas.editar", accionId: "generarRemito", rutas: R.remitos, bloqueos: ([id], db) => stockVenta(db, [], undefined, id) },
+  rehacerRemitos: {
+    modulo: "remitos",
+    permiso: ["ventas.editar", "acopios.editar"],
+    accionId: "rehacerRemitos",
+    rutas: [...R.remitos, ...R.acopios, ...R.despachos],
+    bloqueos: ([id], db) => {
+      const np = npDeposito(db, id);
+      return { ...stockVenta(db, [], np?.depositoId, id), acopioIds: np?.acopioId ? [np.acopioId] : [] };
+    },
+  },
   retiroEnMostrador: { modulo: "remitos", permiso: "ventas.editar", accionId: "retiroEnMostrador", rutas: R.remitos, bloqueos: ([id], db) => stockVenta(db, [], undefined, id) },
   facturarNotaPedido: { modulo: "ventas", permiso: "ventas.facturar", accionId: "facturarNotaPedido", rutas: [...R.ventas, ...R.finanzas] },
   modificarVenta: {
@@ -265,6 +275,7 @@ export const REGISTRO: Registro = {
   anularMovimientoCaja: { modulo: "finanzas", permiso: "caja.operar", accionId: "anularMovimientoCaja", rutas: ["/caja"] },
   registrarArqueo: { modulo: "finanzas", permiso: "caja.operar", accionId: "arqueoCaja", rutas: ["/caja"] },
   registrarMovimientoBanco: { modulo: "finanzas", permiso: "caja.operar", accionId: "movimientoBanco", rutas: ["/tesoreria", "/caja"] },
+  ajustarSaldoBanco: { modulo: "finanzas", permiso: "caja.administrar", accionId: "ajustarSaldoBanco", rutas: ["/tesoreria", "/caja", ...R.config] },
   transferenciaTesoreria: { modulo: "finanzas", permiso: "caja.operar", accionId: "transferenciaTesoreria", rutas: ["/tesoreria", "/caja"] },
   anularMovimientoBanco: { modulo: "finanzas", permiso: "caja.operar", accionId: "anularMovimientoBanco", rutas: ["/tesoreria", "/caja"] },
   registrarConciliacion: { modulo: "finanzas", permiso: "caja.administrar", accionId: "conciliacionBancaria", rutas: ["/tesoreria"] },

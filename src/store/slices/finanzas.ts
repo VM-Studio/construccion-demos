@@ -1,5 +1,5 @@
 import type { ArqueoCaja, Caja, Cheque, Circuito, Cobranza, Comprobante, ConciliacionBancaria, EstadoCheque, Imputacion, MedioCobro, Moneda, MovimientoBanco, MovimientoCaja, PagoProveedor } from "@/domain/types";
-import { movimientosDeBanco } from "@/domain/tesoreria";
+import { movimientosDeBanco, saldoBanco } from "@/domain/tesoreria";
 import { ajustesSugeridos, conciliar, type LineaExtracto } from "@/domain/conciliacion";
 import { aceptaMoneda, cajaPorDefecto, saldoCaja, prestamosPendientes } from "@/domain/caja";
 import { estadoPorSaldo } from "@/domain/cuentasCorrientes";
@@ -520,6 +520,13 @@ export interface MovimientoCajaInput {
   observaciones?: string;
 }
 
+export interface AjusteSaldoBancoInput {
+  /** Lo que tiene que quedar como saldo. */
+  saldo: number;
+  modo: "INICIAL" | "AJUSTE";
+  motivo?: string;
+}
+
 export interface MovimientoBancoInput {
   bancoId: string;
   fecha: string;
@@ -792,6 +799,30 @@ export function crearSliceFinanzas(set: SetFn, get: GetFn) {
         tx.insert("movimientosBanco", mov);
         tx.auditar(data.tipo === "EGRESO" ? "Registró egreso de banco" : "Registró ingreso de banco", "Banco", b.id, `${b.nombre} · ${mov.concepto} · ${formatMoney(importe)}`);
         return mov.id;
+      }),
+
+    /**
+     * Modificar el saldo de un banco para que dé lo que hay de verdad en la cuenta.
+     * - INICIAL: corrige el saldo inicial (primera carga o se cargó mal); no agrega movimientos.
+     * - AJUSTE: deja un movimiento de hoy por la diferencia (se puede anular).
+     */
+    ajustarSaldoBanco: (bancoId: string, data: AjusteSaldoBancoInput) =>
+      ejecutar(get, set, (tx) => {
+        exigir(tx, "caja.administrar");
+        const b = tx.must("bancos", bancoId);
+        const movs = movimientosDeBanco({ cobranzas: tx.get("cobranzas"), pagosProveedores: tx.get("pagosProveedores"), cheques: tx.get("cheques"), movimientosBanco: tx.get("movimientosBanco"), clientes: tx.get("clientes"), proveedores: tx.get("proveedores"), prestamos: tx.get("prestamos") }, b.id, tx.ahora);
+        const antes = saldoBanco(b, movs);
+        const saldo = r2(data.saldo);
+        const dif = r2(saldo - antes);
+        if (Math.abs(dif) < 0.01) throw new ErrorNegocio(`${b.nombre} ya tiene ese saldo.`);
+        const motivo = data.motivo?.trim();
+        if (data.modo === "INICIAL") tx.patch("bancos", b.id, { saldoInicial: r2((b.saldoInicial || 0) + dif) });
+        else {
+          if (b.saldoInicialFecha && b.saldoInicialFecha > tx.ahora) throw new ErrorNegocio("El saldo inicial del banco tiene una fecha futura: corregí el saldo inicial.");
+          tx.insert("movimientosBanco", { id: newId("mbc"), bancoId: b.id, fecha: tx.ahora, tipo: dif > 0 ? "INGRESO" : "EGRESO", signo: dif > 0 ? 1 : -1, importe: Math.abs(dif), concepto: `Ajuste de saldo${motivo ? ` · ${motivo}` : ""}`, categoria: "Ajuste de saldo", referenciaTipo: "MANUAL", usuarioId: tx.usuarioId, ...tx.meta() });
+        }
+        tx.auditar("Modificó saldo de banco", "Banco", b.id, [`${b.nombre} · ${formatMoney(antes)} → ${formatMoney(saldo)}`, data.modo === "INICIAL" ? "saldo inicial" : "ajuste", motivo].filter(Boolean).join(" · "));
+        return { antes, saldo };
       }),
 
     /** Transferencia entre bancos, depósito de efectivo (caja → banco) o extracción (banco → caja). */

@@ -7,6 +7,10 @@ export async function generarRemito(...args: Parameters<AccionesNegocio["generar
   return correr("generarRemito", args);
 }
 
+export async function rehacerRemitos(...args: Parameters<AccionesNegocio["rehacerRemitos"]>) {
+  return correr("rehacerRemitos", args);
+}
+
 export async function retiroEnMostrador(...args: Parameters<AccionesNegocio["retiroEnMostrador"]>) {
   return correr("retiroEnMostrador", args);
 }

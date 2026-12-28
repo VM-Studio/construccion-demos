@@ -12,7 +12,7 @@ import { useStore } from "@/store";
 import { posicionEn, useAcopiosResumen, useDb, usePendientes, usePosiciones, usePuede, useUnidadNegocio, useSucursalPropia, useUsuario } from "@/store/selectors";
 import type { Circuito, FormaPagoVenta, ModalidadEntrega, Moneda, NotaPedido, OrigenVenta, Producto } from "@/domain/types";
 import { precioLista } from "@/domain/precios";
-import { calcularTotales } from "@/domain/ventas";
+import { calcularTotales, ventaNeta } from "@/domain/ventas";
 import { articulosAcopiados, precioCongelado } from "@/domain/acopios";
 import { textoAcopiado } from "@/components/modulos/acopios/articulos-acopiados";
 import { puede } from "@/domain/permisos";
@@ -111,7 +111,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const [items, setItems] = React.useState<Linea[]>(
     () =>
       borrador?.items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precio: i.precioUnitario, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, observacion: i.observacion })) ??
-      repetir?.items
+      (repetir && ventaNeta(repetir))?.items
         .filter((i) => db.productos.some((p) => p.id === i.productoId && p.activo))
         .map((i) => {
           const listaRep = db.clientes.find((c) => c.id === repetir.clienteId)?.listaPreciosId ?? "lst_gen";

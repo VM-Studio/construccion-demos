@@ -170,7 +170,7 @@ export function proyeccionBancos(db: Datos & Pick<EstadoInicial, "cobranzas" | "
   return db.bancos
     .filter((b) => b.activo)
     .map((b) => {
-      const saldoHoy = saldoBanco(b, movs, hoy);
+      const saldoHoy = saldoBanco(b, movs);
       let s = saldoHoy;
       let rojo: string | undefined;
       const dias = porDia(items.filter((i) => i.bancoId === b.id)).map((d) => {

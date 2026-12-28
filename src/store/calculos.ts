@@ -4,7 +4,7 @@
  */
 import type { ComprometidoOculto, EstadoVisible } from "@/domain/visibilidad";
 import type { Acopio, AcopioProveedor, Comprobante, EstadoInicial, NotaPedido, Producto } from "@/domain/types";
-import { calcularRentabilidadPedido, type Rentabilidad } from "@/domain/ventas";
+import { calcularRentabilidadPedido, ventaNeta, type Rentabilidad } from "@/domain/ventas";
 import { diasParaVencer, estadoDerivado, lineasEnAcopio, montoEnAcopio, montoPendienteEntrega, pagadoAcopio, retiradoAcopio, saldoDisponible } from "@/domain/acopios";
 import { deudaConProveedor, pendienteRetirar, retiradoAcopioProveedor, saldoDisponible as saldoACP } from "@/domain/acopiosProveedor";
 import { estaVencido, esComprobanteDeuda } from "@/domain/cuentasCorrientes";
@@ -219,7 +219,7 @@ export function hoyKey(): string {
 
 export const selectRentabilidadNP = memo((notas: NotaPedido[]): Map<string, Rentabilidad> => {
   const out = new Map<string, Rentabilidad>();
-  for (const p of notas) out.set(p.id, calcularRentabilidadPedido(p));
+  for (const p of notas) out.set(p.id, calcularRentabilidadPedido(ventaNeta(p)));
   return out;
 });
 

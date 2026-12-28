@@ -7,7 +7,7 @@ import { Download, Plus, ShoppingCart } from "lucide-react";
 import { useDb, usePendientes, usePuede, useSaldosClientes, useSucursalActiva, useVeCircuito2 } from "@/store/selectors";
 import type { NotaPedido } from "@/domain/types";
 import { FORMA_PAGO_LABEL } from "@/domain/estados";
-import { porcentajeEntregado } from "@/domain/ventas";
+import { porcentajeEntregado, ventaNeta } from "@/domain/ventas";
 import { pendienteLinea } from "@/domain/acopios";
 import { PageHeader } from "@/components/shared/page-header";
 import { DataTable, type Column } from "@/components/shared/data-table";
@@ -49,7 +49,8 @@ export function NotasPedidoView() {
     for (const l of pendientes) m.set(l.notaPedidoId, (m.get(l.notaPedidoId) ?? 0) + l.pendiente * l.precio);
     return m;
   }, [pendientes]);
-  const filas = db.notasPedido.filter(
+  const notas = React.useMemo(() => db.notasPedido.map(ventaNeta), [db.notasPedido]);
+  const filas = notas.filter(
     (n) =>
       (veC2 || n.circuito !== 2) &&
       (!sucursal || n.sucursalId === sucursal) &&
@@ -65,7 +66,7 @@ export function NotasPedidoView() {
   const mes = new Date();
   mes.setDate(1);
   mes.setHours(0, 0, 0, 0);
-  const delMes = db.notasPedido.filter((n) => n.estado !== "BORRADOR" && n.estado !== "ANULADA" && Date.parse(n.fecha) >= mes.getTime() && (!sucursal || n.sucursalId === sucursal) && (veC2 || n.circuito !== 2));
+  const delMes = notas.filter((n) => n.estado !== "BORRADOR" && n.estado !== "ANULADA" && Date.parse(n.fecha) >= mes.getTime() && (!sucursal || n.sucursalId === sucursal) && (veC2 || n.circuito !== 2));
   const tMes = delMes.reduce((a, n) => a + n.total, 0);
   const tAcopio = delMes.filter((n) => n.origen === "ACOPIO").reduce((a, n) => a + n.total, 0);
   const tPend = [...pendPorNP.entries()].filter(([id]) => filas.some((f) => f.id === id)).reduce((a, [, v]) => a + v, 0);

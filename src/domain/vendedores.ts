@@ -4,6 +4,7 @@
  * las ventas nuevas de esos clientes salen a su nombre.
  */
 import type { Cliente, NotaPedido, Usuario } from "./types";
+import { ventaNeta } from "./ventas";
 
 export function esVendedor(u: Pick<Usuario, "rol" | "esVendedor">): boolean {
   return u.rol === "VENTAS" || !!u.esVendedor;
@@ -32,6 +33,6 @@ export interface ResumenVendedor {
 export function resumenVendedores(usuarios: Usuario[], clientes: Cliente[], notas: NotaPedido[], desde: string, hasta: string): ResumenVendedor[] {
   return vendedores(usuarios).map((v) => {
     const vs = notas.filter((n) => n.vendedorId === v.id && n.estado !== "BORRADOR" && n.estado !== "ANULADA" && n.fecha >= desde && n.fecha <= hasta);
-    return { vendedor: v, clientes: clientes.filter((c) => c.vendedorId === v.id), ventas: vs.reduce((a, n) => a + n.total, 0), cantidadVentas: vs.length };
+    return { vendedor: v, clientes: clientes.filter((c) => c.vendedorId === v.id), ventas: vs.reduce((a, n) => a + ventaNeta(n).total, 0), cantidadVentas: vs.length };
   });
 }

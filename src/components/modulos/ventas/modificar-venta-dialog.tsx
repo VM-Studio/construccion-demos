@@ -10,13 +10,14 @@ import { posicionEn, useDb, usePosiciones, usePuede } from "@/store/selectors";
 import type { NotaPedido, Producto } from "@/domain/types";
 import { precioLista } from "@/domain/precios";
 import { precioCongelado } from "@/domain/acopios";
-import { calcularTotales, facturadoPorLinea } from "@/domain/ventas";
+import { calcularTotales, facturaCorregible, facturadoPorLinea } from "@/domain/ventas";
 import { ItemsGrid, type LineaBase } from "@/components/shared/items-grid";
 import { ObraSelect } from "@/components/shared/obra-select";
 import { medir } from "@/capacitacion";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Segmented } from "@/components/ui/tabs";
 import { FormField } from "@/components/ui/form-field";
 import { Input, Textarea } from "@/components/ui/input";
 import { formatMoney } from "@/lib/format";
@@ -28,10 +29,11 @@ interface Linea extends LineaBase {
 
 /**
  * Modificar una venta confirmada: agregar líneas o cambiar cantidades. Las cantidades son lo que
- * queda vendido (sin lo ya devuelto). Si se baja algo ya entregado o facturado, al guardar se
- * registra sola la devolución (vuelve al stock y, si estaba facturado, nota de crédito que se
- * descuenta de la deuda del cliente o le queda a favor). Si ya estaba facturada, lo agregado se
- * factura en un comprobante complementario.
+ * queda vendido (sin lo ya devuelto). Si ya se entregó o facturó, hay dos casos:
+ * - Estaba mal cargada: el remito se anula y sale uno nuevo corregido, y la factura interna queda
+ *   igual a la venta (una fiscal lleva nota de crédito y complementaria).
+ * - El cliente devolvió mercadería: se registra la devolución (remito de devolución y nota de
+ *   crédito) y lo agregado se factura en un comprobante complementario.
  */
 /** Lo que queda vendido de la línea (sin lo devuelto). */
 const neto = (i: NotaPedido["items"][number]) => Math.round((i.cantidad - (i.devueltos ?? 0)) * 1000) / 1000;
@@ -50,20 +52,29 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
   const [motivoDev, setMotivoDev] = React.useState("");
   const [entregarAhora, setEntregarAhora] = React.useState(false);
   const [facturar, setFacturar] = React.useState(true);
+  const [motivo, setMotivo] = React.useState<"CORREGIR" | "DEVOLUCION">("CORREGIR");
   const [guardando, setGuardando] = React.useState(false);
+  const remitosVigentes = db.remitos.filter((r) => r.notaPedidoId === np.id && (r.tipo === "VENTA" || r.tipo === "DESACOPIO") && r.estado !== "ANULADO");
   React.useEffect(() => {
     if (open) {
       setItems(desdeNP());
       setObs(np.observaciones ?? "");
       setMotivoDev("");
-      setEntregarAhora(false);
+      // Si ya se había llevado todo, lo que se corrige también sale en el mismo remito.
+      setEntregarAhora(np.estado === "ENTREGADA");
       setFacturar(true);
+      // Con el remito firmado por el cliente, lo más probable es que esté devolviendo.
+      setMotivo(remitosVigentes.some((r) => r.firmadoAdjuntoId) ? "DEVOLUCION" : "CORREGIR");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const facturada = db.comprobantes.some((c) => np.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO");
   const fact = React.useMemo(() => facturadoPorLinea(np, db.comprobantes), [np, db.comprobantes]);
+  // Todavía no se entregó ni facturó nada: se cambia y listo, no hay documentos para rehacer.
+  const conDocumentos = remitosVigentes.length > 0 || facturada;
+  const corregir = !conDocumentos || motivo === "CORREGIR";
+  const facturaACorregir = corregir ? facturaCorregible(np, db.comprobantes) : undefined;
   const previa = (id: string) => np.items.find((i) => i.id === id);
   const enRemitoAbierto = (itemId: string) =>
     db.remitos.filter((r) => r.notaPedidoId === np.id && (r.estado === "INICIAL" || r.estado === "PICKING")).reduce((a, r) => a + r.items.filter((x) => x.itemNPId === itemId).reduce((b, x) => b + x.cantidad, 0), 0);
@@ -82,6 +93,11 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
       return { prev, cantidad: deseado < bloqueado(prev) - 1e-9 && deseado < neto(prev) - 1e-9 ? Math.round((neto(prev) - deseado) * 1000) / 1000 : 0 };
     })
     .filter((x) => x.cantidad > 0);
+  // Remitos que se rehacen al corregir: los que llevan algo que baja, o el último si se suma algo que se lleva ahora.
+  const bajan = new Set(
+    np.items.filter((p) => (items.find((i) => i.id === p.id && i.productoId === p.productoId)?.cantidad ?? 0) < p.entregados + enRemitoAbierto(p.id) - 1e-9).map((p) => p.id),
+  );
+  const rehaceRemito = corregir && remitosVigentes.length > 0 && (bajan.size > 0 || (hayNuevo && entregarAhora && remitosVigentes.some((r) => r.estado === "HECHO" && !r.firmadoAdjuntoId)));
 
   // Lo que se agrega frente a lo que ya estaba (por artículo), para avisar si falta stock.
   const agregado = React.useMemo(() => {
@@ -97,23 +113,28 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
       useStore.getState().modificarVenta(
         np.id,
         { items: items.map((i) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad: i.cantidad, precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, observacion: i.observacion?.trim() || undefined })), observaciones: obs, motivoDevolucion: motivoDev.trim() || undefined },
-        { facturar, entregarAhora },
+        { facturar, entregarAhora, corregir },
       ),
     );
     setGuardando(false);
     if (!r.ok) return toast.error(r.error);
     const dev = r.data.devolucion;
+    const fc = r.data.facturaCorregida;
     const partes = [
       dev ? `devolución ${dev.numero}${dev.remitoId ? " (vuelve al stock)" : ""}` : "",
       dev?.aplicadoDeuda ? `${formatMoney(dev.aplicadoDeuda)} descontados de lo que debía` : "",
       dev?.aFavor ? `le quedan ${formatMoney(dev.aFavor)} a favor` : "",
       r.data.facturaNumero ? `Factura ${r.data.facturaNumero} por lo agregado` : "",
-      r.data.remitoNumero ? `remito ${r.data.remitoNumero} entregado` : "",
+      r.data.remitoNumero ? (r.data.remitoRehecho ? `remito nuevo ${r.data.remitoNumero} (el anterior quedó anulado)` : `remito ${r.data.remitoNumero} entregado`) : r.data.remitoRehecho ? "se anuló el remito" : "",
+      fc && Math.abs(fc.total - fc.antes) > 0.009 ? `${fc.numero} corregida a ${formatMoney(fc.total)}` : "",
+      fc?.falta && fc.falta > 0.009 ? `falta cobrar ${formatMoney(fc.falta)}` : "",
+      fc?.aFavor ? `le quedan ${formatMoney(fc.aFavor)} a favor` : "",
       r.data.sinStock?.length ? `sin stock (queda pendiente de entrega): ${r.data.sinStock.join(", ")}` : "",
       r.data.porFacturar ? "lo agregado queda por facturar" : "",
     ].filter(Boolean);
     toast.success(`Venta ${r.data.numero} modificada`, {
       description: partes.join(" · ") || undefined,
+      duration: 10000,
       action: r.data.remitoId ? { label: "Ver remito", onClick: () => router.push(`/remitos/${r.data.remitoId}`) } : undefined,
     });
     onOpenChange(false);
@@ -124,7 +145,7 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
       <DialogContent
         size="xl"
         title={`Modificar venta ${np.numero}`}
-        description={`${cliente?.razonSocial ?? ""} · Agregá artículos o cambiá cantidades. Si bajás algo ya entregado o facturado, se registra la devolución solo.`}
+        description={`${cliente?.razonSocial ?? ""} · Agregá, cambiá o quitá artículos: el remito, la factura, el stock y la cuenta del cliente se acomodan solos.`}
         footer={
           <>
             <Button variant="secondary" onClick={() => onOpenChange(false)}>Cancelar</Button>
@@ -135,6 +156,17 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
         }
       >
         <div className="space-y-4">
+          {conDocumentos && (
+            <div className="space-y-1.5">
+              <span className="block text-[13px] font-medium">¿Por qué se modifica?</span>
+              <Segmented value={motivo} onChange={setMotivo} options={[{ value: "CORREGIR", label: "Estaba mal cargada" }, { value: "DEVOLUCION", label: "Devolvió mercadería" }]} />
+              <p className="text-[12px] text-muted">
+                {corregir
+                  ? "El remito sale de nuevo corregido, sin lo que quites. No queda como devolución del cliente."
+                  : "El remito original no cambia: lo que bajes sale en un remito de devolución."}
+              </p>
+            </div>
+          )}
           <ItemsGrid<Linea>
             observacionLinea={{ max: 200, plegable: true, etiqueta: "Comentario", placeholder: "Comentario que sale debajo del artículo (ej. Precinto 5514)" }}
             items={items}
@@ -152,7 +184,7 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
             venta
             filtroProductos={acopio ? (p) => acopio.preciosCongelados.some((c) => c.productoId === p.id) : undefined}
             precioDe={acopio ? (p) => precioCongelado(acopio, p.id)?.precio : undefined}
-            precioFijo={(i) => (acopio ? `Precio congelado del acopio ${acopio.numero}` : (fact.get(i.id) ?? 0) > 0 ? "Ya facturado: el precio no se puede cambiar" : undefined)}
+            precioFijo={(i) => (acopio ? `Precio congelado del acopio ${acopio.numero}` : (fact.get(i.id) ?? 0) > 0 && !facturaACorregir ? "Ya facturado: el precio no se puede cambiar" : undefined)}
             conDescuento={!acopio}
             totales={{ descuentoPct: acopio ? 0 : np.descuentoPct, ivaPct }}
             extras={[
@@ -166,9 +198,10 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
               const prev = previa(i.id);
               if (prev) {
                 const remito = enRemitoAbierto(prev.id);
-                if (i.cantidad < remito - 1e-9) return { texto: `Hay ${remito} en un remito abierto: anulá o completá ese remito primero`, tono: "danger" };
+                if (corregir && bajan.has(prev.id)) return { texto: "Se corrige el remito: la diferencia vuelve al stock", tono: "warning" };
+                if (!corregir && i.cantidad < remito - 1e-9) return { texto: `Hay ${remito} en un remito abierto: anulá o completá ese remito primero`, tono: "danger" };
                 const dev = aDevolver.find((x) => x.prev.id === prev.id);
-                if (dev) return { texto: `Se registra la devolución de ${dev.cantidad}${prev.entregados > 0 ? ": vuelve al stock" : ""}${(fact.get(prev.id) ?? 0) > 0 ? " y sale la nota de crédito" : ""}`, tono: "warning" };
+                if (dev && !corregir) return { texto: `Se registra la devolución de ${dev.cantidad}${prev.entregados > 0 ? ": vuelve al stock" : ""}${(fact.get(prev.id) ?? 0) > 0 ? " y sale la nota de crédito" : ""}`, tono: "warning" };
                 if ((prev.devueltos ?? 0) > 0) return { texto: `Ya se devolvieron ${prev.devueltos}`, tono: "muted" };
               }
               const extra = agregado.get(p.id) ?? 0;
@@ -182,7 +215,16 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
               <FormField label="Observaciones" htmlFor="mv-obs">
                 <Textarea id="mv-obs" rows={2} value={obs} onChange={(e) => setObs(e.target.value)} />
               </FormField>
-              {aDevolver.length > 0 && (
+              {corregir && conDocumentos && (rehaceRemito || (facturada && !acopio && (aDevolver.length > 0 || Math.abs(diferencia) > 0.009))) && (
+                <ul className="list-disc space-y-1 rounded-control border border-warning/40 bg-warning-soft py-3 pl-7 pr-3 text-[12px]">
+                  {rehaceRemito && <li>Se anula el remito anterior y sale uno nuevo con la venta corregida.</li>}
+                  {facturaACorregir && Math.abs(diferencia) > 0.009 && <li>La factura {facturaACorregir.numero} queda corregida, con el mismo número.</li>}
+                  {facturaACorregir && diferencia < -0.009 && <li>Si ya la había pagado, la diferencia le queda a favor.</li>}
+                  {facturada && !acopio && !facturaACorregir && aDevolver.length > 0 && <li>La factura ya emitida no se puede cambiar: sale una nota de crédito por lo que quitás.</li>}
+                  {acopio && Math.abs(diferencia) > 0.009 && <li>El saldo del acopio se acomoda con la diferencia.</li>}
+                </ul>
+              )}
+              {!corregir && aDevolver.length > 0 && (
                 <div className="space-y-2 rounded-control border border-warning/40 bg-warning-soft p-3 text-[12px]">
                   <p>
                     Al guardar se registra la devolución de {aDevolver.map((x) => `${x.cantidad} ${db.productos.find((p) => p.id === x.prev.productoId)?.nombre ?? ""}`).join(", ")}.
@@ -203,7 +245,7 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
                 <label className="flex items-center gap-2 pt-1"><Switch checked={entregarAhora} onCheckedChange={setEntregarAhora} /> Se lleva ahora lo agregado (si hay stock)</label>
               )}
               {facturada && !acopio && hayNuevo && puedeFacturar && (
-                <label className="flex items-center gap-2"><Switch checked={facturar} onCheckedChange={setFacturar} /> Facturar lo agregado ({np.circuito === 1 ? "F1" : "F2"} complementaria)</label>
+                <label className="flex items-center gap-2"><Switch checked={facturar} onCheckedChange={setFacturar} /> {facturaACorregir ? `Sumar lo agregado a la factura ${facturaACorregir.numero}` : `Facturar lo agregado (${np.circuito === 1 ? "F1" : "F2"} complementaria)`}</label>
               )}
               {facturada && !acopio && hayNuevo && !puedeFacturar && <p className="text-[12px] text-muted">La venta ya está facturada: lo agregado queda para que Administración lo facture.</p>}
             </div>

@@ -516,6 +516,15 @@ export const IMPACTOS: Record<string, Impacto> = {
     ],
     porQue: "Así se sabe cuánto hay en cada lugar sin tener que preguntar.",
   },
+  ajustarSaldoBanco: {
+    titulo: "Modificar saldo del banco",
+    resumen: "El saldo del banco queda en el importe que cargues.",
+    efectos: [
+      e("tesoreria", "cambia el saldo del banco y el disponible esperado", "cambia"),
+      e("movBancos", "si elegís ajuste, queda un movimiento por la diferencia", "crea"),
+    ],
+    porQue: "Así el saldo del sistema coincide con el del banco.",
+  },
   movimientoBanco: {
     titulo: "Movimiento de banco",
     resumen: "Suma o resta en el saldo del banco (gastos, impuestos bancarios, ingresos sin documento).",
@@ -781,11 +790,11 @@ export const IMPACTOS: Record<string, Impacto> = {
   },
   modificarVenta: {
     titulo: "Modificar venta",
-    resumen: "Al modificar, la venta suma las líneas nuevas: quedan pendientes de entrega y, si ya estaba facturada, lo agregado se factura aparte.",
+    resumen: "Si estaba mal cargada, el remito sale de nuevo corregido y la factura interna queda igual a la venta. Si el cliente devolvió mercadería, se registra la devolución.",
     efectos: [
       e("pendientesEntrega", "aparecen las líneas agregadas", "crea"),
       e("stock", "Pendiente de entrega sube y Disponible baja por lo agregado", "baja"),
-      e("comprobantes", "si ya estaba facturada, factura complementaria por lo agregado", "crea"),
+      e("comprobantes", "la factura interna se corrige; la fiscal lleva nota de crédito y complementaria", "cambia"),
       e("ccClientes", "si es cuenta corriente, el saldo sube por lo agregado", "sube"),
     ],
     porQue: "Cuando el cliente suma algo al mismo pedido no hace falta cargar otra venta.",
@@ -926,6 +935,16 @@ export const IMPACTOS: Record<string, Impacto> = {
   },
 
   // ───────── Remitos y logística ─────────
+  rehacerRemitos: {
+    titulo: "Rehacer remito",
+    resumen: "Se anulan los remitos anteriores de la venta y sale uno nuevo con lo que el cliente se llevó de verdad.",
+    efectos: [
+      e("stock", "no cambia por lo ya entregado; baja por lo pendiente que se incluya", "cambia"),
+      e("movimientos", "quedan la anulación y el remito nuevo", "crea"),
+      e("pendientesEntrega", "sale lo pendiente que se incluya", "cierra"),
+    ],
+    porQue: "El remito que se imprime y se firma tiene que coincidir con la venta.",
+  },
   generarRemito: {
     titulo: "Generar remito",
     resumen: "Nace el remito de la nota de pedido; el stock todavía no cambia.",

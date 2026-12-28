@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cantidadReposicion, siguienteCodigoProducto } from "@/domain/productos";
+import { cantidadReposicion, puntajeBusqueda, siguienteCodigoProducto } from "@/domain/productos";
 import { producto, rubro } from "./fixtures";
 
 describe("siguienteCodigoProducto", () => {
@@ -55,5 +55,19 @@ describe("cantidadReposicion", () => {
 
   it("con disponible negativo repone de más", () => {
     expect(cantidadReposicion({ stockMinimo: 10 }, -5)).toBe(25);
+  });
+});
+
+describe("puntajeBusqueda", () => {
+  it("la medida del nombre gana a un código que la contiene", () => {
+    const de8 = puntajeBusqueda("20103 HIERRO 8 MM Acindar", "hierro 10");
+    const de10 = puntajeBusqueda("20104 HIERRO 10 MM Acindar", "hierro 10");
+    expect(de10).toBeGreaterThan(de8);
+    expect(de10).toBe(1);
+  });
+  it("encuentra sin tildes, por código parcial, y descarta lo que no coincide", () => {
+    expect(puntajeBusqueda("30001 CAÑO GALVANIZADO", "cano")).toBe(1);
+    expect(puntajeBusqueda("20104 HIERRO 10 MM", "201")).toBeGreaterThan(0);
+    expect(puntajeBusqueda("20104 HIERRO 10 MM", "hierro 12")).toBe(0);
   });
 });

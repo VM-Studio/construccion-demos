@@ -116,7 +116,7 @@ export function PosicionView() {
           )}
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-6">
             <KpiCard label="Disponible en pesos" valor={formatMoney(pos.disponible, { compact: true })} acento subtexto="Bancos − a debitar + cajas + cheques" />
-            <KpiCard label="En bancos" valor={formatMoney(pos.totalBancos, { compact: true })} subtexto={pos.aDebitar ? `${formatMoney(pos.aDebitar, { compact: true })} a debitar` : "Nada a debitar"} />
+            <KpiCard label="En bancos" valor={formatMoney(pos.totalBancos, { compact: true })} subtexto={[pos.aDebitar ? `${formatMoney(pos.aDebitar, { compact: true })} a debitar` : "Nada a debitar", pos.aAcreditar ? `${formatMoney(pos.aAcreditar, { compact: true })} a acreditar` : ""].filter(Boolean).join(" · ")} />
             <KpiCard label="Cheques en cartera" valor={formatMoney(pos.echeqCustodia.total + pos.chequesFisicos.total, { compact: true })} subtexto={`${pos.echeqCustodia.cheques.length} eCheqs · ${pos.chequesFisicos.cheques.length} físicos`} />
             <KpiCard label="Caja chica" valor={formatMoney(pos.cajasPesos, { compact: true })} subtexto={pos.cajasDolares ? formatUSD(pos.cajasDolares) : "Sin dólares"} />
             <KpiCard label="Nos deben clientes" valor={formatMoney(pos.totalClientes, { compact: true })} subtexto={pos.rechazados.total ? `${formatMoney(pos.rechazados.total, { compact: true })} en cheques rechazados` : `${pos.clientes.length} clientes`} />

@@ -9,10 +9,10 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeftRight, Ban, FileSpreadsheet, Landmark, Minus, Plus, Wallet } from "lucide-react";
+import { ArrowLeftRight, Ban, FileSpreadsheet, Landmark, Minus, Pencil, Plus, Wallet } from "lucide-react";
 import { useStore } from "@/store";
 import { useDb, usePuede } from "@/store/selectors";
-import type { EstadoInicial } from "@/domain/types";
+import type { Banco, EstadoInicial } from "@/domain/types";
 import { movimientosConSaldoBanco, movimientosDeBanco, porRazonSocial, resumenBancos, resumenTesoreria, type MovBanco } from "@/domain/tesoreria";
 import { saldoCaja } from "@/domain/caja";
 import { PageHeader } from "@/components/shared/page-header";
@@ -77,6 +77,7 @@ export function TesoreriaView() {
   const [periodo, setPeriodo] = React.useState<Periodo>(() => periodoDesdePreset("30D"));
   const [razon, setRazon] = React.useState("");
   const [dialogo, setDialogo] = React.useState<"INGRESO" | "EGRESO" | "TRANSFERENCIA" | null>(null);
+  const [saldoDe, setSaldoDe] = React.useState<Banco | null>(null);
   const movs = useMovimientosBanco();
   const bancos = React.useMemo(() => [...(db.bancos ?? [])].filter((b) => b.activo || movs.some((m) => m.bancoId === b.id)).sort((a, b) => a.orden - b.orden), [db.bancos, movs]);
   const movsFiltrados = React.useMemo(() => movs.filter((m) => coincideRazonSocial(razon, m.razonSocialId)), [movs, razon]);
@@ -104,11 +105,11 @@ export function TesoreriaView() {
       ) : (
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <KpiCard label="En bancos" valor={formatMoney(total.bancos, { compact: true })} acento subtexto={total.aDebitar ? `${formatMoney(total.aDebitar, { compact: true })} a debitar` : "Sin cheques propios a debitar"} />
+            <KpiCard label="En bancos" valor={formatMoney(total.bancos, { compact: true })} acento subtexto={[total.aDebitar ? `${formatMoney(total.aDebitar, { compact: true })} a debitar` : "", total.aAcreditar ? `${formatMoney(total.aAcreditar, { compact: true })} a acreditar` : ""].filter(Boolean).join(" · ") || "Sin cheques propios a debitar"} />
             <KpiCard label="Cajas en pesos" valor={formatMoney(total.cajasPesos, { compact: true })} />
             <KpiCard label="Cajas en dólares" valor={formatUSD(total.cajasDolares)} />
             <KpiCard label="Cheques en cartera" valor={formatMoney(total.cartera, { compact: true })} subtexto={<Link href="/cuentas-corrientes/cheques" className="underline underline-offset-2">Ver cartera</Link>} />
-            <KpiCard label="Disponible esperado (pesos)" valor={formatMoney(total.esperado, { compact: true })} subtexto="Bancos − a debitar + cajas + cartera" />
+            <KpiCard label="Disponible esperado (pesos)" valor={formatMoney(total.esperado, { compact: true })} subtexto="Bancos − a debitar + a acreditar + cajas + cartera" />
           </div>
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <DateRangePicker value={periodo} onChange={setPeriodo} presets={PRESETS_LISTADO} />
@@ -124,7 +125,7 @@ export function TesoreriaView() {
                     <th className="h-9 px-3 text-right font-medium">Ingresos del período</th>
                     <th className="h-9 px-3 text-right font-medium">Egresos del período</th>
                     <th className="h-9 px-3 text-right font-medium">Saldo</th>
-                    <th className="h-9 px-3 text-right font-medium">A debitar</th>
+                    <th className="h-9 px-3 text-right font-medium">A debitar / acreditar</th>
                     <th className="h-9 px-3 text-right font-medium">Saldo esperado</th>
                   </tr>
                 </thead>
@@ -138,8 +139,14 @@ export function TesoreriaView() {
                       </td>
                       <td className="px-3 py-2 text-right tnum text-success">{formatMoney(r.ingresosPeriodo, { decimals: false })}</td>
                       <td className="px-3 py-2 text-right tnum">{formatMoney(r.egresosPeriodo, { decimals: false })}</td>
-                      <td className={cn("px-3 py-2 text-right font-semibold tnum", r.saldo < 0 && "text-danger")}>{formatMoney(r.saldo)}</td>
-                      <td className="px-3 py-2 text-right tnum text-muted">{r.aDebitar ? `− ${formatMoney(r.aDebitar, { decimals: false })}` : "—"}</td>
+                      <td className={cn("whitespace-nowrap px-3 py-2 text-right font-semibold tnum", r.saldo < 0 && "text-danger")}>
+                        {formatMoney(r.saldo)}
+                        {puedeConciliar && !razon && <Button className="ml-1.5" size="sm" variant="ghost" aria-label={`Modificar el saldo de ${r.banco.nombre}`} onClick={() => setSaldoDe(r.banco)}><Pencil /> Modificar</Button>}
+                      </td>
+                      <td className="px-3 py-2 text-right tnum text-muted">
+                        {r.aDebitar ? <span className="block">− {formatMoney(r.aDebitar, { decimals: false })}</span> : r.aAcreditar ? null : "—"}
+                        {r.aAcreditar ? <span className="block">{r.aAcreditar > 0 ? "+" : "−"} {formatMoney(Math.abs(r.aAcreditar), { decimals: false })}</span> : null}
+                      </td>
                       <td className={cn("px-3 py-2 text-right font-medium tnum", r.esperado < 0 && "text-danger")}>{formatMoney(r.esperado)}</td>
                     </tr>
                   ))}
@@ -150,7 +157,7 @@ export function TesoreriaView() {
                     <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.ingresosPeriodo, 0), { decimals: false })}</td>
                     <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.egresosPeriodo, 0), { decimals: false })}</td>
                     <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.saldo, 0))}</td>
-                    <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.aDebitar, 0), { decimals: false })}</td>
+                    <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.aAcreditar - r.aDebitar, 0), { decimals: false })}</td>
                     <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.esperado, 0))}</td>
                   </tr>
                 </tfoot>
@@ -214,6 +221,7 @@ export function TesoreriaView() {
 
       {(dialogo === "INGRESO" || dialogo === "EGRESO") && <MovimientoBancoDialog tipo={dialogo} onClose={() => setDialogo(null)} />}
       {dialogo === "TRANSFERENCIA" && <TransferenciaDialog onClose={() => setDialogo(null)} />}
+      {saldoDe && <SaldoBancoDialog banco={saldoDe} saldo={resumenBancos([saldoDe], movs)[0].saldo} onClose={() => setSaldoDe(null)} />}
     </>
   );
 }
@@ -232,11 +240,13 @@ export function MovimientosBancoView() {
   const [razon, setRazon] = React.useState("");
   const [dialogo, setDialogo] = React.useState<"INGRESO" | "EGRESO" | "TRANSFERENCIA" | null>(null);
   const [anular, setAnular] = React.useState<MovBanco | null>(null);
+  const [modificarSaldo, setModificarSaldo] = React.useState(false);
+  const puedeAjustar = usePuede("caja.administrar");
   const movs = useMovimientosBanco(bancoId || undefined);
   const conSaldo = React.useMemo(() => (banco ? movimientosConSaldoBanco(banco, movs) : []), [banco, movs]);
-  const filas = conSaldo.filter((m) => (m.aDebitar || (m.fecha >= periodo.desde && m.fecha <= periodo.hasta)) && coincideRazonSocial(razon, m.razonSocialId)).reverse();
-  const ing = filas.filter((m) => m.signo === 1 && !m.aDebitar).reduce((a, m) => a + m.importe, 0);
-  const egr = filas.filter((m) => m.signo === -1 && !m.aDebitar).reduce((a, m) => a + m.importe, 0);
+  const filas = conSaldo.filter((m) => (m.aDebitar || m.futuro || (m.fecha >= periodo.desde && m.fecha <= periodo.hasta)) && coincideRazonSocial(razon, m.razonSocialId)).reverse();
+  const ing = filas.filter((m) => m.signo === 1 && !m.aDebitar && !m.futuro).reduce((a, m) => a + m.importe, 0);
+  const egr = filas.filter((m) => m.signo === -1 && !m.aDebitar && !m.futuro).reduce((a, m) => a + m.importe, 0);
   const res = banco ? resumenBancos([banco], movs)[0] : undefined;
   const hayRazones = (db.razonesSociales ?? []).length > 0;
 
@@ -249,6 +259,7 @@ export function MovimientosBancoView() {
         <span className="block min-w-[220px]">
           {m.concepto}
           {m.aDebitar && <Badge className="ml-2" variant="warning">A debitar</Badge>}
+          {m.futuro && <Badge className="ml-2" variant="neutral">{m.signo === 1 ? "A acreditar" : "Con fecha futura"}</Badge>}
           <span className="block text-[11px] text-muted">
             {ORIGEN_LABEL[m.origen]}
             {m.categoria ? ` · ${m.categoria}` : ""}
@@ -277,6 +288,7 @@ export function MovimientosBancoView() {
         acciones={
           puedeOperar && banco && (
             <>
+              {puedeAjustar && <Button variant="secondary" onClick={() => setModificarSaldo(true)}><Pencil /> Modificar saldo</Button>}
               <Button variant="secondary" onClick={() => setDialogo("TRANSFERENCIA")}><ArrowLeftRight /> Transferir / depositar</Button>
               <Button variant="secondary" onClick={() => setDialogo("INGRESO")}><Plus /> Ingreso</Button>
               <Button onClick={() => setDialogo("EGRESO")}><Minus /> Egreso</Button>
@@ -291,7 +303,7 @@ export function MovimientosBancoView() {
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <KpiCard label="Saldo" valor={formatMoney(res?.saldo ?? 0)} acento subtexto={banco.saldoInicial ? `Inicial ${formatMoney(banco.saldoInicial, { compact: true })}${banco.saldoInicialFecha ? ` al ${formatDate(banco.saldoInicialFecha)}` : ""}` : undefined} />
             <KpiCard label="A debitar" valor={formatMoney(res?.aDebitar ?? 0, { compact: true })} subtexto="Cheques y eCheqs propios" />
-            <KpiCard label="Saldo esperado" valor={formatMoney(res?.esperado ?? 0)} />
+            <KpiCard label="Saldo esperado" valor={formatMoney(res?.esperado ?? 0)} subtexto={res?.aAcreditar ? `Incluye ${formatMoney(res.aAcreditar, { compact: true })} a acreditar` : undefined} />
             <KpiCard label="Neto del período" valor={formatMoney(ing - egr, { compact: true })} subtexto={`+${formatMoney(ing, { compact: true })} / −${formatMoney(egr, { compact: true })}`} />
           </div>
           <DataTable
@@ -312,12 +324,54 @@ export function MovimientosBancoView() {
       )}
       {(dialogo === "INGRESO" || dialogo === "EGRESO") && <MovimientoBancoDialog tipo={dialogo} bancoId={bancoId} onClose={() => setDialogo(null)} />}
       {dialogo === "TRANSFERENCIA" && <TransferenciaDialog bancoId={bancoId} onClose={() => setDialogo(null)} />}
+      {modificarSaldo && banco && <SaldoBancoDialog banco={banco} saldo={res?.saldo ?? 0} onClose={() => setModificarSaldo(false)} />}
       {anular && <AnularMovimientoDialog mov={anular} onClose={() => setAnular(null)} />}
     </>
   );
 }
 
 // ───────────────────────── Diálogos ─────────────────────────
+
+/** Modificar el saldo de un banco: se escribe lo que hay de verdad y el sistema calcula la diferencia. */
+function SaldoBancoDialog({ banco, saldo, onClose }: { banco: Banco; saldo: number; onClose: () => void }) {
+  const [nuevo, setNuevo] = React.useState(saldo);
+  // Sin saldo inicial cargado, lo que falta es justamente eso; si ya lo tiene, un ajuste deja constancia.
+  const [modo, setModo] = React.useState<"INICIAL" | "AJUSTE">(banco.saldoInicial ? "AJUSTE" : "INICIAL");
+  const [motivo, setMotivo] = React.useState("");
+  const [cargando, setCargando] = React.useState(false);
+  const dif = Math.round((nuevo - saldo) * 100) / 100;
+  const guardar = async () => {
+    setCargando(true);
+    const r = await medir("ajustarSaldoBanco", {}, () => useStore.getState().ajustarSaldoBanco(banco.id, { saldo: nuevo, modo, motivo: motivo.trim() || undefined }));
+    setCargando(false);
+    if (!r.ok) return toast.error(r.error);
+    toast.success(`Saldo de ${banco.nombre}: ${formatMoney(r.data.saldo)}`);
+    onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        size="md"
+        title={`Modificar el saldo de ${banco.nombre}`}
+        description="Escribí lo que hay hoy en la cuenta: el saldo queda en ese importe."
+        footer={<><Impacto accion="ajustarSaldoBanco" /><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button loading={cargando} disabled={Math.abs(dif) < 0.01} onClick={guardar}>Guardar saldo</Button></>}
+      >
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="text-[13px]"><span className="block text-muted">Saldo en el sistema</span><span className="text-[16px] font-semibold tnum">{formatMoney(saldo)}</span></div>
+            <FormField label="Saldo real" htmlFor="sb-s"><NumberInput id="sb-s" value={nuevo} onValueChange={setNuevo} /></FormField>
+          </div>
+          <div className="space-y-1.5">
+            <Segmented value={modo} onChange={setModo} options={[{ value: "INICIAL", label: "Corregir saldo inicial" }, { value: "AJUSTE", label: "Ajuste de hoy" }]} />
+            <p className="text-[12px] text-muted">{modo === "INICIAL" ? "Para cargarlo por primera vez o si se cargó mal. No agrega movimientos." : "Deja un movimiento de hoy por la diferencia, que se puede anular."}</p>
+          </div>
+          <FormField label="Motivo (opcional)" htmlFor="sb-m"><Input id="sb-m" value={motivo} placeholder="Ej. según el extracto" onChange={(e) => setMotivo(e.target.value)} /></FormField>
+          {Math.abs(dif) >= 0.01 && <p className="text-[13px]">Diferencia: <span className={cn("font-medium tnum", dif < 0 ? "text-danger" : "text-success")}>{dif > 0 ? "+ " : "− "}{formatMoney(Math.abs(dif))}</span></p>}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 function MovimientoBancoDialog({ tipo: tipoInicial, bancoId, onClose }: { tipo: "INGRESO" | "EGRESO"; bancoId?: string; onClose: () => void }) {
   const db = useDb();

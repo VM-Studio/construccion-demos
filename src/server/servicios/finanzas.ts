@@ -12,6 +12,7 @@ export const cambiarEstadoCheque = servicio("cambiarEstadoCheque");
 export const aplicarSaldoAFavor = servicio("aplicarSaldoAFavor");
 export const aplicarSaldoAFavorProveedor = servicio("aplicarSaldoAFavorProveedor");
 export const guardarCaja = servicio("guardarCaja");
+export const ajustarSaldoBanco = servicio("ajustarSaldoBanco");
 export const registrarMovimientoCaja = servicio("registrarMovimientoCaja");
 export const transferirEntreCajas = servicio("transferirEntreCajas");
 export const anularMovimientoCaja = servicio("anularMovimientoCaja");

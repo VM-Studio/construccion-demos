@@ -225,6 +225,141 @@ export function marcarHecho(tx: Tx, remitoId: string, fecha = tx.ahora, opciones
   return tx.must("remitos", r.id);
 }
 
+/** Despachos abiertos sin remito: no pueden llevar más de lo que la venta tiene pendiente (si no queda nada, se cancelan). */
+export function ajustarDespachosNP(tx: Tx, npId: string) {
+  const np = tx.must("notasPedido", npId);
+  for (const d of tx.get("despachos").filter((x) => x.notaPedidoId === npId && !x.remitoId && (x.estado === "ESPERA" || x.estado === "PREPARACION"))) {
+    const items = d.items.flatMap((i) => {
+      if (!i.itemNPId) return [i];
+      const l = np.items.find((x) => x.id === i.itemNPId);
+      const cantidad = Math.min(i.cantidad, l ? pendienteLinea(l) : 0);
+      return cantidad > 0.0005 ? [{ ...i, cantidad }] : [];
+    });
+    if (items.length === d.items.length && items.every((i, k) => i.cantidad === d.items[k].cantidad)) continue;
+    tx.patch("despachos", d.id, items.length ? { items } : { estado: "CANCELADO" });
+  }
+}
+
+/** Remito que se anula para emitirlo de nuevo corregido, con lo que le queda. */
+export interface RemitoARehacer {
+  viejo: Remito;
+  lineas: { itemId: string; cantidad: number }[];
+}
+
+/** Anula un remito y deshace lo que hizo: el stock vuelve a como estaba y la NP deja de figurar entregada. */
+function deshacerRemito(tx: Tx, r: Remito, motivo: string) {
+  if (r.estado === "HECHO") {
+    const vuelve = r.tipo !== "DEVOLUCION";
+    if (r.stockAplicado !== false)
+      for (const it of r.items)
+        if (it.cantidad > 0)
+          tx.movimiento({ productoId: it.productoId, depositoId: r.depositoId, tipo: vuelve ? "DEVOLUCION_CLIENTE" : r.acopioId ? "EGRESO_ACOPIO" : "EGRESO_VENTA", cantidad: it.cantidad, signo: vuelve ? 1 : -1, referenciaTipo: "REMITO", referenciaId: r.id, observacion: `Se anuló ${r.numero} para rehacerlo` });
+    if (r.notaPedidoId)
+      tx.patch("notasPedido", r.notaPedidoId, (np) => ({
+        ...np,
+        items: np.items.map((i) => {
+          const q = r.items.filter((x) => x.itemNPId === i.id).reduce((a, x) => a + x.cantidad, 0);
+          return q ? { ...i, entregados: r3(i.entregados + (vuelve ? -q : q)) } : i;
+        }),
+      }));
+  }
+  tx.patch("remitos", r.id, { estado: "ANULADO", comentario: [r.comentario, motivo].filter(Boolean).join(" · ") });
+  tx.auditar("Anuló remito para rehacerlo", "Remito", r.id, `${r.numero} · ${motivo}`);
+}
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** Remitos vigentes de una NP que llevaron mercadería: primero los abiertos y después del más nuevo al más viejo. */
+function remitosVigentes(tx: Tx, npId: string) {
+  return tx
+    .get("remitos")
+    .filter((r) => r.notaPedidoId === npId && (r.tipo === "VENTA" || r.tipo === "DESACOPIO") && r.estado !== "ANULADO")
+    .sort((a, b) => Number(a.estado === "HECHO") - Number(b.estado === "HECHO") || b.fecha.localeCompare(a.fecha) || b.creadoEn.localeCompare(a.creadoEn) || b.numero.localeCompare(a.numero));
+}
+
+/**
+ * Corrección de una venta: anula los remitos que llevan lo que se saca (`bajas`: cantidad por línea)
+ * y devuelve qué hay que volver a remitir de cada uno (`emitirRemitosRehechos`). Con
+ * `conDevoluciones`, también anula los remitos de devolución y descuenta lo devuelto de los remitos.
+ */
+export function anularRemitosParaRehacer(tx: Tx, npId: string, bajas: Map<string, number>, motivo: string, conDevoluciones = false): RemitoARehacer[] {
+  const resta = new Map(bajas);
+  const rds = conDevoluciones ? tx.get("remitos").filter((r) => r.notaPedidoId === npId && r.tipo === "DEVOLUCION" && r.estado === "HECHO") : [];
+  for (const rd of rds) for (const it of rd.items) if (it.itemNPId) resta.set(it.itemNPId, r3((resta.get(it.itemNPId) ?? 0) + it.cantidad));
+  const out: RemitoARehacer[] = [];
+  for (const r of remitosVigentes(tx, npId)) {
+    let toca = false;
+    const lineas = r.items.map((it) => {
+      const falta = (it.itemNPId && resta.get(it.itemNPId)) || 0;
+      const baja = Math.min(falta, it.cantidad);
+      if (baja > 0.0005) {
+        toca = true;
+        resta.set(it.itemNPId!, r3(falta - baja));
+      }
+      return { itemId: it.itemNPId ?? "", cantidad: r3(it.cantidad - baja) };
+    });
+    if (toca) out.push({ viejo: r, lineas: lineas.filter((l) => l.itemId && l.cantidad > 0.0005) });
+  }
+  if ([...resta.values()].some((q) => q > 0.0005)) throw new ErrorNegocio("Lo entregado no coincide con los remitos de la venta: registrá una devolución.");
+  for (const { viejo } of out) deshacerRemito(tx, viejo, motivo);
+  for (const rd of rds) deshacerRemito(tx, rd, motivo);
+  return out;
+}
+
+/**
+ * Emite los remitos corregidos (mismo estado que el que reemplazan). Lo que se `agrega` y sale del
+ * mismo depósito va en el mismo remito; si en ese depósito no se tocó ninguno, se rehace el último
+ * para que quede uno solo con todo.
+ */
+export function emitirRemitosRehechos(tx: Tx, npId: string, rehacer: RemitoARehacer[], agregar: { itemId: string; cantidad: number }[], motivo: string): Remito[] {
+  const lista = rehacer.map((x) => ({ ...x, lineas: [...x.lineas] }));
+  const np = () => tx.must("notasPedido", npId);
+  const sueltas: { itemId: string; cantidad: number }[] = [];
+  const mueveStock = (r: Remito) => r.estado === "HECHO" && r.stockAplicado !== false;
+  for (const g of porDeposito(np(), agregar.filter((l) => l.cantidad > 0.0005))) {
+    let destino = lista.find((x) => x.viejo.depositoId === g.depositoId && mueveStock(x.viejo));
+    if (!destino) {
+      const ultimo = remitosVigentes(tx, npId).find((r) => r.depositoId === g.depositoId && mueveStock(r) && !r.firmadoAdjuntoId);
+      if (ultimo) {
+        destino = { viejo: ultimo, lineas: ultimo.items.filter((i) => i.itemNPId).map((i) => ({ itemId: i.itemNPId!, cantidad: i.cantidad })) };
+        deshacerRemito(tx, ultimo, motivo);
+        lista.push(destino);
+      }
+    }
+    if (!destino) sueltas.push(...g.lineas);
+    else
+      for (const l of g.lineas) {
+        const ya = destino.lineas.find((x) => x.itemId === l.itemId);
+        if (ya) destino.lineas = destino.lineas.map((x) => (x === ya ? { ...x, cantidad: r3(x.cantidad + l.cantidad) } : x));
+        else destino.lineas.push(l);
+      }
+  }
+  const nuevos: Remito[] = [];
+  // De los más viejos a los más nuevos, para que la numeración siga el orden de las entregas.
+  for (const { viejo, lineas } of [...lista].reverse()) {
+    const rs = lineas.length ? crearRemitosNP(tx, npId, lineas, viejo.estado as "INICIAL" | "PICKING" | "HECHO", tx.ahora, { sinStock: viejo.estado === "HECHO" && viejo.stockAplicado === false }) : [];
+    for (const n of rs) {
+      const items = n.items.map((i) => {
+        const nroSerie = viejo.items.find((x) => x.itemNPId === i.itemNPId)?.nroSerie;
+        return nroSerie?.length ? { ...i, nroSerie } : i;
+      });
+      tx.patch("remitos", n.id, { items, comentario: viejo.comentario, direccionEntrega: viejo.direccionEntrega ?? n.direccionEntrega, contactoEntrega: viejo.contactoEntrega ?? n.contactoEntrega });
+      nuevos.push(tx.must("remitos", n.id));
+    }
+    if (rs.length) tx.patch("remitos", viejo.id, (r) => ({ ...r, comentario: `${r.comentario} · lo reemplaza ${rs.map((x) => x.numero).join(" y ")}` }));
+    // El despacho sigue con el remito nuevo (o se cancela si no quedó nada para entregar).
+    for (const d of tx.get("despachos").filter((x) => x.remitoId === viejo.id || x.id === viejo.despachoId)) {
+      const n = rs[0];
+      if (n) {
+        tx.patch("despachos", d.id, { remitoId: n.id, items: n.items.map((i) => ({ productoId: i.productoId, cantidad: i.cantidad, itemNPId: i.itemNPId })) });
+        tx.patch("remitos", n.id, { despachoId: d.id });
+      } else if (d.estado === "ESPERA" || d.estado === "PREPARACION") tx.patch("despachos", d.id, { estado: "CANCELADO" });
+    }
+  }
+  if (sueltas.length) nuevos.push(...crearRemitosNP(tx, npId, sueltas, "HECHO"));
+  return nuevos;
+}
+
 /** Factura de venta: F1 (letra A/B según condición de IVA) o F2 interna sin IVA. */
 export function crearFacturaVenta(
   tx: Tx,

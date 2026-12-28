@@ -2,6 +2,7 @@
 import { servicio } from "./base";
 
 export const generarRemito = servicio("generarRemito");
+export const rehacerRemitos = servicio("rehacerRemitos");
 export const retiroEnMostrador = servicio("retiroEnMostrador");
 export const iniciarPicking = servicio("iniciarPicking");
 export const marcarRemitoHecho = servicio("marcarRemitoHecho");

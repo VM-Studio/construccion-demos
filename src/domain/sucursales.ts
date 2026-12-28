@@ -5,6 +5,7 @@
  * transferencias y ajustes), así no hace falta leer el kardex completo.
  */
 import type { Comprobante, EstadoInicial, Producto, Sucursal } from "./types";
+import { ventaNeta } from "./ventas";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -131,7 +132,7 @@ export function resumenSucursal(db: Datos & Pick<EstadoInicial, "stock" | "produ
     depositos: deps.length,
     articulosConStock: stock.filter((s) => s.total > 0).length,
     valorStock: r2(stock.reduce((a, s) => a + s.valor, 0)),
-    ventas: r2(nps.reduce((a, n) => a + n.total, 0)),
+    ventas: r2(nps.reduce((a, n) => a + ventaNeta(n).total, 0)),
     cantidadVentas: nps.length,
     facturado: r2(facturas.reduce((a, c) => a + (c.tipo === "NOTA_CREDITO" ? -1 : 1) * c.total, 0)),
     // Lo cobrado de verdad (sin compensaciones de cuentas).

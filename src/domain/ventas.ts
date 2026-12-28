@@ -94,7 +94,26 @@ export function diasCondicionPago(c: string): number {
   return { CONTADO: 0, ANTICIPO: 0, CTA_CTE_15: 15, CTA_CTE_30: 30, CTA_CTE_60: 60 }[c] ?? 0;
 }
 
-/** Porcentaje despachado de un pedido (0..1). */
+/**
+ * La venta como quedó: sin lo devuelto (cantidades, importes y totales netos; las líneas devueltas
+ * por completo no figuran). Es lo que se imprime y lo que suman listados, reportes y margen. Una
+ * venta anulada se muestra como era.
+ */
+export function ventaNeta<T extends Pick<NotaPedido, "items" | "monto" | "iva" | "total" | "estado">>(np: T): T {
+  if (np.estado === "ANULADA" || !np.items.some((i) => (i.devueltos ?? 0) > 0)) return np;
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const items = np.items.flatMap<ItemNP>((i) => {
+    if (!i.devueltos) return [i];
+    const cantidad = r3(i.cantidad - i.devueltos);
+    if (cantidad < 0.0005) return [];
+    const f = cantidad / i.cantidad;
+    return [{ ...i, cantidad, devueltos: undefined, cantidadVenta: i.cantidadVenta ? r3(i.cantidadVenta * f) : i.cantidadVenta, subtotal: round2(i.subtotal * f) }];
+  });
+  const monto = round2(items.reduce((a, i) => a + i.subtotal, 0));
+  const f = np.monto > 0 ? monto / np.monto : 0;
+  return { ...np, items, monto, iva: round2(np.iva * f), total: round2(np.total * f) };
+}
+
 /** Porcentaje entregado de una nota de pedido (0..1), descontando devoluciones. */
 export function porcentajeEntregado(np: Pick<Pedido, "items">): number {
   const total = np.items.reduce((a, i) => a + i.cantidad - (i.devueltos ?? 0), 0);
@@ -129,6 +148,17 @@ export function facturadoPorLinea(np: Pick<NotaPedido, "id" | "items" | "comprob
     for (const fi of f.items) if (np.items.some((i) => i.id === fi.id)) out.set(fi.id, (out.get(fi.id) ?? 0) + fi.cantidad);
   }
   return out;
+}
+
+/**
+ * Factura que se puede corregir en el lugar al modificar la venta: la única de la venta, interna
+ * (F2), con sus líneas y hecha en este sistema. Una fiscal (F1) se corrige con nota de crédito.
+ */
+export function facturaCorregible(np: Pick<NotaPedido, "items" | "comprobanteIds">, comprobantes: Comprobante[]): Comprobante | undefined {
+  const fs = comprobantes.filter((c) => np.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO");
+  const f = fs.length === 1 ? fs[0] : undefined;
+  if (!f || f.circuito !== 2 || f.arcaEstado === "AUTORIZADO" || !f.items?.length || f.ventaML || f.observaciones?.startsWith("Emitida en otro sistema")) return undefined;
+  return f.items.every((i) => np.items.some((l) => l.id === i.id)) ? f : undefined;
 }
 
 /** Líneas de la NP (o parte de ellas) que todavía no se facturaron: lo agregado al modificar la venta. */

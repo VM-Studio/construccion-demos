@@ -78,7 +78,7 @@ export const facturarNotaPedido = z.tuple([id]);
 export const modificarVenta = z.tuple([
   id,
   z.object({ items: lista(itemNPInput), descuentoPct: porcentaje.optional(), observaciones: texto.optional(), motivoDevolucion: texto.optional() }),
-  z.object({ facturar: z.boolean().optional(), entregarAhora: z.boolean().optional() }).optional(),
+  z.object({ facturar: z.boolean().optional(), entregarAhora: z.boolean().optional(), corregir: z.boolean().optional() }).optional(),
 ]);
 export const registrarDevolucion = z.tuple([devolucionInput]);
 export const guardarCotizacion = z.tuple([cotizacionInput, id.optional()]);

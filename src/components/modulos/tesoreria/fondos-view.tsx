@@ -53,7 +53,7 @@ export function FondosView() {
   // Saldo actual de cada cuenta (el mismo que Tesorería y Caja).
   const saldoActual = (id: string): number => {
     const b = bancos.find((x) => x.id === id);
-    if (b) return saldoBanco(b, movsBanco, hoy);
+    if (b) return saldoBanco(b, movsBanco);
     if (id === CUENTA_EFECTIVO) return db.cajas.reduce((a, c) => a + saldoCaja(c.id, "ARS", db.movimientosCaja), 0);
     if (id === CUENTA_USD) return db.cajas.reduce((a, c) => a + saldoCaja(c.id, "USD", db.movimientosCaja), 0);
     return db.cheques.filter((c) => c.estado === "EN_CARTERA" && (id === CUENTA_ECHEQ ? c.tipo === "ECHEQ" : c.tipo !== "ECHEQ")).reduce((a, c) => a + c.importe, 0);

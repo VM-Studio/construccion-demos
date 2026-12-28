@@ -33,7 +33,12 @@ export interface MovBanco {
   manualId?: string;
   /** Cheque propio / eCheq que todavía no se debitó (fecha de cobro futura). */
   aDebitar?: boolean;
+  /** Fecha futura (ej. cheque depositado que se acredita más adelante): todavía no está en el saldo. */
+  futuro?: boolean;
 }
+
+/** Día en Argentina (UTC−3) de una fecha ISO. */
+const diaAR = (iso: string) => new Date(Date.parse(iso) - 3 * 3_600_000).toISOString().slice(0, 10);
 
 type Datos = Pick<EstadoInicial, "cobranzas" | "pagosProveedores" | "cheques" | "movimientosBanco" | "clientes" | "proveedores"> & { prestamos?: Prestamo[] };
 
@@ -84,12 +89,14 @@ export function movimientosDeBanco(db: Datos, bancoId?: string, hoy: string = ne
       out.push({ clave: `PRESTAMO:${p.id}:${c.numero}`, bancoId: p.bancoId, fecha: c.vencimiento, signo: -1, importe: r2(c.importe), concepto: `Cuota ${c.numero}/${p.cuotas.length} · ${p.descripcion}`, origen: "PRESTAMO", referenciaId: p.id, razonSocialId: p.razonSocialId, categoria: "Préstamos" });
     }
   }
+  const diaHoy = diaAR(hoy);
+  for (const m of out) if (!m.aDebitar && diaAR(m.fecha) > diaHoy) m.futuro = true;
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.clave.localeCompare(b.clave));
 }
 
-/** ¿El movimiento cuenta para el saldo? (después del saldo inicial y ya debitado). */
+/** ¿El movimiento cuenta para el saldo? (después del saldo inicial y ya debitado o acreditado). */
 function cuenta(b: Pick<Banco, "saldoInicialFecha">, m: MovBanco, hasta?: string) {
-  if (m.aDebitar) return false;
+  if (m.aDebitar || m.futuro) return false;
   if (b.saldoInicialFecha && m.fecha < b.saldoInicialFecha) return false;
   return !hasta || m.fecha <= hasta;
 }
@@ -116,7 +123,9 @@ export interface ResumenBanco {
   saldo: number;
   /** Cheques y eCheqs propios emitidos que todavía no se debitaron. */
   aDebitar: number;
-  /** Saldo esperado = saldo − lo que se va a debitar. */
+  /** Con fecha futura, sobre todo cheques depositados que todavía no se acreditaron (neto). */
+  aAcreditar: number;
+  /** Saldo esperado = saldo − lo que se va a debitar + lo que se va a acreditar. */
   esperado: number;
   ingresosPeriodo: number;
   egresosPeriodo: number;
@@ -126,13 +135,15 @@ export function resumenBancos(bancos: Banco[], movs: MovBanco[], desde?: string,
   return bancos.map((b) => {
     const propios = movs.filter((m) => m.bancoId === b.id);
     const aDebitar = r2(propios.filter((m) => m.aDebitar).reduce((a, m) => a + m.importe, 0));
+    const aAcreditar = r2(propios.filter((m) => m.futuro).reduce((a, m) => a + m.signo * m.importe, 0));
     const saldo = saldoBanco(b, movs);
-    const enPeriodo = propios.filter((m) => !m.aDebitar && (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta));
+    const enPeriodo = propios.filter((m) => !m.aDebitar && !m.futuro && (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta));
     return {
       banco: b,
       saldo,
       aDebitar,
-      esperado: r2(saldo - aDebitar),
+      aAcreditar,
+      esperado: r2(saldo - aDebitar + aAcreditar),
       ingresosPeriodo: r2(enPeriodo.filter((m) => m.signo === 1).reduce((a, m) => a + m.importe, 0)),
       egresosPeriodo: r2(enPeriodo.filter((m) => m.signo === -1).reduce((a, m) => a + m.importe, 0)),
     };
@@ -142,11 +153,12 @@ export function resumenBancos(bancos: Banco[], movs: MovBanco[], desde?: string,
 export interface ResumenTesoreria {
   bancos: number;
   aDebitar: number;
+  aAcreditar: number;
   cajasPesos: number;
   cajasDolares: number;
   /** Cheques de terceros en cartera (a depositar o endosar). */
   cartera: number;
-  /** Disponible esperado en pesos: bancos − a debitar + cajas en pesos + cheques en cartera. */
+  /** Disponible esperado en pesos: bancos − a debitar + a acreditar + cajas en pesos + cheques en cartera. */
   esperado: number;
 }
 
@@ -158,7 +170,8 @@ export function resumenTesoreria(bancos: ResumenBanco[], cajas: Caja[], movimien
   const cartera = r2(cheques.filter((c) => c.estado === "EN_CARTERA").reduce((a, c) => a + c.importe, 0));
   const b = total((r) => r.saldo);
   const d = total((r) => r.aDebitar);
-  return { bancos: b, aDebitar: d, cajasPesos, cajasDolares, cartera, esperado: r2(b - d + cajasPesos + cartera) };
+  const ac = total((r) => r.aAcreditar);
+  return { bancos: b, aDebitar: d, aAcreditar: ac, cajasPesos, cajasDolares, cartera, esperado: r2(b - d + ac + cajasPesos + cartera) };
 }
 
 /** Lo cobrado y pagado por razón social en un período (bancos + efectivo de recibos y pagos). */

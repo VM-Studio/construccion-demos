@@ -1,10 +1,10 @@
 import type { Circuito, Cliente, Comprobante, Cotizacion, DevolucionNP, FormaPagoVenta, ItemNP, ItemVenta, MedioCobro, ModalidadEntrega, Moneda, NotaPedido, OrigenVenta, Remito, Unidad } from "@/domain/types";
 import { pendienteLinea, precioCongelado, validarRetiro, retiradoAcopio, pagadoAcopio } from "@/domain/acopios";
-import { depositoSalida, precioNeto } from "@/domain/stock";
-import { calcularTotales, facturadoPorLinea, lineasPorFacturar } from "@/domain/ventas";
+import { depositoDeLinea, depositoSalida, precioNeto } from "@/domain/stock";
+import { calcularTotales, facturaCorregible, facturadoPorLinea, lineasPorFacturar } from "@/domain/ventas";
 import { cantidadExacta, esAlternativa, parteDeLinea, pesoKgDe } from "@/domain/unidades";
 import { numeroDocManual } from "@/domain/numeracion";
-import { PREFIJO_NC_ANULACION, saldoCliente } from "@/domain/cuentasCorrientes";
+import { PREFIJO_NC_ANULACION, estadoPorSaldo, saldoCliente } from "@/domain/cuentasCorrientes";
 import { buscarPorCuit, validarCUIT } from "@/domain/cuit";
 import { puede } from "@/domain/permisos";
 import { formatMoney } from "@/lib/format";
@@ -13,6 +13,8 @@ import { ErrorNegocio, ejecutar, exigir, r2 } from "../helpers";
 import {
   actualizarEstadoAcopio,
   actualizarEstadoNP,
+  ajustarDespachosNP,
+  anularRemitosParaRehacer,
   aplicarAComprobante,
   crearFacturaVenta,
   CLIENTE_MELI,
@@ -21,6 +23,8 @@ import {
   crearRemitosNP,
   desaplicarDeComprobante,
   disponible,
+  emitirRemitosRehechos,
+  type RemitoARehacer,
   type DatosClienteVenta,
   marcarHecho,
   pendienteSinRemito,
@@ -571,6 +575,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     }
     tx.insert("devoluciones", dp);
     actualizarEstadoNP(tx, np.id);
+    ajustarDespachosNP(tx, np.id);
     if (np.acopioId) actualizarEstadoAcopio(tx, np.acopioId);
     tx.auditar("Registró devolución", "DevolucionNP", dp.id, `${dp.numero} · ${formatMoney(-dp.monto)}${rds.map((r) => ` · ${r.numero}`).join("")}`);
     const ncFinal = dp.notaCreditoId ? tx.find("comprobantes", dp.notaCreditoId) : undefined;
@@ -583,7 +588,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
    * que se descuenta de la deuda o queda a favor). Devuelve los ítems en cantidades brutas (lo
    * vendido más lo devuelto), que es como se guardan en la nota de pedido.
    */
-  const devolverAlModificar = (tx: Tx, npId: string, data: ModificacionVenta) => {
+  const devolverAlModificar = (tx: Tx, npId: string, data: ModificacionVenta, sinDevolucion = false) => {
     const np = tx.must("notasPedido", npId);
     if (np.estado === "BORRADOR" || np.estado === "ANULADA") return { data, devolucion: undefined };
     if (!data.items.some((i) => i.productoId && i.cantidad > 0)) throw new ErrorNegocio("Dejá al menos un artículo. Para dejar sin efecto la venta usá Anular.");
@@ -592,7 +597,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       tx.get("remitos").filter((r) => r.notaPedidoId === np.id && (r.estado === "INICIAL" || r.estado === "PICKING")).reduce((a, r) => a + r.items.filter((x) => x.itemNPId === itemId).reduce((b, x) => b + x.cantidad, 0), 0);
     const r3 = (n: number) => Math.round(n * 1000) / 1000;
     const devolver: { itemId: string; cantidad: number }[] = [];
-    for (const prev of np.items) {
+    for (const prev of sinDevolucion ? [] : np.items) {
       const neto = r3(prev.cantidad - (prev.devueltos ?? 0));
       const deseado = data.items.find((i) => i.id === prev.id && i.productoId === prev.productoId && i.cantidad > 0)?.cantidad ?? 0;
       if (deseado >= neto - 1e-9) continue;
@@ -615,9 +620,60 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
     for (const prev of act.items)
       if ((prev.devueltos ?? 0) > 0 && !items.some((i) => i.id === prev.id && i.productoId === prev.productoId && i.cantidad > 0)) {
         items = items.filter((i) => i.id !== prev.id);
-        items.push({ id: prev.id, productoId: prev.productoId, obraId: prev.obraId, cantidad: prev.cantidad, precioUnitario: prev.precioUnitario, descuentoPct: prev.descuentoPct, unidadVenta: prev.unidadVenta, cantidadVenta: prev.cantidadVenta, observacion: prev.observacion });
+        // Corrección sin devolución: de la línea queda solo lo que ya se había devuelto antes.
+        const cantidad = sinDevolucion ? prev.devueltos! : prev.cantidad;
+        const cantidadVenta = prev.cantidadVenta && cantidad !== prev.cantidad ? r3((prev.cantidadVenta * cantidad) / prev.cantidad) : prev.cantidadVenta;
+        items.push({ id: prev.id, productoId: prev.productoId, obraId: prev.obraId, cantidad, precioUnitario: prev.precioUnitario, descuentoPct: prev.descuentoPct, unidadVenta: prev.unidadVenta, cantidadVenta, observacion: prev.observacion });
       }
     return { data: { ...data, items }, devolucion };
+  };
+
+  /** Libera `importe` de lo pagado de una factura: queda a favor del cliente (primero saldos aplicados, después los recibos más nuevos). */
+  const liberarPagos = (tx: Tx, f: Comprobante, importe: number, motivo: string) => {
+    let falta = importe;
+    for (const cr of tx.get("comprobantes").filter((c) => c.estado !== "ANULADO" && c.comprobanteOrigenId !== f.id && c.aplicadoA?.some((a) => a.comprobanteId === f.id))) {
+      if (falta < 0.01) break;
+      const ap = cr.aplicadoA!.find((a) => a.comprobanteId === f.id)!;
+      const imp = r2(Math.min(falta, ap.importe));
+      const aplicadoA = cr.aplicadoA!.map((a) => (a === ap ? { ...a, importe: r2(a.importe - imp) } : a)).filter((a) => a.importe > 0.009);
+      tx.patch("comprobantes", cr.id, { aplicadoA, saldoPendiente: r2(cr.saldoPendiente - imp), estado: aplicadoA.length ? "PARCIAL" : "PENDIENTE" });
+      falta = r2(falta - imp);
+    }
+    for (const cob of tx.get("cobranzas").filter((c) => !c.anulado && c.imputaciones.some((i) => i.comprobanteId === f.id)).sort((a, b) => b.fecha.localeCompare(a.fecha))) {
+      if (falta < 0.01) break;
+      const im = cob.imputaciones.find((i) => i.comprobanteId === f.id)!;
+      const imp = r2(Math.min(falta, im.importe));
+      tx.patch("cobranzas", cob.id, { imputaciones: cob.imputaciones.map((i) => (i === im ? { ...i, importe: r2(i.importe - imp) } : i)).filter((i) => i.importe > 0.009), saldoAFavor: r2((cob.saldoAFavor ?? 0) + imp) });
+      const base = `${cob.numero} (a favor por ${motivo}`;
+      const repetidos = tx.get("comprobantes").filter((c) => c.numero.startsWith(base)).length;
+      tx.insert("comprobantes", { id: newId("cmp"), tipo: "SALDO_A_FAVOR", circuito: cob.circuito, numero: `${base}${repetidos ? ` · ${repetidos + 1}` : ""})`, clienteId: cob.clienteId, sucursalId: cob.sucursalId, fecha: tx.ahora, subtotal: imp, iva: 0, total: imp, saldoPendiente: -imp, estado: "PENDIENTE", observaciones: `Pago de más al corregir ${f.numero}`, ...tx.meta() });
+      falta = r2(falta - imp);
+    }
+    if (falta > 0.01) throw new ErrorNegocio(`No se pudo reacomodar lo pagado de ${f.numero}: registrá una devolución.`);
+  };
+
+  /**
+   * Deja la factura interna igual a la venta corregida (mismo número). Si estaba pagada de más, la
+   * diferencia queda a favor del cliente; si falta, la factura queda con saldo.
+   */
+  const corregirFactura = (tx: Tx, npId: string, facturaId: string, conAgregados: boolean) => {
+    const np = tx.must("notasPedido", npId);
+    const f = tx.must("comprobantes", facturaId);
+    const antes = new Map(f.items!.map((i) => [i.id, i.cantidad]));
+    const lineas = np.items.map((i) => ({ i, cantidad: conAgregados ? i.cantidad : Math.min(i.cantidad, antes.get(i.id) ?? 0) })).filter((l) => l.cantidad > 0.0005);
+    if (!lineas.length) throw new ErrorNegocio("La factura quedaría sin artículos: marcá «Facturar lo agregado» o anulá la venta.");
+    const items: ItemVenta[] = lineas.map(({ i, cantidad }) => ({ id: i.id, productoId: i.productoId, obraId: i.obraId, cantidad, precioUnitario: i.precioUnitario, costoUnitarioSnapshot: i.costoUnitarioSnapshot, descuentoPct: i.descuentoPct ?? 0, unidadVenta: i.unidadVenta, cantidadVenta: parteDeLinea(cantidad, i, tx.find("productos", i.productoId)).enVenta, observacion: i.observacion }));
+    const completa = lineas.length === np.items.length && lineas.every((l) => Math.abs(l.cantidad - l.i.cantidad) < 0.0005);
+    const total = completa ? np.total : calcularTotales(paraTotales(tx, items), np.descuentoPct, 0).total;
+    const pagado = r2(f.total - f.saldoPendiente);
+    const exceso = r2(Math.max(0, pagado - total));
+    if (exceso > 0.009) liberarPagos(tx, f, exceso, `la modificación de ${np.numero}`);
+    const saldo = r2(total - (pagado - exceso));
+    tx.patch("comprobantes", f.id, { items, subtotal: total, iva: 0, total, saldoPendiente: saldo, estado: estadoPorSaldo(total, saldo) });
+    if (Math.abs(total - f.total) > 0.009) tx.auditar("Corrigió factura interna", "Comprobante", f.id, `${f.numero} · ${np.numero} · total ${formatMoney(f.total)} → ${formatMoney(total)}`);
+    // Lo que el cliente ya tenía a favor (o lo que se liberó) se descuenta solo de lo que debe.
+    const aplicado = saldo > 0.009 ? imputarSaldosAFavor(tx, np.clienteId, { deudaIds: [f.id] }) : exceso > 0.009 ? imputarSaldosAFavor(tx, np.clienteId) : 0;
+    return { numero: f.numero, antes: f.total, total, aFavor: r2(Math.max(0, exceso - (saldo > 0.009 ? 0 : aplicado))) || undefined, aplicado: aplicado || undefined, falta: r2(tx.must("comprobantes", f.id).saldoPendiente) || undefined };
   };
 
   /** Lo que se hace después de confirmar la NP en el mismo paso: remito, comprobante y cobro. */
@@ -969,23 +1025,73 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
       }),
 
     /**
+     * Rehacer el remito de una venta ya modificada o con devoluciones: anula los remitos y los de
+     * devolución y emite uno nuevo con lo que la venta tiene hoy. `incluirPendiente`: suma lo que
+     * falta entregar y tiene stock. No toca la factura ni la cuenta del cliente.
+     */
+    rehacerRemitos: (npId: string, opts: { incluirPendiente?: boolean } = {}) =>
+      ejecutar(get, set, (tx) => {
+        const np = tx.must("notasPedido", npId);
+        exigir(tx, np.origen === "ACOPIO" ? "acopios.editar" : "ventas.editar");
+        if (np.estado === "BORRADOR" || np.estado === "ANULADA") throw new ErrorNegocio("La nota de pedido no está confirmada.");
+        const motivo = `Remito rehecho (${np.numero})`;
+        // Lo que faltaba entregar, antes de anular nada.
+        const pendientes = opts.incluirPendiente ? np.items.map((i) => ({ itemId: i.id, productoId: i.productoId, depositoId: depositoDeLinea(np, i), cantidad: pendienteSinRemito(tx, np, i.id) })).filter((l) => l.cantidad > 0.0005) : [];
+        const usado = new Map<string, number>();
+        const agregar = pendientes.filter((l) => {
+          const k = `${l.productoId}|${l.depositoId}`;
+          const total = (usado.get(k) ?? 0) + l.cantidad;
+          if (total > tx.fisico(l.productoId, l.depositoId) + 1e-9) return false;
+          usado.set(k, total);
+          return true;
+        });
+        const rehacer = anularRemitosParaRehacer(tx, np.id, new Map(), motivo, true);
+        if (!rehacer.length && !agregar.length) throw new ErrorNegocio(pendientes.length ? "No hay stock de lo que falta entregar: el remito queda como está." : "El remito ya coincide con la venta: no hay nada para rehacer.");
+        const rs = emitirRemitosRehechos(tx, np.id, rehacer, agregar, motivo);
+        actualizarEstadoNP(tx, np.id);
+        ajustarDespachosNP(tx, np.id);
+        tx.auditar("Rehizo remito", "NotaPedido", np.id, [np.numero, rs.map((r) => r.numero).join(" y ") || "sin mercadería entregada"].join(" · "));
+        return { remitoId: rs[0]?.id, remitoNumero: rs.map((r) => r.numero).join(" y ") || undefined, sinStock: pendientes.length > agregar.length || undefined };
+      }),
+
+    /**
      * Modificar una venta ya confirmada: agregar líneas, subir cantidades o (si todavía no se
      * facturó ni entregó) cambiar precios, bajar cantidades o quitar líneas. Lo ya entregado, devuelto
      * o en un remito abierto no se puede bajar; lo facturado tampoco (eso va por Devolución → NC).
      * Si la venta estaba facturada, lo agregado se factura en un comprobante complementario. Lo que
      * no tiene disponible queda pendiente de entrega.
+     * `extras.corregir`: la venta estaba mal cargada (no es una devolución del cliente). Los remitos se
+     * anulan y salen de nuevo corregidos, sin remito de devolución, y la factura interna se corrige
+     * en el lugar; una fiscal sigue yendo con nota de crédito y complementaria.
      */
-    modificarVenta: (npId: string, data: ModificacionVenta, extras: { facturar?: boolean; entregarAhora?: boolean } = {}) =>
+    modificarVenta: (npId: string, data: ModificacionVenta, extras: { facturar?: boolean; entregarAhora?: boolean; corregir?: boolean } = {}) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, tx.must("notasPedido", npId).origen === "ACOPIO" ? "acopios.editar" : "ventas.editar");
-        const { data: datos, devolucion } = devolverAlModificar(tx, npId, data);
+        const previa = tx.must("notasPedido", npId);
+        if (previa.estado === "BORRADOR") throw new ErrorNegocio("Es un borrador: editalo desde la nota de pedido.");
+        if (previa.estado === "ANULADA") throw new ErrorNegocio("La venta está anulada: recuperala primero.");
+        const tieneFactura = tx.get("comprobantes").some((c) => previa.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO");
+        const corregible = extras.corregir ? facturaCorregible(previa, tx.get("comprobantes")) : undefined;
+        /** Corrección sin devolución ni nota de crédito: no hay factura o se corrige en el lugar. */
+        const enLugar = !!extras.corregir && (previa.origen === "ACOPIO" || !tieneFactura || !!corregible);
+        const motivoRemito = `Corrección de la venta ${previa.numero}`;
+        let rehacer: RemitoARehacer[] = [];
+        if (extras.corregir) {
+          if (!data.items.some((i) => i.productoId && i.cantidad > 0)) throw new ErrorNegocio("Dejá al menos un artículo. Para dejar sin efecto la venta usá Anular.");
+          const bajas = new Map<string, number>();
+          for (const l of previa.items) {
+            const remitido = l.entregados + pendienteLinea(l) - pendienteSinRemito(tx, previa, l.id);
+            const queda = data.items.find((i) => i.id === l.id && i.productoId === l.productoId && i.cantidad > 0)?.cantidad ?? 0;
+            if (queda < remitido - 0.0005) bajas.set(l.id, Math.round((remitido - queda) * 1000) / 1000);
+          }
+          if (bajas.size) rehacer = anularRemitosParaRehacer(tx, previa.id, bajas, motivoRemito);
+        }
+        const { data: datos, devolucion } = devolverAlModificar(tx, npId, data, enLugar);
         data = datos;
         const np = tx.must("notasPedido", npId);
-        if (np.estado === "BORRADOR") throw new ErrorNegocio("Es un borrador: editalo desde la nota de pedido.");
-        if (np.estado === "ANULADA") throw new ErrorNegocio("La venta está anulada: recuperala primero.");
         const u = tx.find("usuarios", tx.usuarioId);
         const comprobantes = tx.get("comprobantes");
-        const facturada = comprobantes.some((c) => np.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO");
+        const facturada = tieneFactura;
         const fact = facturadoPorLinea(np, comprobantes);
         const acopio = np.acopioId ? tx.must("acopios", np.acopioId) : undefined;
         const nombre = (pid: string) => tx.find("productos", pid)?.nombre ?? "El artículo";
@@ -997,7 +1103,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         for (const prev of np.items) {
           if (entrada.some((i) => i.id === prev.id && i.productoId === prev.productoId)) continue;
           if (prev.entregados > 0 || (prev.devueltos ?? 0) > 0) throw new ErrorNegocio(`${nombre(prev.productoId)} ya tiene entregas o devoluciones: no se puede quitar (usá Devolución).`);
-          if ((fact.get(prev.id) ?? 0) > 0) throw new ErrorNegocio(`${nombre(prev.productoId)} ya está facturado: para sacarlo registrá una devolución (genera nota de crédito).`);
+          if (!enLugar && (fact.get(prev.id) ?? 0) > 0) throw new ErrorNegocio(`${nombre(prev.productoId)} ya está facturado: para sacarlo registrá una devolución (genera nota de crédito).`);
           if (enRemitoAbierto(prev.id) > 0) throw new ErrorNegocio(`${nombre(prev.productoId)} está en un remito abierto: anulá o completá ese remito primero.`);
         }
         const nuevos = new Set<string>();
@@ -1016,7 +1122,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
             const minimo = prev.entregados + (prev.devueltos ?? 0) + enRemitoAbierto(prev.id);
             if (i.cantidad < minimo - 1e-9) throw new ErrorNegocio(`${nombre(i.productoId)}: ya hay ${minimo} entregado, devuelto o en remito; no se puede bajar de esa cantidad.`);
             const f = fact.get(prev.id) ?? 0;
-            if (f > 0) {
+            if (f > 0 && !enLugar) {
               if (i.cantidad < f - 1e-9) throw new ErrorNegocio(`${nombre(i.productoId)}: hay ${f} facturado; para bajar la cantidad registrá una devolución (genera nota de crédito).`);
               if (Math.abs(precio - prev.precioUnitario) > 0.004 || Math.abs(desc - (prev.descuentoPct ?? 0)) > 1e-9) throw new ErrorNegocio(`${nombre(i.productoId)} ya está facturado: no se puede cambiar el precio ni el descuento.`);
             }
@@ -1043,7 +1149,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
           };
         });
         const descGeneral = acopio ? 0 : (data.descuentoPct ?? np.descuentoPct);
-        if (facturada && Math.abs(descGeneral - np.descuentoPct) > 1e-9) throw new ErrorNegocio("La venta ya está facturada: no se puede cambiar el descuento general.");
+        if (facturada && !enLugar && Math.abs(descGeneral - np.descuentoPct) > 1e-9) throw new ErrorNegocio("La venta ya está facturada: no se puede cambiar el descuento general.");
         const monto = round2(items.reduce((a, i) => a + i.subtotal, 0));
         const t = calcularTotales(paraTotales(tx, items), descGeneral, acopio || np.circuito === 2 ? 0 : tx.config.ivaPct);
         const total = acopio ? monto : t.total;
@@ -1096,10 +1202,24 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
         }
         const antes = formatMoney(np.total);
         tx.auditar("Modificó venta", "NotaPedido", np.id, `${np.numero} · total ${antes} → ${formatMoney(total)}${sinStock.length ? ` · sin disponible: ${sinStock.map((p) => tx.find("productos", p)?.codigo).join(", ")}` : ""}`);
-        const out: { numero: string; facturaId?: string; facturaNumero?: string; remitoId?: string; remitoNumero?: string; sinStock?: string[]; porFacturar?: boolean; devolucion?: typeof devolucion } = { numero: np.numero, devolucion };
+        const out: { numero: string; facturaId?: string; facturaNumero?: string; remitoId?: string; remitoNumero?: string; remitoRehecho?: boolean; facturaCorregida?: ReturnType<typeof corregirFactura>; sinStock?: string[]; porFacturar?: boolean; devolucion?: typeof devolucion } = { numero: np.numero, devolucion };
         if (sinStock.length) out.sinStock = sinStock.map(nombre);
-        // Entregar ahora lo agregado que tiene stock.
-        if (extras.entregarAhora) {
+        if (extras.corregir) {
+          // Los remitos corregidos, con lo agregado que se lleva ahora en el mismo remito.
+          const act = tx.must("notasPedido", np.id);
+          const yaVan = (id: string) => rehacer.reduce((a, x) => a + x.lineas.filter((l) => l.itemId === id).reduce((b, l) => b + l.cantidad, 0), 0);
+          const agregar = extras.entregarAhora ? act.items.filter((i) => nuevos.has(i.id) && !sinStock.includes(i.productoId)).map((i) => ({ itemId: i.id, cantidad: Math.round((pendienteSinRemito(tx, act, i.id) - yaVan(i.id)) * 1000) / 1000 })).filter((l) => l.cantidad > 0) : [];
+          const anulados = () => tx.get("remitos").filter((r) => r.notaPedidoId === np.id && r.estado === "ANULADO").length;
+          const anuladosAntes = anulados();
+          const rs = emitirRemitosRehechos(tx, np.id, rehacer, agregar, motivoRemito);
+          out.remitoRehecho = rehacer.length > 0 || anulados() > anuladosAntes || undefined;
+          if (rs.length) {
+            out.remitoId = rs[0].id;
+            out.remitoNumero = rs.map((r) => r.numero).join(" y ");
+          }
+          actualizarEstadoNP(tx, np.id);
+        } else if (extras.entregarAhora) {
+          // Entregar ahora lo agregado que tiene stock.
           const act = tx.must("notasPedido", np.id);
           const lineas = act.items.filter((i) => nuevos.has(i.id) && !sinStock.includes(i.productoId)).map((i) => ({ itemId: i.id, cantidad: pendienteSinRemito(tx, act, i.id) })).filter((l) => l.cantidad > 0);
           if (lineas.length) {
@@ -1108,8 +1228,13 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
             out.remitoNumero = rs.map((r) => r.numero).join(" y ");
           }
         }
+        if (corregible) {
+          const conAgregados = extras.facturar !== false && puede(u, "ventas.facturar");
+          out.facturaCorregida = corregirFactura(tx, np.id, corregible.id, conAgregados);
+          if (lineasPorFacturar(tx.must("notasPedido", np.id), tx.get("comprobantes")).length) out.porFacturar = true;
+        }
         // Venta ya facturada: lo agregado va en un comprobante complementario.
-        if (facturada && !acopio && lineasPorFacturar(tx.must("notasPedido", np.id), tx.get("comprobantes")).length) {
+        else if (facturada && !acopio && lineasPorFacturar(tx.must("notasPedido", np.id), tx.get("comprobantes")).length) {
           if (extras.facturar !== false && puede(u, "ventas.facturar")) {
             const fac = facturarNP(tx, np.id);
             out.facturaId = fac.id;
@@ -1117,6 +1242,7 @@ export function crearSliceVentas(set: SetFn, get: GetFn) {
             imputarSaldosAFavor(tx, np.clienteId, { deudaIds: [fac.id] });
           } else out.porFacturar = true;
         }
+        ajustarDespachosNP(tx, np.id);
         if (acopio) actualizarEstadoAcopio(tx, acopio.id);
         return out;
       }),

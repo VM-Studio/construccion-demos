@@ -11,7 +11,7 @@ import { useDb, usePuede, useRentabilidadNP } from "@/store/selectors";
 import type { NotaPedido } from "@/domain/types";
 import { pendienteLinea, movimientosAcopio } from "@/domain/acopios";
 import { FORMA_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
-import { lineasPorFacturar, porcentajeEntregado } from "@/domain/ventas";
+import { lineasPorFacturar, porcentajeEntregado, ventaNeta } from "@/domain/ventas";
 import { PageHeader } from "@/components/shared/page-header";
 import { nombreRazonSocial } from "@/components/shared/multiempresa";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -40,6 +40,7 @@ import { ProgramarEntregaDialog, useFilasPendientes } from "./pendientes-tabla";
 import { lineasPendientes, depositoDeLinea, nombreSalida } from "@/domain/stock";
 import { presentarLinea, textoParte } from "@/lib/lineas";
 import { ModificarVentaDialog } from "./modificar-venta-dialog";
+import { RehacerRemito } from "./rehacer-remito";
 import { AvisoCompensacion } from "@/components/modulos/cuentas/compensacion-dialog";
 
 /** Saldo del acopio antes y después de una NP (según el detalle corrido). */
@@ -95,6 +96,8 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
   const devoluciones = db.devoluciones.filter((d) => d.notaPedidoId === np.id);
   const saldos = saldosDeNP(np, db);
   const abierta = np.estado !== "ANULADA";
+  // Lo que quedó vendido (sin lo devuelto): importes y totales.
+  const neta = ventaNeta(np);
   const lineasPend = React.useMemo(() => lineasPendientes([np], db.remitos), [np, db.remitos]);
   const filasPend = useFilasPendientes(lineasPend);
   const hayPendienteSinRemito = lineasPend.length > 0;
@@ -164,6 +167,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
               {puedeModificar && (
                 <Button variant="secondary" onClick={() => setModificar(true)}><Pencil /> Modificar</Button>
               )}
+              <RehacerRemito np={np} />
               {facturaACobrar && puedeCobrar && (
                 <Button variant="secondary" onClick={() => setCobrar(true)}><Wallet /> Registrar cobro</Button>
               )}
@@ -231,8 +235,9 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                     {np.items.map((i) => {
                       const p = prod(i.productoId);
                       const pend = np.estado === "ANULADA" ? 0 : pendienteLinea(i);
+                      const queda = neta.items.find((x) => x.id === i.id);
                       return (
-                        <tr key={i.id} className="h-10 border-t border-border">
+                        <tr key={i.id} className={cn("h-10 border-t border-border", !queda && "text-muted line-through")} title={queda ? undefined : "Quitado de la venta"}>
                           <td className="px-3 py-1.5"><span className="mr-1.5 font-mono text-[11px] text-muted">{p?.codigo}</span>{p?.nombre}{i.depositoId && i.depositoId !== np.depositoId && <Badge className="ml-1.5">Sale de {nombreSalida(i.depositoId, db)}</Badge>}{i.observacion && <span className="block text-[12px] text-muted">{i.observacion}</span>}</td>
                           <td className="px-3 text-[12px] text-muted">{db.obras.find((o) => o.id === i.obraId)?.nombre ?? "—"}</td>
                           <td className="px-3 text-right tnum">{presentarLinea(i, p).texto}</td>
@@ -240,7 +245,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                           <td className="px-3 text-right tnum text-muted">{textoParte(i.devueltos ?? 0, i, p)}</td>
                           <td className={cn("px-3 text-right font-medium tnum", pend > 0 && "text-warning")}>{textoParte(pend, i, p)}</td>
                           <td className="px-3 text-right tnum">{formatMoney(presentarLinea(i, p).precio)}{i.descuentoPct ? <span className="block text-[11px] text-muted">−{i.descuentoPct} %</span> : null}</td>
-                          <td className="px-3 text-right tnum">{formatMoney(i.subtotal)}</td>
+                          <td className="px-3 text-right tnum">{formatMoney(queda?.subtotal ?? 0)}</td>
                         </tr>
                       );
                     })}
@@ -310,14 +315,14 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
             <CardHeader><CardTitle>Resumen</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               <dl className="grid grid-cols-[1fr_auto] gap-y-1.5 text-[13px]">
-                <dt className="text-muted">Subtotal</dt><dd className="text-right tnum">{formatMoney(np.monto)}</dd>
-                {np.descuentoPct > 0 && (<><dt className="text-muted">Descuento {np.descuentoPct} %</dt><dd className="text-right tnum">− {formatMoney(np.monto * np.descuentoPct / 100)}</dd></>)}
-                {np.iva > 0 && (<><dt className="text-muted">IVA</dt><dd className="text-right tnum">{formatMoney(np.iva)}</dd></>)}
-                <dt className="border-t border-border pt-1.5 font-semibold">Total</dt><dd className="border-t border-border pt-1.5 text-right text-[16px] font-semibold tnum">{formatMoney(np.total)}</dd>
+                <dt className="text-muted">Subtotal</dt><dd className="text-right tnum">{formatMoney(neta.monto)}</dd>
+                {np.descuentoPct > 0 && (<><dt className="text-muted">Descuento {np.descuentoPct} %</dt><dd className="text-right tnum">− {formatMoney(neta.monto * np.descuentoPct / 100)}</dd></>)}
+                {np.iva > 0 && (<><dt className="text-muted">IVA</dt><dd className="text-right tnum">{formatMoney(neta.iva)}</dd></>)}
+                <dt className="border-t border-border pt-1.5 font-semibold">Total</dt><dd className="border-t border-border pt-1.5 text-right text-[16px] font-semibold tnum">{formatMoney(neta.total)}</dd>
                 {np.moneda === "USD" && (
                   np.tipoCambioAplicado ? (
                     <>
-                      <dt className="text-muted">Total en USD</dt><dd className="text-right font-medium tnum">{formatUSD(aDolares(np.total, np.tipoCambioAplicado))}</dd>
+                      <dt className="text-muted">Total en USD</dt><dd className="text-right font-medium tnum">{formatUSD(aDolares(neta.total, np.tipoCambioAplicado))}</dd>
                       <dt className="col-span-2 text-[11px] text-muted">{textoTipoCambioAplicado(np.tipoCambioAplicado, np.tipoCambioFecha, null)}</dt>
                     </>
                   ) : (
@@ -467,10 +472,13 @@ export function DevolucionDialog({ np, open, onOpenChange }: { np: NotaPedido; o
 }
 
 /** Vista imprimible de la nota de pedido (con saldo anterior/posterior si es de acopio). */
-export function NotaPedidoDocumento({ np }: { np: NotaPedido }) {
+export function NotaPedidoDocumento({ np: bruta }: { np: NotaPedido }) {
   const db = useDb();
+  // Se imprime la venta como quedó: sin los artículos quitados o devueltos.
+  const np = ventaNeta(bruta);
   const c = db.clientes.find((x) => x.id === np.clienteId);
-  const saldos = saldosDeNP(np, db);
+  const corrido = saldosDeNP(bruta, db);
+  const saldos = corrido && { ...corrido, despues: Math.round((corrido.antes - np.monto) * 100) / 100 };
   const obras = [...new Set(np.items.map((i) => db.obras.find((o) => o.id === i.obraId)?.nombre).filter(Boolean))].join(" · ");
   // NP en USD: importes guardados en pesos, impresos en dólares al tipo de cambio aplicado.
   const tc = np.tipoCambioAplicado;

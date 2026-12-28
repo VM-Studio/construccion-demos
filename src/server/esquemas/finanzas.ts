@@ -77,6 +77,7 @@ export const registrarArqueo = z.tuple([
 export const registrarMovimientoBanco = z.tuple([
   z.object({ bancoId: ref, fecha, tipo: z.enum(["INGRESO", "EGRESO"]), importe: monto, concepto: texto, categoria: texto.optional(), razonSocialId: ref.optional(), observaciones: texto.optional() }),
 ]);
+export const ajustarSaldoBanco = z.tuple([id, z.object({ saldo: monto, modo: z.enum(["INICIAL", "AJUSTE"]), motivo: texto.optional() })]);
 export const transferenciaTesoreria = z.tuple([
   z.object({ tipo: z.enum(["TRANSFERENCIA", "DEPOSITO", "EXTRACCION"]), fecha, importe: monto, origenBancoId: ref.optional(), destinoBancoId: ref.optional(), cajaId: ref.optional(), razonSocialId: ref.optional(), concepto: texto.optional() }),
 ]);

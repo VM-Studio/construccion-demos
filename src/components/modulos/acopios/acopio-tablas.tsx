@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { formatDate, formatMoney, formatPrecio, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const th = "h-9 px-2 text-left font-medium whitespace-nowrap";
@@ -94,7 +94,7 @@ export function MovimientosAcopio({ acopio, accionVacio }: { acopio: Acopio; /**
                         ))}
                       </td>
                       <td className="px-2 py-1.5 font-mono text-[11px] text-muted">{l.facturas.join(", ")}</td>
-                      <td className="whitespace-nowrap px-2 py-1.5 text-right tnum">{formatMoney(l.precio)}</td>
+                      <td className="whitespace-nowrap px-2 py-1.5 text-right tnum">{formatPrecio(l.precio)}</td>
                       <td className="whitespace-nowrap px-2 py-1.5 text-right tnum">{formatMoney(l.subtotal)}</td>
                       <td className="whitespace-nowrap px-2 py-1.5 text-right font-medium tnum">{formatMoney(l.saldoDisponible)}</td>
                     </tr>
@@ -162,7 +162,7 @@ export function ArticulosAcopio({ acopio }: { acopio: Acopio }) {
                 <tr key={f.productoId} className="border-t border-border">
                   <td className="px-2 py-1.5 font-mono text-[11.5px]">{f.codigo}</td>
                   <td className="px-2 py-1.5">{f.articulo}</td>
-                  <td className="px-2 py-1.5 text-right tnum">{formatMoney(f.precio)}</td>
+                  <td className="px-2 py-1.5 text-right tnum">{formatPrecio(f.precio)}</td>
                   <td className="px-2 py-1.5 text-right tnum">{formatNumber(f.cantidad, 3)}</td>
                   <td className="px-2 py-1.5 text-right tnum">{formatNumber(f.bajas, 3)}</td>
                   <td className={cn("px-2 py-1.5 text-right font-medium tnum", f.saldo < 0 && "text-ink")}>{f.saldo.toFixed(3).replace(".", ",")}</td>

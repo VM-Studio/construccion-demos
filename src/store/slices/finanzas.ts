@@ -48,7 +48,7 @@ export function registrarCobro(tx: Tx, data: CobranzaInput, interno: { compensac
   const total = r2(medios.reduce((a, m) => a + m.importe, 0));
   const imputaciones = data.imputaciones.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
   const imputado = r2(imputaciones.reduce((a, i) => a + i.importe, 0));
-  if (imputado > total + 0.01) throw new ErrorNegocio("Lo imputado supera el total recibido.");
+  if (imputado > total + 0.005) throw new ErrorNegocio("Lo imputado supera el total recibido.");
   const cliente = tx.must("clientes", data.clienteId);
   const sucursalId = data.sucursalId ?? cliente.sucursalPreferidaId;
   const previo = interno.existente;
@@ -137,7 +137,7 @@ const medios = mediosMultiempresa(tx, normalizarMedios(data.medios, false, inter
 const total = r2(medios.reduce((a, m) => a + m.importe, 0));
 const imputaciones = data.imputaciones.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
 const imputado = r2(imputaciones.reduce((a, i) => a + i.importe, 0));
-if (imputado > total + 0.01) throw new ErrorNegocio("Lo imputado a facturas supera el total pagado.");
+if (imputado > total + 0.005) throw new ErrorNegocio("Lo imputado a facturas supera el total pagado.");
 // Lo que no se imputa a facturas es un pago a cuenta: queda a favor con el proveedor.
 const saldoAFavor = r2(total - imputado);
 const prov = tx.must("proveedores", data.proveedorId);
@@ -175,6 +175,7 @@ tx.insert("pagosProveedores", op);
 for (const i of imputaciones) {
   const c = tx.must("comprobantes", i.comprobanteId);
   if (c.proveedorId !== prov.id) throw new ErrorNegocio("Hay comprobantes de otro proveedor en la imputación.");
+    if (!interno.compensacion && c.circuito !== data.circuito) throw new ErrorNegocio(`La factura ${c.numero} es de otro circuito: pagala con una orden de pago de ese circuito.`);
   aplicarAComprobante(tx, i.comprobanteId, i.importe);
   if (c.acopioProveedorId) {
     const acp = tx.must("acopiosProveedor", c.acopioProveedorId);
@@ -364,7 +365,7 @@ export function aplicarCredito(tx: Tx, creditoId: string, imputaciones: Imputaci
   const imps = imputaciones.filter((i) => i.importe > 0).map((i) => ({ ...i, importe: r2(i.importe) }));
   if (!imps.length) throw new ErrorNegocio("Indicá a qué factura aplicar el saldo.");
   const total = r2(imps.reduce((a, i) => a + i.importe, 0));
-  if (total > -cr.saldoPendiente + 0.01) throw new ErrorNegocio(`Solo hay ${formatMoney(-cr.saldoPendiente)} a favor para aplicar.`);
+  if (total > -cr.saldoPendiente + 0.005) throw new ErrorNegocio(`Solo hay ${formatMoney(-cr.saldoPendiente)} a favor para aplicar.`);
   for (const i of imps) {
     const f = tx.must("comprobantes", i.comprobanteId);
     if ((f.clienteId ?? f.proveedorId) !== (cr.clienteId ?? cr.proveedorId)) throw new ErrorNegocio("La factura es de otra cuenta.");

@@ -1,3 +1,4 @@
+import { round2 } from "@/lib/redondeo";
 import type { EstadoInicial } from "./types";
 import { movimientosAcopio, pendienteLinea, saldoDisponible } from "./acopios";
 import { pendienteRetirar } from "./acopiosProveedor";
@@ -90,7 +91,7 @@ export function verificarIntegridad(db: EstadoInicial): ResultadoIntegridad {
         if (!forzados.has(k)) errores.push(`${nombreProd.get(s.productoId)} en ${nombreDep.get(s.depositoId)}: disponible ${disp} sin venta forzada auditada`);
       }
     }
-    const total = lineas.reduce((a, l) => a + l.pendiente * l.precio, 0);
+    const total = lineas.reduce((a, l) => a + l.importe, 0);
     chequeos.push({ nombre: "Disponible = físico − pendiente − reservado (nunca negativo salvo forzados)", ok: !errores.length, detalle: `${lineas.length} líneas pendientes por $ ${Math.round(total).toLocaleString("es-AR")} · ${negativos} posiciones negativas`, errores });
   }
 
@@ -117,7 +118,7 @@ export function verificarIntegridad(db: EstadoInicial): ResultadoIntegridad {
       const np = db.notasPedido.filter((n) => n.acopioId === a.id && n.estado !== "ANULADA" && n.estado !== "BORRADOR").reduce((s, n) => s + n.monto, 0);
       const dp = db.devoluciones.filter((d) => d.acopioId === a.id).reduce((s, d) => s + d.monto, 0);
       const acd = db.ajustesAcopio.filter((x) => x.acopioId === a.id).reduce((s, x) => s + x.monto, 0);
-      const esperado = Math.round((a.importe - np - dp + acd) * 100) / 100;
+      const esperado = round2(a.importe - np - dp + acd);
       const saldo = saldoDisponible(a, db.notasPedido, db.devoluciones, db.ajustesAcopio);
       if (Math.abs(esperado - saldo) > EPS) errores.push(`${a.numero}: saldo ${saldo} ≠ importe − NP + DP + ACD ${esperado}`);
       const grupos = movimientosAcopio(a, db.notasPedido, db.devoluciones, db.ajustesAcopio, db);

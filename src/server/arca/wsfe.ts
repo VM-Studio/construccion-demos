@@ -5,6 +5,7 @@
  * SOAP con fetch + fast-xml-parser, igual que el padrón. `armarFECAESolicitar` y
  * `leerRespuestaCAE` son puras para poder probarlas sin red.
  */
+import { round2 } from "@/lib/redondeo";
 import { XMLParser } from "fast-xml-parser";
 import type { CondicionIVA } from "@/domain/types";
 import { type ConfigArca, ErrorArca, errorDesdeFault, URLS } from "./config";
@@ -48,7 +49,7 @@ export function fechaDesdeArca(f: string | undefined | null): string | undefined
   return /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : undefined;
 }
 
-const imp = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
+const imp = (n: number) => (round2(n)).toFixed(2);
 
 /** Alícuota de IVA según la proporción iva/neto: 21 % (5) por defecto, 10,5 % (4), 27 % (6), 0 % (3). */
 export function alicuotaIva(neto: number, iva: number): number {
@@ -90,8 +91,8 @@ const envolver = (cuerpo: string) => `<soapenv:Envelope xmlns:soapenv="http://sc
 
 /** Sobre SOAP de FECAESolicitar para un comprobante. */
 export function armarFECAESolicitar(t: { token: string; sign: string }, cuitEmisor: string, s: SolicitudCAE): string {
-  const neto = Math.round(s.neto * 100) / 100;
-  const iva = Math.round(s.iva * 100) / 100;
+  const neto = round2(s.neto);
+  const iva = round2(s.iva);
   // El total tiene que ser exactamente la suma de los importes informados.
   const total = neto + iva;
   const asoc = s.asociados?.length

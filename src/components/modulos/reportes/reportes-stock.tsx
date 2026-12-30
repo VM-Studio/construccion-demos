@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 
 import { useMovimientos } from "@/lib/datos/hooks";
 import * as React from "react";
@@ -27,7 +28,7 @@ import { aDolares, formatUSD, fuenteLabel, useTipoCambio, type Vigente } from "@
 
 /** "USD 1,2M" / "USD 850k" (KPIs) o "USD 12.345". */
 export function formatUSDCompacto(n: number, compact?: boolean): string {
-  if (!compact) return formatUSD(n, { decimals: false });
+  if (!compact) return formatUSD(n);
   const a = Math.abs(n);
   const s = n < 0 ? "−" : "";
   if (a >= 1_000_000) return `${s}USD ${formatNumber(a / 1_000_000, 1)}M`;
@@ -75,17 +76,17 @@ export function ReporteValorizacion() {
   const t = filas.reduce((a, f) => ({ prom: a.prom + f.prom, ult: a.ult + f.ult, venta: a.venta + f.venta }), { prom: 0, ult: 0, venta: 0 });
   const porRubro = db.rubros.map((r) => {
     const fs = filas.filter((f) => f.p.rubroId === r.id);
-    return { clave: r.nombre, ...Object.fromEntries(deps.map((d) => [d.id, Math.round(fs.reduce((a, f) => a + f.porDep[d.id], 0))])) };
+    return { clave: r.nombre, ...Object.fromEntries(deps.map((d) => [d.id, round2(fs.reduce((a, f) => a + f.porDep[d.id], 0))])) };
   });
   const columnas: Column<F>[] = [
     { key: "p", header: "Producto", footer: "Total", sortable: true, sortValue: (f) => f.p.codigo, cell: (f) => <span className="block min-w-[200px]"><span className="mr-1.5 whitespace-nowrap font-mono text-[11px] text-muted">{f.p.codigo}</span>{f.p.nombre}</span> },
     { key: "r", header: "Rubro", hideOnMobile: true, cell: (f) => <span className="whitespace-nowrap text-muted">{db.rubros.find((r) => r.id === f.p.rubroId)?.nombre}</span> },
     { key: "q", header: "Físico", align: "right", cell: (f) => <span className="tnum">{formatNumber(f.fis)} {unidadCorta(f.p.unidad)}</span> },
-    ...deps.map((d) => ({ key: d.id, header: d.nombre.replace("Depósito ", "Dep. "), align: "right" as const, footer: <span className="tnum">{m(filas.reduce((a, f) => a + f.porDep[d.id], 0), { decimals: false })}</span>, cell: (f: F) => <span className="tnum text-muted">{m(f.porDep[d.id], { decimals: false })}</span> })),
-    { key: "prom", header: "A costo promedio", align: "right", footer: <span className="tnum text-accent">{m(t.prom, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.prom, cell: (f) => <span className="font-medium tnum">{m(f.prom, { decimals: false })}</span> },
-    { key: "ult", header: "A costo último", align: "right", footer: <span className="tnum">{m(t.ult, { decimals: false })}</span>, cell: (f) => <span className="tnum">{m(f.ult, { decimals: false })}</span> },
-    { key: "dif", header: "Diferencia", align: "right", footer: <span className="tnum">{m(t.ult - t.prom, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.ult - f.prom, cell: (f) => <span className={cn("tnum", f.ult - f.prom > 0 ? "text-danger" : f.ult - f.prom < 0 ? "text-success" : "text-muted")}>{m(f.ult - f.prom, { decimals: false })}</span> },
-    { key: "v", header: "A precio de venta", align: "right", footer: <span className="tnum">{m(t.venta, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.venta, cell: (f) => <span className="tnum">{m(f.venta, { decimals: false })}</span> },
+    ...deps.map((d) => ({ key: d.id, header: d.nombre.replace("Depósito ", "Dep. "), align: "right" as const, footer: <span className="tnum">{m(filas.reduce((a, f) => a + f.porDep[d.id], 0))}</span>, cell: (f: F) => <span className="tnum text-muted">{m(f.porDep[d.id])}</span> })),
+    { key: "prom", header: "A costo promedio", align: "right", footer: <span className="tnum text-accent">{m(t.prom)}</span>, sortable: true, sortValue: (f) => f.prom, cell: (f) => <span className="font-medium tnum">{m(f.prom)}</span> },
+    { key: "ult", header: "A costo último", align: "right", footer: <span className="tnum">{m(t.ult)}</span>, cell: (f) => <span className="tnum">{m(f.ult)}</span> },
+    { key: "dif", header: "Diferencia", align: "right", footer: <span className="tnum">{m(t.ult - t.prom)}</span>, sortable: true, sortValue: (f) => f.ult - f.prom, cell: (f) => <span className={cn("tnum", f.ult - f.prom > 0 ? "text-danger" : f.ult - f.prom < 0 ? "text-success" : "text-muted")}>{m(f.ult - f.prom)}</span> },
+    { key: "v", header: "A precio de venta", align: "right", footer: <span className="tnum">{m(t.venta)}</span>, sortable: true, sortValue: (f) => f.venta, cell: (f) => <span className="tnum">{m(f.venta)}</span> },
   ];
   return (
     <ReporteLayout
@@ -111,8 +112,8 @@ export function ReporteValorizacion() {
       grafico={<BarrasAgrupadasChart data={porRubro} series={deps.map((d, i) => ({ key: d.id, nombre: d.nombre, color: i ? COLORES.barra : COLORES.barraAlt }))} />}
       exportar={() => ({
         head: ["Código", "Producto", "Rubro", "Físico", "Unidad", ...deps.map((d) => `${d.nombre} (costo prom.)`), "A costo promedio", "A costo último", "Diferencia", "A precio de venta"],
-        rows: filas.map((f) => [f.p.codigo, f.p.nombre, db.rubros.find((r) => r.id === f.p.rubroId)?.nombre, f.fis, f.p.unidad, ...deps.map((d) => Math.round(f.porDep[d.id])), Math.round(f.prom), Math.round(f.ult), Math.round(f.ult - f.prom), Math.round(f.venta)]),
-        foot: ["Total", "", "", "", "", ...deps.map((d) => Math.round(filas.reduce((a, f) => a + f.porDep[d.id], 0))), Math.round(t.prom), Math.round(t.ult), Math.round(t.ult - t.prom), Math.round(t.venta)],
+        rows: filas.map((f) => [f.p.codigo, f.p.nombre, db.rubros.find((r) => r.id === f.p.rubroId)?.nombre, f.fis, f.p.unidad, ...deps.map((d) => round2(f.porDep[d.id])), round2(f.prom), round2(f.ult), round2(f.ult - f.prom), round2(f.venta)]),
+        foot: ["Total", "", "", "", "", ...deps.map((d) => round2(filas.reduce((a, f) => a + f.porDep[d.id], 0))), round2(t.prom), round2(t.ult), round2(t.ult - t.prom), round2(t.venta)],
       })}
     >
       <DataTable rows={filas} columns={columnas} getRowId={(f) => f.p.id} searchText={(f) => `${f.p.codigo} ${f.p.nombre}`} initialSort={{ key: "prom", dir: "desc" }} showFooter pageSize={100} empty={{ titulo: "Sin stock para valorizar", descripcion: "Sale del stock físico de cada artículo a costo promedio, costo último y precio de venta. El stock nace de los ingresos de mercadería y del inventario inicial." }} />
@@ -154,12 +155,12 @@ export function ReporteDeudaMercaderia() {
     { key: "cli", header: "Cliente", footer: "Total", sortable: true, sortValue: (f) => f.cliente?.razonSocial ?? "", cell: (f) => <span className="block min-w-[140px]">{f.cliente?.nombreFantasia ?? f.cliente?.razonSocial}</span> },
     { key: "aco", header: "Acopio", cell: (f) => <span className="whitespace-nowrap font-mono text-[12px]">{f.r.acopio.numero}</span> },
     { key: "ob", header: "Obras", cell: (f) => <span className="block min-w-[160px] text-muted">{f.obras}</span> },
-    { key: "im", header: "Importe", align: "right", footer: <span className="tnum">{formatMoney(t.i, { decimals: false })}</span>, cell: (f) => <span className="tnum">{formatMoney(f.r.acopio.importe, { decimals: false })}</span> },
-    { key: "re", header: "Retirado", align: "right", cell: (f) => <span className="tnum">{formatMoney(f.r.retirado, { decimals: false })}</span> },
-    { key: "sa", header: "Saldo disponible", align: "right", footer: <span className="tnum text-accent">{formatMoney(t.s, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.r.saldo, cell: (f) => <span className="font-medium tnum">{formatMoney(f.r.saldo)}</span> },
-    { key: "pe", header: "Retirado sin entregar", align: "right", footer: <span className="tnum">{formatMoney(t.p, { decimals: false })}</span>, cell: (f) => <span className="tnum">{formatMoney(f.r.pendienteEntrega, { decimals: false })}</span> },
-    { key: "to", header: "Pendiente de entrega", align: "right", sortable: true, sortValue: (f) => f.r.porEntregar, footer: <span className="tnum">{formatMoney(t.d, { decimals: false })}</span>, cell: (f) => <span className="font-medium tnum">{formatMoney(f.r.porEntregar, { decimals: false })}</span> },
-    { key: "ex", header: "Exposición", align: "right", footer: <span className={cn("tnum", t.e > 0 ? "text-danger" : "text-success")}>{formatMoney(t.e, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.exposicion, cell: (f) => <span className={cn("tnum", f.exposicion > 0 ? "text-danger" : "text-muted")} title={`Lista hoy ${formatPercent(f.ratio - 1, { signo: true })} vs congelada`}>{formatMoney(f.exposicion, { decimals: false })}</span> },
+    { key: "im", header: "Importe", align: "right", footer: <span className="tnum">{formatMoney(t.i)}</span>, cell: (f) => <span className="tnum">{formatMoney(f.r.acopio.importe)}</span> },
+    { key: "re", header: "Retirado", align: "right", cell: (f) => <span className="tnum">{formatMoney(f.r.retirado)}</span> },
+    { key: "sa", header: "Saldo disponible", align: "right", footer: <span className="tnum text-accent">{formatMoney(t.s)}</span>, sortable: true, sortValue: (f) => f.r.saldo, cell: (f) => <span className="font-medium tnum">{formatMoney(f.r.saldo)}</span> },
+    { key: "pe", header: "Retirado sin entregar", align: "right", footer: <span className="tnum">{formatMoney(t.p)}</span>, cell: (f) => <span className="tnum">{formatMoney(f.r.pendienteEntrega)}</span> },
+    { key: "to", header: "Pendiente de entrega", align: "right", sortable: true, sortValue: (f) => f.r.porEntregar, footer: <span className="tnum">{formatMoney(t.d)}</span>, cell: (f) => <span className="font-medium tnum">{formatMoney(f.r.porEntregar)}</span> },
+    { key: "ex", header: "Exposición", align: "right", footer: <span className={cn("tnum", t.e > 0 ? "text-danger" : "text-success")}>{formatMoney(t.e)}</span>, sortable: true, sortValue: (f) => f.exposicion, cell: (f) => <span className={cn("tnum", f.exposicion > 0 ? "text-danger" : "text-muted")} title={`Lista hoy ${formatPercent(f.ratio - 1, { signo: true })} vs congelada`}>{formatMoney(f.exposicion)}</span> },
     { key: "ve", header: "Vence", sortable: true, sortValue: (f) => f.r.acopio.fechaVencimiento, cell: (f) => <span className={cn("whitespace-nowrap", f.r.diasParaVencer < 0 ? "font-medium text-danger" : f.r.diasParaVencer <= 30 ? "font-medium text-warning" : "text-muted")}>{formatDate(f.r.acopio.fechaVencimiento)}</span> },
   ];
   return (
@@ -176,11 +177,11 @@ export function ReporteDeudaMercaderia() {
         </>
       }
       graficoTitulo="Pendiente de entrega por cliente"
-      grafico={<BarrasAgrupadasChart data={[...porCliente.entries()].sort((a, b) => b[1] - a[1]).map(([clave, v]) => ({ clave, deuda: Math.round(v) }))} series={[{ key: "deuda", nombre: "Deuda de mercadería", color: COLORES.acento }]} />}
+      grafico={<BarrasAgrupadasChart data={[...porCliente.entries()].sort((a, b) => b[1] - a[1]).map(([clave, v]) => ({ clave, deuda: round2(v) }))} series={[{ key: "deuda", nombre: "Deuda de mercadería", color: COLORES.acento }]} />}
       exportar={() => ({
         head: ["Cliente", "Acopio", "Circuito", "Obras", "Importe", "Retirado", "Saldo disponible", "Retirado sin entregar", "Pendiente de entrega", "Exposición", "Vencimiento"],
-        rows: filas.map((f) => [f.cliente?.razonSocial, f.r.acopio.numero, `AC${f.r.acopio.circuito}`, f.obras, Math.round(f.r.acopio.importe), Math.round(f.r.retirado), Math.round(f.r.saldo * 100) / 100, Math.round(f.r.pendienteEntrega), Math.round(f.r.porEntregar), Math.round(f.exposicion), formatDate(f.r.acopio.fechaVencimiento)]),
-        foot: ["Total", "", "", "", Math.round(t.i), "", Math.round(t.s), Math.round(t.p), Math.round(t.d), Math.round(t.e), ""],
+        rows: filas.map((f) => [f.cliente?.razonSocial, f.r.acopio.numero, `AC${f.r.acopio.circuito}`, f.obras, round2(f.r.acopio.importe), round2(f.r.retirado), round2(f.r.saldo), round2(f.r.pendienteEntrega), round2(f.r.porEntregar), round2(f.exposicion), formatDate(f.r.acopio.fechaVencimiento)]),
+        foot: ["Total", "", "", "", round2(t.i), "", round2(t.s), round2(t.p), round2(t.d), round2(t.e), ""],
       })}
     >
       <DataTable rows={filas} columns={columnas} getRowId={(f) => f.id} searchText={(f) => `${f.cliente?.razonSocial} ${f.r.acopio.numero} ${f.obras}`} rowHref={(f) => `/acopios/${f.id}`} initialSort={{ key: "sa", dir: "desc" }} showFooter pageSize={50} empty={{ titulo: "No hay acopios con saldo", descripcion: "Sale de los acopios de clientes: lo que pagaron y todavía no retiraron es mercadería que les debemos." }} />
@@ -290,7 +291,7 @@ export function ReporteMovimientos() {
           head: ["Fecha", "Código", "Producto", "Depósito", "Tipo", "Cantidad", "Costo unitario", "Valor"],
           rows: movs.map((m) => {
             const p = db.productos.find((x) => x.id === m.productoId);
-            return [formatDate(m.fecha, "dd/MM/yyyy HH:mm"), p?.codigo, p?.nombre, db.depositos.find((d) => d.id === m.depositoId)?.nombre, m.tipo, m.signo * m.cantidad, m.costoUnitario, Math.round(m.signo * m.cantidad * m.costoUnitario)];
+            return [formatDate(m.fecha, "dd/MM/yyyy HH:mm"), p?.codigo, p?.nombre, db.depositos.find((d) => d.id === m.depositoId)?.nombre, m.tipo, m.signo * m.cantidad, m.costoUnitario, round2(m.signo * m.cantidad * m.costoUnitario)];
           }),
         };
       }}

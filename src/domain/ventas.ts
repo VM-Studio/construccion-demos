@@ -1,4 +1,4 @@
-import { round2 } from "@/lib/utils";
+import { round2, sumar2 } from "@/lib/redondeo";
 import type { Comprobante, CondicionIVA, ItemNP, ItemVenta, LetraComprobante, NotaPedido, Pedido } from "./types";
 
 export interface Totales {
@@ -16,7 +16,9 @@ export function importeLinea(item: { cantidad: number; precioUnitario: number; d
 }
 
 /**
- * Totales de un comprobante: subtotal → descuento general → neto → IVA → total.
+ * Totales de un comprobante: subtotal → descuento general → neto → IVA → total. Cada renglón se
+ * redondea a centavos antes de sumar y cada paso parte del anterior ya redondeado, así los números
+ * impresos siempre cierran: Σ renglones = subtotal, subtotal − descuento = neto, neto + IVA = total.
  * `descuentoPct` e `ivaPct` en base 100.
  */
 export function calcularTotales(
@@ -24,17 +26,16 @@ export function calcularTotales(
   descuentoPct: number,
   ivaPct: number,
 ): Totales {
-  const subtotal = items.reduce((a, it) => a + importeLinea(it), 0);
-  const descuento = subtotal * ((descuentoPct || 0) / 100);
-  const neto = subtotal - descuento;
-  const iva = neto * (ivaPct / 100);
-  return {
-    subtotal: round2(subtotal),
-    descuento: round2(descuento),
-    neto: round2(neto),
-    iva: round2(iva),
-    total: round2(neto + iva),
-  };
+  const subtotal = sumar2(items.map(importeLinea));
+  const descuento = round2(subtotal * ((descuentoPct || 0) / 100));
+  const neto = round2(subtotal - descuento);
+  const iva = round2(neto * (ivaPct / 100));
+  return { subtotal, descuento, neto, iva, total: round2(neto + iva) };
+}
+
+/** Importe de una parte de la línea (lo pendiente, lo entregado): proporcional al importe guardado de la línea. */
+export function importeParte(it: Pick<ItemNP, "cantidad" | "subtotal">, cantidad: number): number {
+  return it.cantidad > 0 ? round2((it.subtotal * cantidad) / it.cantidad) : 0;
 }
 
 export interface Rentabilidad {
@@ -45,9 +46,15 @@ export interface Rentabilidad {
 }
 
 /** Rentabilidad de una línea con su costo snapshot (sin IVA). */
-export function calcularRentabilidadItem(item: Pick<ItemVenta, "cantidad" | "precioUnitario" | "costoUnitarioSnapshot"> & { descuentoPct?: number }, descuentoGeneralPct = 0, costoUnitario?: number): Rentabilidad {
-  const ingreso = importeLinea(item) * (1 - descuentoGeneralPct / 100);
-  const costo = item.cantidad * (costoUnitario ?? item.costoUnitarioSnapshot);
+export function calcularRentabilidadItem(item: Pick<ItemVenta, "cantidad" | "precioUnitario" | "costoUnitarioSnapshot"> & { descuentoPct?: number; subtotal?: number }, descuentoGeneralPct = 0, costoUnitario?: number): Rentabilidad {
+  // El subtotal guardado sale de la cantidad exacta cargada (65 barras): el costo se lleva a esa misma cantidad.
+  const bruto = item.cantidad * item.precioUnitario * (1 - (item.descuentoPct ?? 0) / 100);
+  const guardado = bruto > 0 && item.subtotal != null ? item.subtotal / bruto : 1;
+  const razon = Math.abs(guardado - 1) < 0.02 ? guardado : 1;
+  const neto = razon === 1 ? importeLinea(item) : item.subtotal!;
+  const exacta = item.cantidad * razon;
+  const ingreso = neto * (1 - descuentoGeneralPct / 100);
+  const costo = exacta * (costoUnitario ?? item.costoUnitarioSnapshot);
   const margenBruto = ingreso - costo;
   return { ingreso: round2(ingreso), costo: round2(costo), margenBruto: round2(margenBruto), margenPct: ingreso ? margenBruto / ingreso : 0 };
 }

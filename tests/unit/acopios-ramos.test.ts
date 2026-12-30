@@ -127,8 +127,8 @@ describe("Acopio de Ramos AC2 0001-00003633 (caso de referencia)", () => {
     const p = pendienteEntrega(ramos.id, db.notasPedido);
     expect(p).toHaveLength(1);
     expect(p[0]).toMatchObject({ productoId: "prod_50104", obraId: "obra_ramos_2", pendiente: 3, precio: 982.87 });
-    // 3 × 982,87 (el subtotal del documento es 2.948,598: precio × cantidad redondea distinto)
-    expect(montoPendienteEntrega(ramos.id, db.notasPedido)).toBeCloseTo(2948.61, 2);
+    // El subtotal del documento es 2.948,598 (el precio impreso, 982,87, está redondeado).
+    expect(montoPendienteEntrega(ramos.id, db.notasPedido)).toBe(2948.6);
   });
 
   it("el resumen de artículos refleja lo retirado neto y lo devuelto", () => {

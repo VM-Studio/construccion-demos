@@ -45,7 +45,7 @@ export function ComprobantesCompraView() {
   const hoy = new Date();
   const filas = db.comprobantes.filter((c) => c.proveedorId && (veC2 || c.circuito !== 2) && (!circuito || String(c.circuito) === circuito) && coincideRazonSocial(razon, c.razonSocialId));
   const prov = (id?: string) => db.proveedores.find((p) => p.id === id)?.razonSocial;
-  const t = filas.reduce((a, c) => ({ t: a.t + c.total, s: a.s + c.saldoPendiente }), { t: 0, s: 0 });
+  const t = filas.filter((c) => c.estado !== "ANULADO").reduce((a, c) => ({ t: a.t + (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR" ? -c.total : c.total), s: a.s + c.saldoPendiente }), { t: 0, s: 0 });
   const columnas: Column<Comprobante>[] = [
     { key: "t", header: "Tipo", cell: (c) => <span className="whitespace-nowrap">{TIPO_COMPROBANTE_LABEL[c.tipo]}{c.letra ? ` ${c.letra}` : ""}</span> },
     { key: "n", header: "Número", sortable: true, sortValue: (c) => c.numero, cell: (c) => <span className="whitespace-nowrap font-mono text-[12px]">{c.numero}</span> },
@@ -55,8 +55,8 @@ export function ComprobantesCompraView() {
     { key: "f", header: "Fecha", sortable: true, sortValue: (c) => c.fecha, cell: (c) => <span className="text-muted">{formatDate(c.fecha)}</span> },
     { key: "v", header: "Vence", cell: (c) => <span className={cn(estaVencido(c, hoy) ? "font-medium text-danger" : "text-muted")}>{formatDate(c.vencimiento)}</span> },
     { key: "r", header: "Origen", cell: (c) => <span className="whitespace-nowrap font-mono text-[11px] text-muted">{c.acopioProveedorId ? `Acopio ${db.acopiosProveedor.find((a) => a.id === c.acopioProveedorId)?.numero}` : db.recepciones.find((r) => r.id === c.recepcionId)?.numero ?? "—"}</span> },
-    { key: "to", header: "Total", align: "right", footer: <span className="tnum">{formatMoney(t.t, { decimals: false })}</span>, cell: (c) => <span className="tnum">{formatMoney(c.total, { decimals: false })}</span> },
-    { key: "s", header: "Saldo", align: "right", footer: <span className="tnum">{formatMoney(t.s, { decimals: false })}</span>, cell: (c) => <span className="tnum">{formatMoney(c.saldoPendiente, { decimals: false })}</span> },
+    { key: "to", header: "Total", align: "right", footer: <span className="tnum">{formatMoney(t.t)}</span>, cell: (c) => <span className="tnum">{formatMoney(c.total)}</span> },
+    { key: "s", header: "Saldo", align: "right", footer: <span className="tnum">{formatMoney(t.s)}</span>, cell: (c) => <span className="tnum">{formatMoney(c.saldoPendiente)}</span> },
     { key: "a", header: "Adjuntos", cell: (c) => <ClipContador cantidad={db.adjuntos.filter((a) => a.entidadTipo === "COMPROBANTE" && a.entidadId === c.id).length} /> },
     { key: "e", header: "Estado", cell: (c) => <StatusBadge tipo="COMPROBANTE" estado={c.estado} /> },
   ];
@@ -126,7 +126,7 @@ export function OrdenesPagoView() {
     ...colRazon,
     { key: "m", header: "Medios", cell: (o) => <span className="text-[12px] text-muted">{o.medios.map((m) => (m.chequeId ? "Cheque de terceros" : [MEDIO_PAGO_LABEL[m.medio], nombreBanco(db, m.bancoId)].filter(Boolean).join(" "))).join(", ")}</span> },
     { key: "i", header: "Imputado a", cell: (o) => <span className="block max-w-[260px] truncate font-mono text-[11px] text-muted" title={imputado(o)}>{imputado(o)}</span> },
-    { key: "t", header: "Total", align: "right", sortable: true, sortValue: (o) => o.total, footer: <span className="tnum">{formatMoney(filas.filter((o) => !o.anulado).reduce((a, o) => a + o.total, 0), { decimals: false })}</span>, cell: (o) => <span className={cn("tnum", o.anulado && "text-muted line-through")}>{formatMoney(o.total, { decimals: false })}</span> },
+    { key: "t", header: "Total", align: "right", sortable: true, sortValue: (o) => o.total, footer: <span className="tnum">{formatMoney(filas.filter((o) => !o.anulado).reduce((a, o) => a + o.total, 0))}</span>, cell: (o) => <span className={cn("tnum", o.anulado && "text-muted line-through")}>{formatMoney(o.total)}</span> },
   ];
   return (
     <>

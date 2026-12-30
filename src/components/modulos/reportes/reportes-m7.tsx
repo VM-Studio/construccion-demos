@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useAcopiosProveedorResumen, useDb, useEnAcopio, useEnPreparacion, usePendientes, useSucursalActiva, useUnidadNegocio, useVeCircuito2 } from "@/store/selectors";
@@ -47,7 +48,7 @@ export function ReportePendientes() {
     const nombre = dim === "cliente" ? (db.clientes.find((c) => c.id === k)?.razonSocial ?? k) : dim === "producto" ? `${p?.codigo} ${p?.nombre}` : k;
     const x = m.get(k) ?? { clave: k, nombre, lineas: 0, pesos: 0, acopio: 0, costo: 0, viejo: 0 };
     x.lineas++;
-    x.pesos += l.pendiente * l.precio;
+    x.pesos += l.importe;
     x.costo += l.pendiente * (p?.costoPromedio ?? 0);
     x.viejo = Math.max(x.viejo, dias);
     m.set(k, x);
@@ -73,9 +74,9 @@ export function ReportePendientes() {
   const columnas: Column<F>[] = [
     { key: "n", header: dim === "cliente" ? "Cliente" : dim === "producto" ? "Artículo" : "Antigüedad", footer: "Total", sortable: true, sortValue: (f) => f.nombre, cell: (f) => <span className="block min-w-[200px]">{f.nombre}</span> },
     { key: "l", header: "Líneas", align: "right", footer: <span className="tnum">{t.l}</span>, cell: (f) => <span className="tnum">{f.lineas}</span> },
-    { key: "p", header: "$ comprometido (precio)", align: "right", sortable: true, sortValue: (f) => f.pesos, footer: <span className="tnum text-accent">{formatMoney(t.p, { decimals: false })}</span>, cell: (f) => <span className="font-medium tnum">{formatMoney(f.pesos, { decimals: false })}</span> },
-    { key: "a", header: "De eso, en acopios", align: "right", sortable: true, sortValue: (f) => f.acopio, footer: <span className="tnum">{formatMoney(t.a, { decimals: false })}</span>, cell: (f) => <span className="tnum text-muted">{f.acopio ? formatMoney(f.acopio, { decimals: false }) : "—"}</span> },
-    { key: "c", header: "A costo de hoy", align: "right", footer: <span className="tnum">{formatMoney(t.c, { decimals: false })}</span>, cell: (f) => <span className="tnum text-muted">{formatMoney(f.costo, { decimals: false })}</span> },
+    { key: "p", header: "$ comprometido (precio)", align: "right", sortable: true, sortValue: (f) => f.pesos, footer: <span className="tnum text-accent">{formatMoney(t.p)}</span>, cell: (f) => <span className="font-medium tnum">{formatMoney(f.pesos)}</span> },
+    { key: "a", header: "De eso, en acopios", align: "right", sortable: true, sortValue: (f) => f.acopio, footer: <span className="tnum">{formatMoney(t.a)}</span>, cell: (f) => <span className="tnum text-muted">{f.acopio ? formatMoney(f.acopio) : "—"}</span> },
+    { key: "c", header: "A costo de hoy", align: "right", footer: <span className="tnum">{formatMoney(t.c)}</span>, cell: (f) => <span className="tnum text-muted">{formatMoney(f.costo)}</span> },
     { key: "v", header: "Más antiguo (días)", align: "right", sortable: true, sortValue: (f) => f.viejo, cell: (f) => <span className={cn("tnum", f.viejo > 30 && "font-medium text-danger")}>{f.viejo}</span> },
   ];
   return (
@@ -92,7 +93,7 @@ export function ReportePendientes() {
           <KpiCard label="Más de 30 días" valor={String(lineas.filter((l) => Date.now() - Date.parse(np.get(l.notaPedidoId)!.fecha) > 30 * 86_400_000).length)} />
         </>
       }
-      exportar={() => ({ head: ["Grupo", "Líneas", "$ comprometido", "En acopios", "Costo hoy", "Más antiguo (días)"], rows: filas.map((f) => [f.nombre, f.lineas, Math.round(f.pesos), Math.round(f.acopio), Math.round(f.costo), f.viejo]), foot: ["Total", t.l, Math.round(t.p), Math.round(t.a), Math.round(t.c), ""] })}
+      exportar={() => ({ head: ["Grupo", "Líneas", "$ comprometido", "En acopios", "Costo hoy", "Más antiguo (días)"], rows: filas.map((f) => [f.nombre, f.lineas, round2(f.pesos), round2(f.acopio), round2(f.costo), f.viejo]), foot: ["Total", t.l, round2(t.p), round2(t.a), round2(t.c), ""] })}
     >
       <DataTable rows={filas} columns={columnas} getRowId={(f) => f.clave} onRowClick={() => router.push("/pendientes-entrega")} initialSort={{ key: "p", dir: "desc" }} showFooter empty={{ titulo: "Sin entregas pendientes", descripcion: "Sale de los acopios con saldo y de lo vendido o retirado que todavía no tiene remito hecho." }} />
     </ReporteLayout>
@@ -113,11 +114,11 @@ export function ReporteAcopiosProveedores() {
     { key: "n", header: "Acopio", footer: "Total", cell: (a) => <span className="whitespace-nowrap font-mono text-[12px]">{a.acopio.numero}</span> },
     { key: "ci", header: "Circuito", cell: (a) => <CircuitoBadge circuito={a.acopio.circuito} corto /> },
     { key: "p", header: "Proveedor", sortable: true, sortValue: (a) => a.prov, cell: (a) => <span className="block min-w-[170px]">{a.prov}</span> },
-    { key: "i", header: "Importe", align: "right", cell: (a) => <span className="tnum">{formatMoney(a.acopio.importe, { decimals: false })}</span> },
-    { key: "s", header: "Saldo disponible", align: "right", footer: <span className="tnum">{formatMoney(t.s, { decimals: false })}</span>, cell: (a) => <span className="tnum">{formatMoney(a.saldo, { decimals: false })}</span> },
-    { key: "pr", header: "Pendiente de retirar", align: "right", footer: <span className="tnum text-accent">{formatMoney(t.p, { decimals: false })}</span>, cell: (a) => <span className="font-medium tnum">{formatMoney(a.pendientePesos, { decimals: false })}</span> },
-    { key: "d", header: "Deuda", align: "right", footer: <span className="tnum">{formatMoney(t.d, { decimals: false })}</span>, cell: (a) => <span className={cn("tnum", a.deuda > 0 && "text-danger")}>{formatMoney(a.deuda, { decimals: false })}</span> },
-    { key: "h", header: "Ahorro (congelado vs hoy)", align: "right", sortable: true, sortValue: (a) => a.ahorro, footer: <span className="tnum text-success">{formatMoney(t.h, { decimals: false })}</span>, cell: (a) => <span className="tnum text-success">{formatMoney(a.ahorro, { decimals: false })}</span> },
+    { key: "i", header: "Importe", align: "right", cell: (a) => <span className="tnum">{formatMoney(a.acopio.importe)}</span> },
+    { key: "s", header: "Saldo disponible", align: "right", footer: <span className="tnum">{formatMoney(t.s)}</span>, cell: (a) => <span className="tnum">{formatMoney(a.saldo)}</span> },
+    { key: "pr", header: "Pendiente de retirar", align: "right", footer: <span className="tnum text-accent">{formatMoney(t.p)}</span>, cell: (a) => <span className="font-medium tnum">{formatMoney(a.pendientePesos)}</span> },
+    { key: "d", header: "Deuda", align: "right", footer: <span className="tnum">{formatMoney(t.d)}</span>, cell: (a) => <span className={cn("tnum", a.deuda > 0 && "text-danger")}>{formatMoney(a.deuda)}</span> },
+    { key: "h", header: "Ahorro (congelado vs hoy)", align: "right", sortable: true, sortValue: (a) => a.ahorro, footer: <span className="tnum text-success">{formatMoney(t.h)}</span>, cell: (a) => <span className="tnum text-success">{formatMoney(a.ahorro)}</span> },
     { key: "v", header: "Vence", cell: (a) => <span className="text-muted">{formatDate(a.acopio.fechaVencimiento)}</span> },
   ];
   return (
@@ -133,7 +134,7 @@ export function ReporteAcopiosProveedores() {
           <KpiCard label="Ahorro por costo congelado" valor={<span className="text-success">{formatMoney(t.h, { compact: true })}</span>} />
         </>
       }
-      exportar={() => ({ head: ["Acopio", "Circuito", "Proveedor", "Importe", "Saldo disponible", "Pendiente de retirar", "Deuda", "Ahorro", "Vencimiento"], rows: filas.map((a) => [a.acopio.numero, `AC${a.acopio.circuito}`, a.prov, Math.round(a.acopio.importe), Math.round(a.saldo), Math.round(a.pendientePesos), Math.round(a.deuda), Math.round(a.ahorro), formatDate(a.acopio.fechaVencimiento)]), foot: ["Total", "", "", "", Math.round(t.s), Math.round(t.p), Math.round(t.d), Math.round(t.h), ""] })}
+      exportar={() => ({ head: ["Acopio", "Circuito", "Proveedor", "Importe", "Saldo disponible", "Pendiente de retirar", "Deuda", "Ahorro", "Vencimiento"], rows: filas.map((a) => [a.acopio.numero, `AC${a.acopio.circuito}`, a.prov, round2(a.acopio.importe), round2(a.saldo), round2(a.pendientePesos), round2(a.deuda), round2(a.ahorro), formatDate(a.acopio.fechaVencimiento)]), foot: ["Total", "", "", "", round2(t.s), round2(t.p), round2(t.d), round2(t.h), ""] })}
     >
       <DataTable rows={filas} columns={columnas} getRowId={(a) => a.acopio.id} rowHref={(a) => `/proveedores/acopios/${a.acopio.id}`} showFooter initialSort={{ key: "pr", dir: "desc" }} empty={{ titulo: "Sin acopios con proveedores", descripcion: "Sale de los acopios con proveedores vigentes: lo pagado o pactado y lo que falta retirar a costo congelado." }} />
     </ReporteLayout>
@@ -203,7 +204,7 @@ export function ReporteRemitosPendientes() {
     { key: "f", header: "Entrega", sortable: true, sortValue: (r) => r.fechaEntrega ?? r.fecha, cell: (r) => <span className="text-muted">{formatDate(r.fechaEntrega ?? r.fecha)}</span> },
     { key: "c", header: "Cliente", cell: (r) => <span className="block min-w-[160px]">{cli(r.clienteId)?.razonSocial}</span> },
     { key: "t", header: "Tipo", cell: (r) => <span className="text-muted">{r.tipo === "DESACOPIO" ? "Desacopio" : r.tipo === "DEVOLUCION" ? "Devolución" : "Venta"}</span> },
-    { key: "v", header: "Valor declarado", align: "right", cell: (r) => <span className="tnum">{formatMoney(r.valorDeclarado, { decimals: false })}</span> },
+    { key: "v", header: "Valor declarado", align: "right", cell: (r) => <span className="tnum">{formatMoney(r.valorDeclarado)}</span> },
     { key: "d", header: "Días", align: "right", sortable: true, sortValue: (r) => Date.now() - Date.parse(r.fechaEntrega ?? r.fecha), cell: (r) => <span className="tnum">{Math.floor((Date.now() - Date.parse(r.fechaEntrega ?? r.fecha)) / 86_400_000)}</span> },
   ];
   return (
@@ -220,7 +221,7 @@ export function ReporteRemitosPendientes() {
           <KpiCard label="Valor declarado" valor={formatMoney(filas.reduce((a, r) => a + r.valorDeclarado, 0), { compact: true })} />
         </>
       }
-      exportar={() => ({ head: ["Remito", "Circuito", "Entrega", "Cliente", "Tipo", "Valor declarado"], rows: filas.map((r) => [r.numero, `AC${r.circuito}`, formatDate(r.fechaEntrega ?? r.fecha), cli(r.clienteId)?.razonSocial, r.tipo, Math.round(r.valorDeclarado)]) })}
+      exportar={() => ({ head: ["Remito", "Circuito", "Entrega", "Cliente", "Tipo", "Valor declarado"], rows: filas.map((r) => [r.numero, `AC${r.circuito}`, formatDate(r.fechaEntrega ?? r.fecha), cli(r.clienteId)?.razonSocial, r.tipo, round2(r.valorDeclarado)]) })}
     >
       <DataTable rows={filas} columns={columnas} getRowId={(r) => r.id} rowHref={(r) => `/remitos/${r.id}`} initialSort={{ key: "f", dir: "desc" }} empty={{ titulo: "Nada pendiente", descripcion: "Sale de los remitos hechos que todavía no tienen el remito firmado adjunto o no se facturaron." }} />
     </ReporteLayout>

@@ -9,7 +9,7 @@ import { QrArca } from "@/components/shared/qr-arca";
 import { ArticuloImpreso, PrintLayout, PrintTable } from "@/components/shared/print-layout";
 import { nombreBanco } from "@/components/shared/multiempresa";
 import { CONDICION_IVA_LABEL, CONDICION_PAGO_LABEL, MEDIO_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
-import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { formatDate, formatMoney, formatPrecio, formatNumber } from "@/lib/format";
 
 function DatosCliente({ clienteId, comprador }: { clienteId?: string; comprador?: { nombre?: string; doc?: string } }) {
   const db = useDb();
@@ -50,12 +50,12 @@ function Medios({ medios }: { medios: Cobranza["medios"] }) {
 export function ReciboDocumento({ cobranza }: { cobranza: Cobranza }) {
   const db = useDb();
   // Lo imputado en el momento más lo que después se aplicó del saldo a favor de este recibo.
-  const saf = db.comprobantes.find((c) => c.tipo === "SALDO_A_FAVOR" && c.clienteId === cobranza.clienteId && c.numero === `${cobranza.numero} (a favor)`);
-  const aplicaciones = [...cobranza.imputaciones, ...(saf?.aplicadoA ?? [])].map((i) => {
+  const safs = db.comprobantes.filter((c) => c.tipo === "SALDO_A_FAVOR" && c.clienteId === cobranza.clienteId && c.numero.startsWith(`${cobranza.numero} (a favor`));
+  const aplicaciones = [...cobranza.imputaciones, ...safs.flatMap((s) => s.aplicadoA ?? [])].map((i) => {
     const c = db.comprobantes.find((x) => x.id === i.comprobanteId);
     return { numero: c?.numero ?? "", etiqueta: `${TIPO_COMPROBANTE_LABEL[c?.tipo ?? ""] ?? ""} ${c?.numero ?? ""}`, fecha: c?.fecha, total: c?.total ?? 0, importe: i.importe, saldo: c?.saldoPendiente ?? 0 };
   });
-  const sinAplicar = Math.round((cobranza.total - aplicaciones.reduce((a, x) => a + x.importe, 0)) * 100) / 100;
+  const sinAplicar = round2(cobranza.total - aplicaciones.reduce((a, x) => a + x.importe, 0));
   const pv = db.sucursales.find((s) => s.id === cobranza.sucursalId)?.puntoVenta ?? "0001";
   return (
     <PrintLayout titulo="Recibo" razonSocialId={cobranza.razonSocialId} numero={cobranza.numero || `${pv}`} fecha={formatDate(cobranza.fecha)} subtitulo={<DatosCliente clienteId={cobranza.clienteId} />} leyenda={cobranza.anulado ? "ANULADO" : "Recibo de pago"} pie="Firma y aclaración ______________________">
@@ -90,6 +90,7 @@ export function OrdenPagoDocumento({ pago }: { pago: PagoProveedor }) {
       numero={pago.numero}
       razonSocialId={pago.razonSocialId}
       fecha={formatDate(pago.fecha)}
+      {...(pago.anulado ? { leyenda: "ANULADO" } : {})}
       subtitulo={
         <div>
           <div className="text-[10px] font-semibold uppercase text-muted">Proveedor</div>
@@ -163,7 +164,7 @@ export function ComprobanteDocumento({ comprobante: c }: { comprobante: Comproba
             const l = presentarLinea(i, p);
             // El comentario de la línea (ej. "Precinto 5514"); facturas viejas lo toman de la nota de pedido.
             const comentario = i.observacion ?? pedido?.items.find((x) => x.id === i.id)?.observacion;
-            return [p?.codigo, <ArticuloImpreso key="a" nombre={p?.nombre} comentario={comentario} />, l.texto, formatMoney(l.precio), `${i.descuentoPct ?? 0} %`, formatMoney(l.importe)];
+            return [p?.codigo, <ArticuloImpreso key="a" nombre={p?.nombre} comentario={comentario} />, l.texto, formatPrecio(l.precio), `${i.descuentoPct ?? 0} %`, formatMoney(l.importe)];
           })}
         />
       ) : (

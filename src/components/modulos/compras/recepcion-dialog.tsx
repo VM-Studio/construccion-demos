@@ -1,4 +1,6 @@
 "use client";
+import { redondear, round2, round3, sumar2 } from "@/lib/redondeo";
+import { importeOC } from "@/domain/compras";
 
 import * as React from "react";
 import { toast } from "sonner";
@@ -77,7 +79,7 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
     setLineas(
       oc.items
         .map((i) => {
-          const pendiente = Math.max(0, i.cantidadPedida - i.cantidadRecibida);
+          const pendiente = round3(Math.max(0, i.cantidadPedida - i.cantidadRecibida));
           return {
             itemOCId: i.id,
             productoId: i.productoId,
@@ -85,7 +87,7 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
             recibido: i.cantidadRecibida,
             pendiente,
             cantidad: pendiente,
-            costo: Math.round(i.costoUnitario * (1 - i.descuentoPct / 100) * 100) / 100,
+            costo: redondear(i.costoUnitario * (1 - i.descuentoPct / 100), 6),
             costoUSD: oc.moneda === "USD" ? Math.round((i.costoUSD ?? 0) * (1 - i.descuentoPct / 100) * 10000) / 10000 : undefined,
             diferencia: "OK" as DiferenciaRecepcion,
           };
@@ -109,9 +111,10 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
   const todo = lineas.every((l) => l.cantidad === l.pendiente);
   const enUSD = oc.moneda === "USD";
   // Vista previa: el costo en pesos lo calcula el servidor con su tipo de cambio del día.
-  const costoPesos = (l: Linea) => (enUSD ? Math.round((l.costoUSD ?? 0) * (tcHoy ?? 0) * 100) / 100 : l.costo);
-  const neto = lineas.reduce((a, l) => a + l.cantidad * costoPesos(l), 0);
-  const netoUSD = enUSD ? lineas.reduce((a, l) => a + l.cantidad * (l.costoUSD ?? 0), 0) : 0;
+  const costoPesos = (l: Linea) => (enUSD ? redondear((l.costoUSD ?? 0) * (tcHoy ?? 0), 6) : l.costo);
+  const importe = (l: Linea, costo: number) => importeOC({ ...oc.items.find((i) => i.id === l.itemOCId)!, costoUnitario: costo, descuentoPct: 0 }, l.cantidad, prod);
+  const neto = sumar2(lineas.map((l) => importe(l, costoPesos(l))));
+  const netoUSD = enUSD ? sumar2(lineas.map((l) => importe(l, l.costoUSD ?? 0))) : 0;
   const diferenciaTC = enUSD && tcHoy && oc.tipoCambioAplicado ? netoUSD * (tcHoy - oc.tipoCambioAplicado) : null;
   const umbral = (db.config.umbralSubaCostoPct ?? 3) / 100;
 
@@ -125,7 +128,7 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
       ordenCompraId: oc.id,
       remitoProveedor: remito,
       facturaProveedor: factura || undefined,
-      factura: imp && verCostos ? datosFacturaDeForm(imp, fecha, Math.round(neto * 100) / 100) : undefined,
+      factura: imp && verCostos ? datosFacturaDeForm(imp, fecha, round2(neto)) : undefined,
       fecha: f,
       depositoId: deposito,
       observaciones: obs || undefined,
@@ -263,7 +266,7 @@ export function RecepcionDialog({ ordenCompraId, open, onOpenChange, onDone }: {
               <details className="rounded-card border border-border p-3" open>
                 <summary className="cursor-pointer text-[13px] font-semibold">Factura: vencimiento, IVA y percepciones</summary>
                 <div className="mt-3">
-                  <ImpuestosFactura value={imp} onChange={setImp} netoArticulos={Math.round(neto * 100) / 100} fecha={fecha} conIva={oc.circuito === 1} />
+                  <ImpuestosFactura value={imp} onChange={setImp} netoArticulos={round2(neto)} fecha={fecha} conIva={oc.circuito === 1} />
                 </div>
               </details>
             )}

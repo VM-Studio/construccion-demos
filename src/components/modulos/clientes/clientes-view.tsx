@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 import { soloSusClientes, enListadoDeSucursal } from "@/domain/visibilidad";
 import { opcionesVendedor } from "@/domain/vendedores";
 import * as React from "react";
@@ -103,9 +104,9 @@ export function ClientesView() {
     { key: "loc", header: "Localidad", cell: (f) => <span className="text-muted">{f.c.localidad}</span>, hideOnMobile: true },
     { key: "lp", header: "Lista", cell: (f) => <span className="text-muted">{lista(f.c.listaPreciosId)}</span>, hideOnMobile: true },
     { key: "cp", header: "Condición", cell: (f) => <span className="whitespace-nowrap text-muted">{CONDICION_PAGO_LABEL[f.c.condicionPago]}</span>, hideOnMobile: true },
-    { key: "sa", header: "Saldo cta. cte.", align: "right", sortable: true, sortValue: (f) => f.saldo, footer: <span className="tnum">{formatMoney(t.s, { decimals: false })}</span>, cell: (f) => <span className={cn("tnum", f.vencido > 0.5 && "font-medium text-danger")} title={f.vencido > 0.5 ? `${formatMoney(f.vencido)} vencido` : undefined}>{formatMoney(f.saldo, { decimals: false })}</span> },
-    { key: "ac", header: "Acopios vigentes", align: "right", sortable: true, sortValue: (f) => f.saldoAcopios, footer: <span className="tnum">{formatMoney(t.ac, { decimals: false })}</span>, cell: (f) => (f.acopios ? <span className="whitespace-nowrap tnum">{f.acopios} · {formatMoney(f.saldoAcopios, { decimals: false })}</span> : <span className="text-disabled">—</span>) },
-    { key: "pe", header: "Pendiente entrega", align: "right", sortable: true, sortValue: (f) => f.pendiente, footer: <span className="tnum">{formatMoney(t.p, { decimals: false })}</span>, cell: (f) => (f.pendiente > 0.5 ? <span className="tnum">{formatMoney(f.pendiente, { decimals: false })}</span> : <span className="text-disabled">—</span>) },
+    { key: "sa", header: "Saldo cta. cte.", align: "right", sortable: true, sortValue: (f) => f.saldo, footer: <span className="tnum">{formatMoney(t.s)}</span>, cell: (f) => <span className={cn("tnum", f.vencido > 0.5 && "font-medium text-danger")} title={f.vencido > 0.5 ? `${formatMoney(f.vencido)} vencido` : undefined}>{formatMoney(f.saldo)}</span> },
+    { key: "ac", header: "Acopios vigentes", align: "right", sortable: true, sortValue: (f) => f.saldoAcopios, footer: <span className="tnum">{formatMoney(t.ac)}</span>, cell: (f) => (f.acopios ? <span className="whitespace-nowrap tnum">{f.acopios} · {formatMoney(f.saldoAcopios)}</span> : <span className="text-disabled">—</span>) },
+    { key: "pe", header: "Pendiente entrega", align: "right", sortable: true, sortValue: (f) => f.pendiente, footer: <span className="tnum">{formatMoney(t.p)}</span>, cell: (f) => (f.pendiente > 0.5 ? <span className="tnum">{formatMoney(f.pendiente)}</span> : <span className="text-disabled">—</span>) },
     { key: "ve", header: "Vendedor", cell: (f) => <span className="whitespace-nowrap text-muted">{usr(f.c.vendedorId) ?? "—"}</span>, hideOnMobile: true },
     { key: "act", header: "Activo", cell: (f) => (f.c.activo ? <Badge variant="success">Activo</Badge> : <Badge>Inactivo</Badge>), hideOnMobile: true },
     ...(puedeCrear
@@ -127,7 +128,7 @@ export function ClientesView() {
       "clientes.csv",
       aCSV(
         ["Código", "Razón social", "Fantasía", "Tipo", "CUIT", "Circuito", "Localidad", "Lista", "Condición", "Saldo cta. cte.", "Vencido", "Acopios vigentes", "Saldo acopios", "Pendiente de entrega", "Vendedor"],
-        filas.map((f) => [f.c.codigo, f.c.razonSocial, f.c.nombreFantasia, nombreTipoCliente(f.c.tipo, db.config.tiposCliente), f.c.cuit, `AC${f.c.circuitoHabitual}`, f.c.localidad, lista(f.c.listaPreciosId), CONDICION_PAGO_LABEL[f.c.condicionPago], Math.round(f.saldo), Math.round(f.vencido), f.acopios, Math.round(f.saldoAcopios), Math.round(f.pendiente), usr(f.c.vendedorId)]),
+        filas.map((f) => [f.c.codigo, f.c.razonSocial, f.c.nombreFantasia, nombreTipoCliente(f.c.tipo, db.config.tiposCliente), f.c.cuit, `AC${f.c.circuitoHabitual}`, f.c.localidad, lista(f.c.listaPreciosId), CONDICION_PAGO_LABEL[f.c.condicionPago], round2(f.saldo), round2(f.vencido), f.acopios, round2(f.saldoAcopios), round2(f.pendiente), usr(f.c.vendedorId)]),
       ),
     );
 

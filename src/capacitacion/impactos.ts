@@ -915,6 +915,15 @@ export const IMPACTOS: Record<string, Impacto> = {
     ],
     porQue: "Extender respeta los precios congelados: el cliente sigue retirando a los mismos valores.",
   },
+  eliminarAcopio: {
+    titulo: "Eliminar acopio",
+    resumen: "Se borra un acopio mal cargado: su factura y sus notas de crédito se anulan.",
+    efectos: [
+      e("acopios", "deja de figurar en los listados", "cierra"),
+      e("tablero", "Deuda de mercadería baja por el saldo", "baja"),
+    ],
+    porQue: "Un acopio duplicado o mal cargado no tiene que dejar rastro en la cuenta corriente. Queda solo en el historial.",
+  },
   cancelarAcopio: {
     titulo: "Cancelar acopio",
     resumen: "El saldo que quedaba deja de estar disponible para retirar.",

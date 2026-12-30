@@ -3,6 +3,7 @@
  * Ventas = facturado neto (facturas − notas de crédito de clientes, incluye la facturación de acopios).
  * Margen = notas de pedido confirmadas (ventas nuevas a costo snapshot y retiros de acopio a precio congelado).
  */
+import { round2 } from "@/lib/redondeo";
 import { differenceInCalendarDays, parseISO, startOfDay, startOfWeek, format } from "date-fns";
 import type { Comprobante, EstadoInicial, NotaPedido } from "./types";
 import { calcularRentabilidadPedido, calcularRentabilidadItem, ventaNeta } from "./ventas";
@@ -34,6 +35,8 @@ export function comprobantesVenta(comprobantes: Comprobante[], filtro: FiltroMet
 /** Importe neto (sin IVA) con signo: NC resta. */
 export function netoVenta(c: Comprobante): number {
   if (c.estado === "ANULADO") return 0;
+  // La devolución de un retiro de acopio vuelve al saldo del acopio: no baja lo facturado.
+  if (c.tipo === "NOTA_CREDITO" && c.acopioId && c.devolucionId) return 0;
   return c.tipo === "NOTA_CREDITO" ? -c.subtotal : c.subtotal;
 }
 
@@ -47,12 +50,13 @@ export function netoPorUN(c: Comprobante, db: Pick<EstadoInicial, "productos" | 
     return { [a?.unidadNegocioId ?? "un_cor"]: neto };
   }
   const items = c.items ?? db.notasPedido.find((n) => n.id === c.notaPedidoId)?.items ?? [];
-  const total = items.reduce((a, i) => a + i.cantidad * i.precioUnitario, 0);
+  const importe = (i: { cantidad: number; precioUnitario: number; subtotal?: number }) => i.subtotal ?? i.cantidad * i.precioUnitario;
+  const total = items.reduce((a, i) => a + importe(i), 0);
   if (!total) return { un_cor: neto };
   const out: Record<string, number> = {};
   for (const i of items) {
     const un = unDe.get(i.productoId) ?? "un_cor";
-    out[un] = (out[un] ?? 0) + (neto * i.cantidad * i.precioUnitario) / total;
+    out[un] = (out[un] ?? 0) + (neto * importe(i)) / total;
   }
   return out;
 }
@@ -168,9 +172,9 @@ export function ventasPorDiaYSucursal(db: Pick<EstadoInicial, "notasPedido" | "d
     const x = m.get(claveFecha(fecha, "dia"));
     if (!x) return;
     const s = (x.porSucursal[sucursalId] ??= { total: 0, cantidad: 0 });
-    s.total = redondear(s.total + total);
+    s.total = round2(s.total + total);
     s.cantidad += cantidad;
-    x.total = redondear(x.total + total);
+    x.total = round2(x.total + total);
     x.cantidad += cantidad;
   };
   const ventas = new Map(db.notasPedido.filter((n) => n.origen !== "ACOPIO" && n.estado !== "BORRADOR" && n.estado !== "ANULADA").map((n) => [n.id, n]));
@@ -184,7 +188,6 @@ export function ventasPorDiaYSucursal(db: Pick<EstadoInicial, "notasPedido" | "d
   }
   return [...m.values()];
 }
-const redondear = (n: number) => Math.round(n * 100) / 100;
 
 /** Ranking de productos por margen y facturación (NP confirmadas en el rango). */
 export function rankingProductos(db: EstadoInicial, r: Rango, filtro: FiltroMetricas | string | null) {

@@ -43,7 +43,7 @@ import { Switch } from "@/components/ui/switch";
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Tooltip } from "@/components/ui/tooltip";
-import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { formatDate, formatMoney, formatPrecio, formatNumber } from "@/lib/format";
 import { presentarLinea } from "@/lib/lineas";
 import { cn, newId } from "@/lib/utils";
 import { obtenerDb } from "@/lib/datos/almacen";
@@ -94,7 +94,7 @@ export async function generarPdfCotizacion(cot: Cotizacion, db: Db): Promise<Blo
     filas: cot.items.map((i) => {
       const p = db.productos.find((x) => x.id === i.productoId);
       const l = presentarLinea(i, p);
-      return [p?.codigo ?? "", [p?.nombre ?? "", i.observacion ? `Obs.: ${i.observacion}` : ""].filter(Boolean).join("\n"), l.texto, m(l.precio), i.descuentoPct ? `${formatNumber(i.descuentoPct, 1)} %` : "", m(l.importe)];
+      return [p?.codigo ?? "", [p?.nombre ?? "", i.observacion ? `Obs.: ${i.observacion}` : ""].filter(Boolean).join("\n"), l.texto, usd ? m(l.precio) : formatPrecio(l.precio), i.descuentoPct ? `${formatNumber(i.descuentoPct, 1)} %` : "", m(l.importe)];
     }),
     totales: [
       { etiqueta: "Subtotal", valor: m(cot.subtotal) },
@@ -144,7 +144,7 @@ export function CotizacionDocumento({ cot }: { cot: Cotizacion }) {
         rows={cot.items.map((i) => {
           const p = db.productos.find((x) => x.id === i.productoId);
           const l = presentarLinea(i, p);
-          return [p?.codigo, <>{p?.nombre}{i.observacion && <span className="block text-[10px] italic">Obs.: {i.observacion}</span>}</>, l.texto, m(l.precio), i.descuentoPct ? `${i.descuentoPct} %` : "", m(i.cantidad * i.precioUnitario * (1 - i.descuentoPct / 100))];
+          return [p?.codigo, <>{p?.nombre}{i.observacion && <span className="block text-[10px] italic">Obs.: {i.observacion}</span>}</>, l.texto, usd ? m(l.precio) : formatPrecio(l.precio), i.descuentoPct ? `${i.descuentoPct} %` : "", m(l.importe)];
         })}
       />
       <dl className="ml-auto mt-3 grid w-64 grid-cols-[1fr_auto] gap-y-1 text-[11px]">
@@ -153,7 +153,7 @@ export function CotizacionDocumento({ cot }: { cot: Cotizacion }) {
         {cot.descuentoPct > 0 && (
           <>
             <dt>Descuento {cot.descuentoPct} %</dt>
-            <dd className="text-right tnum">− {m(cot.subtotal * (cot.descuentoPct / 100))}</dd>
+            <dd className="text-right tnum">− {m(cot.subtotal - (cot.total - cot.iva))}</dd>
           </>
         )}
         {cot.iva > 0 && (
@@ -252,7 +252,7 @@ export function CotizacionesView() {
       sortValue: (c) => c.total,
       cell: (c) => (
         <span className="tnum">
-          {formatMoney(c.total, { decimals: false })}
+          {formatMoney(c.total)}
           {c.moneda === "USD" && c.tipoCambioAplicado ? <span className="block text-[11px] text-muted">{formatUSD(aDolares(c.total, c.tipoCambioAplicado))}</span> : null}
         </span>
       ),
@@ -298,9 +298,9 @@ export function CotizacionesView() {
       },
     },
     columnas[3],
-    { key: "tv", header: "Total venta", align: "right", sortable: true, sortValue: (c) => seguimiento(c).np?.total ?? c.total, cell: (c) => <span className="tnum">{formatMoney(seguimiento(c).np?.total ?? c.total, { decimals: false })}</span> },
+    { key: "tv", header: "Total venta", align: "right", sortable: true, sortValue: (c) => seguimiento(c).np?.total ?? c.total, cell: (c) => <span className="tnum">{formatMoney(seguimiento(c).np?.total ?? c.total)}</span> },
     { key: "fc", header: "Factura", cell: (c) => { const { facturas } = seguimiento(c); return facturas.length ? <span className="whitespace-nowrap font-mono text-[11px] text-muted">{facturas.map((f) => f.numero).join(", ")}</span> : <span className="text-disabled">—</span>; } },
-    { key: "sa", header: "Saldo", align: "right", sortable: true, sortValue: (c) => seguimiento(c).saldo, cell: (c) => { const { facturas, saldo } = seguimiento(c); return facturas.length ? <span className={cn("tnum", saldo > 0.01 && "text-danger")}>{formatMoney(saldo, { decimals: false })}</span> : <span className="text-disabled">—</span>; } },
+    { key: "sa", header: "Saldo", align: "right", sortable: true, sortValue: (c) => seguimiento(c).saldo, cell: (c) => { const { facturas, saldo } = seguimiento(c); return facturas.length ? <span className={cn("tnum", saldo > 0.01 && "text-danger")}>{formatMoney(saldo)}</span> : <span className="text-disabled">—</span>; } },
     { key: "co", header: "Cobro", sortable: true, sortValue: (c) => seguimiento(c).cobro.label, cell: (c) => { const { cobro } = seguimiento(c); return <Badge variant={cobro.variant} className="whitespace-nowrap">{cobro.label}</Badge>; } },
     {
       key: "me",
@@ -948,7 +948,7 @@ export function VentasAnuladasView() {
     { key: "f", header: "Anulada el", sortable: true, sortValue: (f) => f.fecha, cell: (f) => <span className="text-muted">{formatDate(f.fecha)}</span> },
     { key: "c", header: "Cliente", sortable: true, sortValue: (f) => f.cliente, cell: (f) => <span className="block min-w-[150px]">{f.cliente}</span> },
     { key: "m", header: "Motivo", cell: (f) => <span className="block max-w-[260px] truncate text-[12px] text-muted" title={f.motivo}>{f.motivo || "—"}</span>, hideOnMobile: true },
-    { key: "to", header: "Total", align: "right", sortable: true, sortValue: (f) => f.total, cell: (f) => <span className="tnum">{formatMoney(f.total, { decimals: false })}</span> },
+    { key: "to", header: "Total", align: "right", sortable: true, sortValue: (f) => f.total, cell: (f) => <span className="tnum">{formatMoney(f.total)}</span> },
     {
       key: "a",
       header: "",

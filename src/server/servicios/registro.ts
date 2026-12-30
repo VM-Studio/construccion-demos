@@ -233,7 +233,8 @@ export const REGISTRO: Registro = {
   traspasarSaldo: { modulo: "acopios", permiso: "acopios.traspasar", accionId: "traspasarSaldoAcopio", rutas: R.acopios, bloqueos: ([o, d]) => ({ acopioIds: [o, d] }) },
   ajustarSaldoAcopio: { modulo: "acopios", permiso: "acopios.autorizar", accionId: "ajustarSaldoAcopio", rutas: R.acopios, bloqueos: ([id]) => ({ acopioIds: [id] }) },
   extenderVencimientoAcopio: { modulo: "acopios", permiso: "acopios.autorizar", accionId: "extenderVencimientoAcopio", rutas: R.acopios, bloqueos: ([id]) => ({ acopioIds: [id] }) },
-  cancelarAcopio: { modulo: "acopios", permiso: "acopios.autorizar", accionId: "cancelarAcopio", rutas: R.acopios, bloqueos: ([id]) => ({ acopioIds: [id] }) },
+  eliminarAcopio: { modulo: "acopios", permiso: "acopios.autorizar", accionId: "eliminarAcopio", rutas: [...R.acopios, ...R.finanzas], bloqueos: ([id]) => ({ acopioIds: [id] }) },
+  cancelarAcopio: { modulo: "acopios", permiso: "acopios.autorizar", accionId: "cancelarAcopio", rutas: [...R.acopios, ...R.finanzas], bloqueos: ([id]) => ({ acopioIds: [id] }) },
   // ── Remitos y adjuntos ──
   iniciarPicking: { modulo: "remitos", permiso: "remitos.operar", accionId: "iniciarPicking", rutas: R.remitos, bloqueos: ([id], db) => stockDe(remitoDe(db, id)?.items.map((i) => i.productoId) ?? [], [remitoDe(db, id)?.depositoId]) },
   marcarRemitoHecho: { modulo: "remitos", permiso: "remitos.operar", accionId: "marcarRemitoHecho", rutas: [...R.remitos, ...R.acopios], bloqueos: ([id], db) => stockDe(remitoDe(db, id)?.items.map((i) => i.productoId) ?? [], [remitoDe(db, id)?.depositoId]) },

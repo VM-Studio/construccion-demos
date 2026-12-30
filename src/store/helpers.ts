@@ -44,6 +44,4 @@ export function ejecutar<T>(get: GetFn, set: SetFn, fn: (tx: Tx) => T): Resultad
 
 export type DB = EstadoInicial;
 
-export function r2(n: number) {
-  return Math.round((n + Number.EPSILON) * 100) / 100;
-}
+export { round2 as r2 } from "@/lib/redondeo";

@@ -79,7 +79,8 @@ export function ClienteFicha({ id }: { id: string }) {
 
   const s = saldos.get(id) ?? { saldo: 0, vencido: 0, aVencer: 0, comprobantesPendientes: 0 };
   const vigentes = acopios.filter((a) => a.estado === "VIGENTE");
-  const saldoAcopios = vigentes.reduce((a, x) => a + x.saldo, 0);
+  const conSaldo = acopios.filter((a) => a.estado === "VIGENTE" || a.estado === "VENCIDO");
+  const saldoAcopios = conSaldo.reduce((a, x) => a + x.saldo, 0);
   const pendPesos = entrega.total;
   const desde = Date.now() - 365 * 86_400_000;
   const nps = db.notasPedido.filter((n) => n.clienteId === id && n.estado !== "BORRADOR" && n.estado !== "ANULADA");
@@ -121,7 +122,7 @@ export function ClienteFicha({ id }: { id: string }) {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-4 flex-wrap">
           <TabsTrigger value="resumen">Resumen</TabsTrigger>
-          <TabsTrigger value="acopios">Acopios ({acopios.length})</TabsTrigger>
+          <TabsTrigger value="acopios">Acopios ({acopios.filter((a) => a.estado !== "CANCELADO").length})</TabsTrigger>
           <TabsTrigger value="ventas">Ventas ({nps.length})</TabsTrigger>
           <TabsTrigger value="pendiente">Pendiente de entrega ({entrega.lineas})</TabsTrigger>
           <TabsTrigger value="ctacte">Cuenta corriente</TabsTrigger>
@@ -172,7 +173,7 @@ function EnPreparacionLista({ lineas }: { lineas: ReturnType<typeof useEnPrepara
               <span className="min-w-0 flex-1">{p?.nombre}</span>
               <Link className="font-mono text-[12px] text-muted hover:underline" href={`/ventas/notas-pedido/${l.notaPedidoId}`}>{db.notasPedido.find((n) => n.id === l.notaPedidoId)?.numero}</Link>
               <span className="tnum">{formatQty(l.pendiente, p?.unidad ?? "UN")}</span>
-              <span className="w-[120px] text-right font-medium tnum">{formatMoney(l.pendiente * l.precio)}</span>
+              <span className="w-[120px] text-right font-medium tnum">{formatMoney(l.importe)}</span>
             </li>
           );
         })}
@@ -216,7 +217,7 @@ function ResumenCliente({ id }: { id: string }) {
             {dato("Dirección", `${c.direccion}, ${c.localidad}`)}
             {dato("Lista de precios", db.listasPrecios.find((l) => l.id === c.listaPreciosId)?.nombre)}
             {dato("Condición de pago", CONDICION_PAGO_LABEL[c.condicionPago])}
-            {dato("Límite de crédito", c.limiteCredito ? formatMoney(c.limiteCredito, { decimals: false }) : "Contado")}
+            {dato("Límite de crédito", c.limiteCredito ? formatMoney(c.limiteCredito) : "Contado")}
             {dato("Sucursal", db.sucursales.find((s) => s.id === c.sucursalPreferidaId)?.nombre)}
             {dato("Vendedor", db.usuarios.find((u) => u.id === c.vendedorId)?.nombre)}
           </dl>
@@ -311,9 +312,13 @@ function AcopiosCliente({ id }: { id: string }) {
   const db = useDb();
   const router = useRouter();
   const puedeAcopiar = usePuede("acopios.editar");
-  const filas = useAcopiosResumen().filter((a) => a.acopio.clienteId === id);
+  const todos = useAcopiosResumen().filter((a) => a.acopio.clienteId === id);
+  // Lo cancelado o eliminado no se muestra salvo que se pida.
+  const cancelados = todos.filter((a) => a.estado === "CANCELADO").length;
+  const [verCancelados, setVerCancelados] = React.useState(false);
+  const filas = todos.filter((a) => verCancelados || a.estado !== "CANCELADO");
   type F = (typeof filas)[number];
-  const t = filas.reduce((a, f) => ({ i: a.i + f.acopio.importe, r: a.r + f.retirado, s: a.s + f.saldo, p: a.p + f.porEntregar }), { i: 0, r: 0, s: 0, p: 0 });
+  const t = filas.filter((f) => f.estado !== "CANCELADO").reduce((a, f) => ({ i: a.i + f.acopio.importe, r: a.r + f.retirado, s: a.s + f.saldo, p: a.p + f.porEntregar }), { i: 0, r: 0, s: 0, p: 0 });
   const columnas: Column<F>[] = [
     { key: "n", header: "Número", footer: "Total", cell: (f) => <span className="whitespace-nowrap font-mono text-[12px]">{f.acopio.numero}</span> },
     { key: "c", header: "Circuito", cell: (f) => <CircuitoBadge circuito={f.acopio.circuito} corto /> },
@@ -321,10 +326,10 @@ function AcopiosCliente({ id }: { id: string }) {
     { key: "v", header: "Vencimiento", cell: (f) => <span className={cn("whitespace-nowrap", f.estado === "VIGENTE" && f.diasParaVencer <= 30 ? "font-medium text-warning" : f.estado === "VENCIDO" ? "text-danger" : "text-muted")}>{formatDate(f.acopio.fechaVencimiento)}</span> },
     { key: "o", header: "Obras", cell: (f) => <span className="block min-w-[140px] text-[12px] text-muted">{db.obras.filter((o) => f.acopio.obraIds.includes(o.id)).map((o) => o.nombre).join(", ")}</span> },
     { key: "q", header: "Qué acopia", cell: (f) => { const t = textoAcopiado(f.acopio, db); return t ? <span className="block min-w-[160px] max-w-[260px] text-[12px]">{t}</span> : <span className="text-[12px] text-muted">Por importe</span>; } },
-    { key: "i", header: "Importe", align: "right", footer: <span className="tnum">{formatMoney(t.i, { decimals: false })}</span>, cell: (f) => <span className="tnum">{formatMoney(f.acopio.importe, { decimals: false })}</span> },
-    { key: "r", header: "Retirado", align: "right", footer: <span className="tnum">{formatMoney(t.r, { decimals: false })}</span>, cell: (f) => <span className="tnum">{formatMoney(f.retirado, { decimals: false })}</span> },
+    { key: "i", header: "Importe", align: "right", footer: <span className="tnum">{formatMoney(t.i)}</span>, cell: (f) => <span className="tnum">{formatMoney(f.acopio.importe)}</span> },
+    { key: "r", header: "Retirado", align: "right", footer: <span className="tnum">{formatMoney(t.r)}</span>, cell: (f) => <span className="tnum">{formatMoney(f.retirado)}</span> },
     { key: "s", header: "Saldo disponible", align: "right", footer: <span className="tnum text-accent">{formatMoney(t.s)}</span>, cell: (f) => <span className="font-medium tnum">{formatMoney(f.saldo)}</span> },
-    { key: "p", header: "Pendiente entrega", align: "right", footer: <span className="tnum">{formatMoney(t.p, { decimals: false })}</span>, cell: (f) => <span className="tnum">{formatMoney(f.porEntregar, { decimals: false })}</span> },
+    { key: "p", header: "Pendiente entrega", align: "right", footer: <span className="tnum">{formatMoney(t.p)}</span>, cell: (f) => <span className="tnum">{formatMoney(f.porEntregar)}</span> },
     { key: "fp", header: "Forma de pago", cell: (f) => <span className="whitespace-nowrap text-muted">{FORMA_PAGO_LABEL[f.acopio.formaPago]}{f.acopio.formaPago === "CUENTA_CORRIENTE" && ` · pagado ${formatPercent(f.pagadoPct, { decimals: 0 })}`}</span> },
     { key: "e", header: "Estado", cell: (f) => <StatusBadge tipo="ACOPIO" estado={f.estado} /> },
     {
@@ -341,6 +346,7 @@ function AcopiosCliente({ id }: { id: string }) {
   return (
     <>
     <AcopiadoCliente clienteId={id} />
+    {cancelados > 0 && <Button size="sm" variant="ghost" className="mb-2" onClick={() => setVerCancelados(!verCancelados)}>{verCancelados ? "Ocultar cancelados" : `Ver cancelados (${cancelados})`}</Button>}
     <DataTable
       rows={filas}
       columns={columnas}
@@ -377,7 +383,7 @@ function VentasCliente({ id }: { id: string }) {
     { key: "o", header: "Origen", cell: (n) => (n.origen === "ACOPIO" ? <Badge variant="accent">Acopio {db.acopios.find((a) => a.id === n.acopioId)?.numero.split(" ")[0]}</Badge> : <Badge>Nueva</Badge>) },
     { key: "fp", header: "Forma de pago", cell: (n) => <span className="whitespace-nowrap text-muted">{FORMA_PAGO_LABEL[n.formaPago]}</span> },
     { key: "ob", header: "Obra", cell: (n) => <span className="text-[12px] text-muted">{[...new Set(n.items.map((i) => db.obras.find((o) => o.id === i.obraId)?.nombre).filter(Boolean))].join(", ")}</span> },
-    { key: "t", header: "Total", align: "right", sortable: true, sortValue: (n) => n.total, cell: (n) => <span className="tnum">{formatMoney(n.total, { decimals: false })}</span> },
+    { key: "t", header: "Total", align: "right", sortable: true, sortValue: (n) => n.total, cell: (n) => <span className="tnum">{formatMoney(n.total)}</span> },
     {
       key: "sp",
       header: "Adeudado",
@@ -389,7 +395,7 @@ function VentasCliente({ id }: { id: string }) {
         const fs = facturas(n);
         if (!fs.length) return <span className="text-[12px] text-muted">Sin facturar</span>;
         const s = fs.reduce((a, c) => a + c.saldoPendiente, 0);
-        return s > 0.009 ? <span className="font-medium tnum">{formatMoney(s, { decimals: false })}</span> : <Badge variant="success">Cobrada</Badge>;
+        return s > 0.009 ? <span className="font-medium tnum">{formatMoney(s)}</span> : <Badge variant="success">Cobrada</Badge>;
       },
     },
     { key: "e", header: "Entregado", cell: (n) => <div className="flex min-w-[90px] items-center gap-2"><Progress value={porcentajeEntregado(n)} className="w-14" /><span className="text-[11px] text-muted tnum">{Math.round(porcentajeEntregado(n) * 100)} %</span></div> },

@@ -1,4 +1,5 @@
 "use client";
+import { round2 as r2 } from "@/lib/redondeo";
 /**
  * Préstamos bancarios: banco al que imputa, capital, tasa nominal anual, sistema y cuadro de cuotas.
  * La acreditación entra al banco y cada cuota la debita el banco el día que vence: aparece "a debitar"
@@ -31,7 +32,6 @@ import { diaLocal } from "@/lib/periodos";
 import { cn } from "@/lib/utils";
 import { deInput } from "./tesoreria-view";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function PrestamosView() {
   const db = useDb();
@@ -63,7 +63,7 @@ export function PrestamosView() {
       sortable: true,
       sortValue: ({ p }) => p.descripcion,
     },
-    { key: "k", header: "Capital", align: "right", cell: ({ p }) => <span className="tnum">{formatMoney(p.capital, { decimals: false })}</span>, sortable: true, sortValue: ({ p }) => p.capital },
+    { key: "k", header: "Capital", align: "right", cell: ({ p }) => <span className="tnum">{formatMoney(p.capital)}</span>, sortable: true, sortValue: ({ p }) => p.capital },
     { key: "t", header: "TNA", align: "right", cell: ({ p }) => <span className="tnum">{formatNumber(p.tasaNominalAnual)} %</span>, hideOnMobile: true },
     { key: "s", header: "Sistema", cell: ({ p }) => <span className="text-muted">{SISTEMA_LABEL[p.sistema].split(" ")[0]}</span>, hideOnMobile: true },
     { key: "c", header: "Cuotas", align: "center", cell: ({ p, e }) => <span className="tnum">{e.pagadas} / {p.cuotas.filter((c) => !c.cancelada).length}</span> },

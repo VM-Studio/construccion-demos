@@ -1,4 +1,7 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
+import { sumaLineas } from "@/domain/unidades";
+import { presentarLinea } from "@/lib/lineas";
 import { opcionesVendedor } from "@/domain/vendedores";
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -24,7 +27,7 @@ import { Segmented } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader } from "@/components/ui/sheet";
-import { formatDate, formatMoney, formatQty } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { cn, newId, normalizar } from "@/lib/utils";
 import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
@@ -57,7 +60,7 @@ export function AcopioNuevo() {
   // Artículos que acopia (ej. 200 bolsas de cemento): si hay, el importe sale de ellos.
   const [articulos, setArticulos] = React.useState<LineaBase[]>([]);
   const conArticulos = articulos.length > 0;
-  const importe = conArticulos ? Math.round(articulos.reduce((a, i) => a + i.cantidad * (i.precio ?? 0), 0) * 100) / 100 : importeManual;
+  const importe = conArticulos ? sumaLineas(articulos, (pid) => db.productos.find((p) => p.id === pid)) : importeManual;
   const [iibb, setIibb] = React.useState(db.config.alicuotaIIBBPct);
   const [forma, setForma] = React.useState<FormaPagoAcopio>("ANTICIPO");
   const [lista, setLista] = React.useState(c?.listaPreciosId ?? "lst_gen");
@@ -69,6 +72,8 @@ export function AcopioNuevo() {
   const [buscarPrecio, setBuscarPrecio] = React.useState("");
   const [nuevaObra, setNuevaObra] = React.useState(false);
   const [creado, setCreado] = React.useState<{ id: string; comprobanteId: string } | null>(null);
+  // Lo que falta cobrar después de descontar lo que tenía a favor.
+  const [aCobrar, setACobrar] = React.useState(0);
   const [cobrar, setCobrar] = React.useState(false);
   const [constancia, setConstancia] = React.useState(false);
 
@@ -91,7 +96,7 @@ export function AcopioNuevo() {
   const productos = db.productos.filter((p) => p.activo && p.unidadNegocioId === un);
   const productosVistos = buscarPrecio.trim() ? productos.filter((p) => normalizar(`${p.codigo} ${p.nombre}`).includes(normalizar(buscarPrecio.trim()))) : productos;
   const precioHoy = (pid: string) => db.precios.find((p) => p.productoId === pid && p.listaPreciosId === lista)?.precio ?? 0;
-  const conIIBB = Math.round(importe * (1 + (iibb || 0) / 100) * 100) / 100;
+  const conIIBB = round2(importe * (1 + (iibb || 0) / 100));
   const conPrecio = productos.filter((p) => precioHoy(p.id) > 0).length;
   const sinListaConPrecios = faltantes(["listaConPrecios"], db).length > 0;
   const obrasCliente = db.obras.filter((o) => o.clienteId === clienteId && o.activa);
@@ -115,14 +120,16 @@ export function AcopioNuevo() {
       listaPreciosBaseId: lista,
       unidadNegocioId: un,
       ajustesPrecio: ajustes,
-      items: conArticulos ? articulos.map((i) => ({ productoId: i.productoId, cantidad: i.cantidad, precio: i.precio ?? 0 })) : undefined,
+      items: conArticulos ? articulos.map((i) => ({ productoId: i.productoId, cantidad: i.cantidad, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, precio: i.precio ?? 0 })) : undefined,
       observaciones: obs || undefined,
       razonSocialId,
     }));
     if (!r.ok) return toast.error(r.error);
     toast.success(`Acopio ${r.data.numero} creado`, { description: `${conArticulos ? `${articulos.length} artículo${articulos.length === 1 ? "" : "s"} acopiado${articulos.length === 1 ? "" : "s"} · ` : ""}${productos.length} precios congelados · ${forma === "ANTICIPO" ? "registrá el cobro del anticipo" : "queda en cuenta corriente"}` });
     setCreado({ id: r.data.id, comprobanteId: r.data.comprobanteId });
-    if (forma === "ANTICIPO") setCobrar(true);
+    if (r.data.aCobrar < conIIBB - 0.009) toast.info(`Se descontaron ${formatMoney(conIIBB - r.data.aCobrar)} que tenía a favor`);
+    setACobrar(r.data.aCobrar);
+    if (forma === "ANTICIPO" && r.data.aCobrar > 0.009) setCobrar(true);
     else router.push(`/acopios/${r.data.id}`);
   };
 
@@ -233,7 +240,7 @@ export function AcopioNuevo() {
                 {conArticulos && (
                   <>
                     <dt className="text-muted">Acopia</dt>
-                    <dd className="max-w-[190px] text-right text-[12px]">{articulos.map((i) => { const p = db.productos.find((x) => x.id === i.productoId); return <div key={i.id} className="truncate">{formatQty(i.cantidad, p?.unidad ?? "UN")} {p?.nombre}</div>; })}</dd>
+                    <dd className="max-w-[190px] text-right text-[12px]">{articulos.map((i) => { const p = db.productos.find((x) => x.id === i.productoId); return <div key={i.id} className="truncate">{presentarLinea({ ...i, precioUnitario: i.precio ?? 0 }, p).texto} · {p?.nombre}</div>; })}</dd>
                   </>
                 )}
                 <dt className="text-muted">Precios a congelar</dt><dd className={cn("text-right tnum", conPrecio === 0 && "text-warning")}>{conPrecio}{conPrecio < productos.length ? ` de ${productos.length}` : ""}{Object.keys(ajustes).length ? ` · ${Object.keys(ajustes).length} ajustados` : ""}</dd>
@@ -299,7 +306,7 @@ export function AcopioNuevo() {
           }}
           clienteId={clienteId}
           comprobanteId={creado.comprobanteId}
-          importeSugerido={conIIBB}
+          importeSugerido={aCobrar}
         />
       )}
       {acopioCreado && (

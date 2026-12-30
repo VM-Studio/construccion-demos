@@ -4,6 +4,7 @@
  * diferencias con números. Es genérica: no tiene lógica por acción, compara el estado completo
  * (stock por artículo y depósito, cuentas, acopios, KPIs del tablero y documentos).
  */
+import { round2 as r2 } from "@/lib/redondeo";
 import type { EstadoInicial, Producto } from "@/domain/types";
 import { margenPeriodo, ventasFacturadas } from "@/domain/metricas";
 import { estadoInfo, type TipoEstado } from "@/domain/estados";
@@ -91,7 +92,6 @@ const MAESTROS: { k: "productos" | "clientes" | "proveedores" | "obras" | "vehic
   { k: "choferes", singular: "chofer", plural: "choferes", creado: "chofer", nombre: (x) => String(x.nombre), href: () => "/despachos/vehiculos" },
 ];
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const MINUS = "−";
 
 /** Foto de todas las métricas que se comparan. */

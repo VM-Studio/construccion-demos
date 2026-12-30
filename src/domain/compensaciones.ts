@@ -4,6 +4,7 @@
  * facturas del proveedor se cancelan entre sí, por el mismo importe: queda un recibo (RC) y una orden
  * de pago (OP) con medio COMPENSACION, vinculados, que no mueven plata (ni caja ni bancos).
  */
+import { round2 as r2 } from "@/lib/redondeo";
 import type { Cliente, Comprobante, Imputacion, MedioCobro, Proveedor } from "./types";
 
 const soloDigitos = (cuit?: string) => (cuit ?? "").replace(/\D/g, "");
@@ -44,7 +45,6 @@ export function deudasConProveedor(proveedorId: string, comprobantes: Comprobant
     .sort((a, b) => (a.vencimiento ?? a.fecha).localeCompare(b.vencimiento ?? b.fecha) || a.fecha.localeCompare(b.fecha));
 }
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Reparte un importe entre deudas, de la primera a la última (la más vieja primero). */
 export function repartir(importe: number, deudas: Pick<Comprobante, "id" | "saldoPendiente">[]): Imputacion[] {

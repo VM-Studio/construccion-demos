@@ -11,7 +11,8 @@ import { calcularTotales } from "@/domain/ventas";
 import { formatMoney, formatNumber, formatQty, unidadCorta } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Producto, Unidad } from "@/domain/types";
-import { barrasDeHierroEnTN, cantidadEnVenta, cantidadExacta, equivalenteAlternativa, lineaDesdeVenta, esAlternativa, pareceBarrasEnTN, precioABase, precioEn, tieneAlternativa, unidadEquivalente, unidadesDe } from "@/domain/unidades";
+import { round3 } from "@/lib/redondeo";
+import { importeExacto, barrasDeHierroEnTN, cantidadEnVenta, cantidadExacta, equivalenteAlternativa, lineaDesdeVenta, esAlternativa, pareceBarrasEnTN, precioABase, precioEn, tieneAlternativa, unidadEquivalente, unidadesDe } from "@/domain/unidades";
 import { opcionesCalculadora } from "@/domain/sueltos";
 import { ProductoPicker } from "./producto-picker";
 import { BotonCalculadora, CalculadoraUnidades, materialDe } from "./calculadora-unidades";
@@ -102,7 +103,7 @@ export function ItemsGrid<T extends LineaBase>({
   // Hierro en toneladas: la cantidad también se puede cargar en barras (se guarda en TN).
   // Se carga en barras cuando la línea tiene unidadVenta UN (el precio pasa a ser por barra).
   const enBarras = { has: (id: string) => items.find((x) => x.id === id)?.unidadVenta === "UN" };
-  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const r3 = round3;
   // Barras de la línea: las tipeadas (guardadas en cantidadVenta) o, si no, las que dan las toneladas.
   const barrasDe = (i: T, p: Producto, bpt: number) => (i.unidadVenta === "UN" ? cantidadEnVenta(i, p) : Math.round(i.cantidad * bpt));
 
@@ -117,7 +118,7 @@ export function ItemsGrid<T extends LineaBase>({
   };
 
   // Importe con la cantidad exacta (50 barras × precio por barra, no 0,370 tn × precio por tn).
-  const subtotalLinea = (i: T) => cantidadExacta(i, productos.get(i.productoId)) * (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100);
+  const subtotalLinea = (i: T) => importeExacto(i, productos.get(i.productoId));
   const t = totales
     ? calcularTotales(items.map((i) => ({ cantidad: cantidadExacta(i, productos.get(i.productoId)), precioUnitario: i.precio ?? 0, descuentoPct: i.descuentoPct ?? 0 })), totales.descuentoPct, totales.ivaPct)
     : null;
@@ -224,7 +225,11 @@ export function ItemsGrid<T extends LineaBase>({
                           <select
                             aria-label={`Unidad de ${p.nombre}`}
                             value={esAlternativa(p, i.unidadVenta) ? i.unidadVenta : p.unidad}
-                            onChange={(e) => update(i.id, { unidadVenta: e.target.value === p.unidad ? undefined : (e.target.value as Unidad), cantidadVenta: undefined } as Partial<T>)}
+                            onChange={(e) => {
+                              // Lo que se ve en la unidad nueva queda guardado tal cual: cantidad × precio = subtotal.
+                              const u = e.target.value === p.unidad ? undefined : (e.target.value as Unidad);
+                              update(i.id, { unidadVenta: u, cantidadVenta: undefined, ...(u ? lineaDesdeVenta(cantidadEnVenta({ cantidad: i.cantidad, unidadVenta: u }, p), p, u) : {}) } as Partial<T>);
+                            }}
                             className="h-8 w-14 shrink-0 rounded-control border border-border-strong bg-surface px-1 text-[11px]"
                           >
                             {unidadesDe(p).map((u) => (
@@ -359,7 +364,10 @@ export function ItemsGrid<T extends LineaBase>({
         productoId={lineaCalc?.productoId}
         cantidadInicial={lineaCalc?.cantidad}
         unidadInicial={lineaCalc?.unidadVenta}
-        onUsar={readOnly || !lineaCalc ? undefined : (u) => update(lineaCalc.id, { cantidad: u.cantidad, unidadVenta: u.unidadVenta, cantidadVenta: undefined } as Partial<T>)}
+        onUsar={readOnly || !lineaCalc ? undefined : (u) => {
+          const p = productos.get(lineaCalc.productoId);
+          update(lineaCalc.id, { cantidad: u.cantidad, unidadVenta: u.unidadVenta, cantidadVenta: undefined, ...(u.unidadVenta ? lineaDesdeVenta(cantidadEnVenta({ cantidad: u.cantidad, unidadVenta: u.unidadVenta }, p), p, u.unidadVenta) : {}) } as Partial<T>);
+        }}
       />
     </div>
   );

@@ -1,4 +1,5 @@
 "use client";
+import { round2 as r2 } from "@/lib/redondeo";
 /**
  * Facturas y pagos del cliente (como el reporte del sistema anterior): lo adeudado y los pagos que
  * todavía no se aplicaron, con filtro "Solo pendientes" / "Todo" y fechas; exporta PDF y Excel.
@@ -36,7 +37,6 @@ export interface FilaFactura {
   credito?: Comprobante;
 }
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 const tipoCorto = (c: Comprobante) =>
   c.tipo === "FACTURA" ? (c.circuito === 1 ? `FAC-${c.letra ?? "B"}` : "FAC-X") : c.tipo === "NOTA_CREDITO" ? "NC" : c.tipo === "NOTA_DEBITO" ? "ND" : c.tipo === "SALDO_INICIAL" ? "SI" : "REC";

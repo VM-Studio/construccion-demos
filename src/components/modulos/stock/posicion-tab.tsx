@@ -1,4 +1,6 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
+import { pedidoDelAcopio } from "@/domain/acopiosProveedor";
 import { equivalenteAlternativa, unidadEquivalente } from "@/domain/unidades";
 
 import * as React from "react";
@@ -49,7 +51,7 @@ function EnTransitoSheet({ productoId, depositoId, onClose }: { productoId: stri
   const acps = db.acopiosProveedor
     .filter((a) => a.modalidad === "CANTIDAD" && a.estado !== "CANCELADO" && (!depositoId || a.depositoDestinoId === depositoId))
     .flatMap((a) => (a.items ?? []).filter((i) => i.productoId === productoId).map((i) => {
-      const pedido = db.ordenesCompra.filter((o) => o.acopioProveedorId === a.id && o.estado !== "BORRADOR" && o.estado !== "CANCELADA").flatMap((o) => o.items).filter((x) => x.productoId === productoId).reduce((s, x) => s + x.cantidadPedida, 0);
+      const pedido = pedidoDelAcopio(a, db.ordenesCompra, productoId!);
       return { a, q: i.cantidadPactada - pedido };
     }))
     .filter((x) => x.q > 0);
@@ -181,13 +183,13 @@ export function PosicionTab({ filtroInicial }: { filtroInicial?: string | null }
     { key: "minimo", header: "Mínimo", align: "right", hideOnMobile: true, cell: (p) => <span className="tnum text-muted">{n(p.producto.stockMinimo)}</span> },
     { key: "estado", header: "Estado", sortable: true, sortValue: (p) => p.estado, cell: (p) => <StatusBadge tipo="STOCK" estado={p.estado} /> },
     ...(verCostos
-      ? [{ key: "valor", header: "Valorizado", align: "right" as const, sortable: true, sortValue: (p: PosicionProducto) => pos(p).fisico * p.producto.costoPromedio, footer: <span className="tnum">{formatMoney(filas.reduce((a, p) => a + Math.max(0, pos(p).fisico) * p.producto.costoPromedio, 0), { decimals: false })}</span>, cell: (p: PosicionProducto) => <span className="tnum">{formatMoney(Math.max(0, pos(p).fisico) * p.producto.costoPromedio, { decimals: false })}</span> }]
+      ? [{ key: "valor", header: "Valorizado", align: "right" as const, sortable: true, sortValue: (p: PosicionProducto) => pos(p).fisico * p.producto.costoPromedio, footer: <span className="tnum">{formatMoney(filas.reduce((a, p) => a + Math.max(0, pos(p).fisico) * p.producto.costoPromedio, 0))}</span>, cell: (p: PosicionProducto) => <span className="tnum">{formatMoney(Math.max(0, pos(p).fisico) * p.producto.costoPromedio)}</span> }]
       : []),
   ];
 
   const exportar = () => {
     const head = ["Código", "Artículo", "Unidad", ...db.depositos.flatMap((d) => [`${d.nombre} físico`, `${d.nombre} pendiente`, `${d.nombre} reservado`, `${d.nombre} disponible`, `${d.nombre} en tránsito`]), "Mínimo", "Estado", ...(verCostos ? ["Valorizado"] : [])];
-    const rows = filas.map((p) => [p.producto.codigo, p.producto.nombre, p.producto.unidad, ...db.depositos.flatMap((d) => [p.porDeposito[d.id].fisico, p.porDeposito[d.id].pendiente, p.porDeposito[d.id].reservado, p.porDeposito[d.id].disponible, p.porDeposito[d.id].enTransito]), p.producto.stockMinimo, p.estado, ...(verCostos ? [Math.round(p.valorizado)] : [])]);
+    const rows = filas.map((p) => [p.producto.codigo, p.producto.nombre, p.producto.unidad, ...db.depositos.flatMap((d) => [p.porDeposito[d.id].fisico, p.porDeposito[d.id].pendiente, p.porDeposito[d.id].reservado, p.porDeposito[d.id].disponible, p.porDeposito[d.id].enTransito]), p.producto.stockMinimo, p.estado, ...(verCostos ? [round2(p.valorizado)] : [])]);
     descargarArchivo(`stock-${new Date().toISOString().slice(0, 10)}.csv`, aCSV(head, rows));
   };
 

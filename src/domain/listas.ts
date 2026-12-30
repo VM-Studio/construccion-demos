@@ -15,11 +15,11 @@
  * - cheques y eCheqs de terceros en cartera (se depositan en un banco).
  * Funciones puras.
  */
-import type { Banco, Caja, Circuito, Comprobante, EstadoInicial, MedioCobro, Prestamo, Vencimiento } from "./types";
+import { round2 as r2 } from "@/lib/redondeo";
+import type { Banco, Caja, Cheque, Circuito, Comprobante, EstadoInicial, MedioCobro, Prestamo, Vencimiento } from "./types";
 import { esComprobanteDeuda } from "./cuentasCorrientes";
 import { calendarioVencimientos } from "./vencimientos";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 /** Día local (AAAA-MM-DD) de una fecha ISO. */
 const diaLocal = (iso: string) => {
   const d = new Date(iso);
@@ -300,4 +300,23 @@ export function totalesPorPlazo(items: { plazo: Plazo; importe: number }[]): Rec
     out.TOTAL.cantidad++;
   }
   return out;
+}
+
+type Hecho = Pick<PagoHecho | CobroHecho, "clave" | "importe" | "destinos">;
+
+/**
+ * Total de una lista de pagos o cobros hechos sin contar dos veces la misma plata: el débito de un
+ * cheque propio ya está en su orden de pago y el depósito de un cheque en su recibo (si ese documento
+ * también está en la lista). Con `bancoId`, solo lo que pasó por ese banco.
+ */
+export function totalHechos(hechos: Hecho[], cheques: Pick<Cheque, "id" | "cobranzaId">[], bancoId?: string): number {
+  const claves = new Set(hechos.map((h) => h.clave));
+  const recibo = new Map(cheques.map((c) => [c.id, c.cobranzaId]));
+  return r2(
+    hechos.reduce((a, h) => {
+      if (h.clave.startsWith("CH:") && claves.has(`OP:${h.clave.split(":")[1]}`)) return a;
+      if (!bancoId && h.clave.startsWith("DP:") && claves.has(`RC:${recibo.get(h.clave.slice(3))}`)) return a;
+      return a + (bancoId ? h.destinos.filter((d) => d.bancoId === bancoId).reduce((s, d) => s + d.importe, 0) : h.importe);
+    }, 0),
+  );
 }

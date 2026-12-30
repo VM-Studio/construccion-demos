@@ -13,7 +13,8 @@ import type { LineaEnAcopio } from "@/domain/acopios";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { formatDate, formatMoney, formatQty } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
+import { presentarLinea } from "@/lib/lineas";
 import { cn } from "@/lib/utils";
 
 export function EnAcopioTabla({ lineas, mostrarCliente, className }: { lineas: LineaEnAcopio[]; mostrarCliente?: boolean; className?: string }) {
@@ -51,6 +52,7 @@ export function EnAcopioTabla({ lineas, mostrarCliente, className }: { lineas: L
               const r = resumen.find((x) => x.acopio.id === l.acopioId);
               const p = l.productoId ? db.productos.find((x) => x.id === l.productoId) : undefined;
               const c = db.clientes.find((x) => x.id === l.clienteId);
+              const linea = l.cantidad !== undefined ? presentarLinea({ cantidad: l.cantidad, precioUnitario: l.precio ?? 0, unidadVenta: l.unidadVenta, cantidadVenta: l.cantidadVenta }, p) : undefined;
               return (
                 <tr key={l.key} className="h-10 border-t border-border">
                   {mostrarCliente && <td className="px-3 py-1.5"><Link href={`/clientes/${l.clienteId}?tab=pendiente`} className="hover:underline">{c?.nombreFantasia ?? c?.razonSocial}</Link></td>}
@@ -59,8 +61,8 @@ export function EnAcopioTabla({ lineas, mostrarCliente, className }: { lineas: L
                     {p ? <><span className="mr-2 font-mono text-[11px] text-muted">{p.codigo}</span>{p.nombre}</> : l.tipo === "USADO" ? <span className="text-muted">Ya usado en otros artículos</span> : <span className="text-muted">Saldo en pesos (lo que necesite de la lista congelada)</span>}
                     {l.observacion && <div className="mt-0.5 text-[12px] italic text-muted">{l.observacion}</div>}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-right font-semibold text-accent tnum">{l.cantidad !== undefined ? formatQty(l.cantidad, p?.unidad ?? "UN") : "—"}</td>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-right tnum">{l.precio !== undefined ? formatMoney(l.precio) : "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right font-semibold text-accent tnum">{linea?.texto ?? "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right tnum">{linea ? formatMoney(linea.precio) : "—"}</td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium tnum">{formatMoney(l.importe)}</td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-muted">{r && (r.estado === "VENCIDO" ? <StatusBadge tipo="ACOPIO" estado="VENCIDO" /> : formatDate(r.acopio.fechaVencimiento))}</td>
                   {puede && (

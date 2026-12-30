@@ -9,6 +9,7 @@
  * También arma los "movimientos de fondos": cada entrada y salida de plata por cuenta (cada banco,
  * efectivo, dólares, cheques y eCheqs), como la planilla de movimientos. Funciones puras.
  */
+import { round2 as r2 } from "@/lib/redondeo";
 import type { Banco, Cheque, Comprobante, EstadoInicial, Prestamo, RazonSocial, Vencimiento } from "./types";
 import { esComprobanteDeuda, saldoCliente } from "./cuentasCorrientes";
 import { deudaConProveedor, pendienteRetirar } from "./acopiosProveedor";
@@ -16,7 +17,6 @@ import { movimientosDeBanco, resumenBancos, type ResumenBanco } from "./tesoreri
 import { saldoCaja } from "./caja";
 import { estadoPrestamo, type EstadoPrestamo } from "./prestamos";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export interface GrupoEmpresa {
   razonSocial?: RazonSocial;
@@ -42,6 +42,7 @@ export interface SaldoProveedor {
   /** Facturas con saldo, por vencimiento. */
   facturas: { id: string; numero: string; vencimiento: string; saldo: number }[];
   /** Acopios con el proveedor: lo que le debemos y lo que nos falta retirar (en pesos). */
+  /** Parte del saldo que viene de acopios en cuenta corriente (ya está incluida en `saldo`). */
   acopioDeuda: number;
   acopioARetirar: number;
 }
@@ -127,7 +128,7 @@ export function posicionFinanciera(db: Datos, hoy: string = new Date().toISOStri
       };
     })
     .filter((p) => Math.abs(p.saldo) > 0.009 || p.acopioDeuda > 0.009 || p.acopioARetirar > 0.009)
-    .sort((a, b) => b.saldo + b.acopioDeuda - (a.saldo + a.acopioDeuda));
+    .sort((a, b) => b.saldo - a.saldo);
 
   const prestamos = (db.prestamos ?? []).filter((p) => !p.anulado).map((p) => ({ prestamo: p, estado: estadoPrestamo(p, hoy) })).filter((p) => p.estado.estado === "VIGENTE");
 
@@ -148,7 +149,7 @@ export function posicionFinanciera(db: Datos, hoy: string = new Date().toISOStri
     clientes,
     totalClientes: r2(clientes.reduce((a, c) => a + c.saldo, 0)),
     proveedores,
-    totalProveedores: r2(proveedores.reduce((a, p) => a + Math.max(0, p.saldo) + p.acopioDeuda, 0)),
+    totalProveedores: r2(proveedores.reduce((a, p) => a + Math.max(0, p.saldo), 0)),
     prestamos,
     totalPrestamos: r2(prestamos.reduce((a, p) => a + p.estado.saldoCuotas, 0)),
     disponible: r2(totalBancos - aDebitar + aAcreditar + cajasPesos + total(cartera)),

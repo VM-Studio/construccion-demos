@@ -1,3 +1,4 @@
+import { round2 } from "@/lib/redondeo";
 import type { ListaPrecios, PrecioProducto, Producto } from "./types";
 
 export type Redondeo = 1 | 10 | 100;
@@ -37,7 +38,7 @@ export type ModoActualizacion =
 
 /** Costo en pesos de un costo en dólares (redondeado a centavos). */
 export function costoEnPesos(costoUSD: number, tipoCambio: number): number {
-  return Math.round(costoUSD * tipoCambio * 100) / 100;
+  return round2(costoUSD * tipoCambio);
 }
 
 /** El artículo tiene su costo de referencia en dólares. */

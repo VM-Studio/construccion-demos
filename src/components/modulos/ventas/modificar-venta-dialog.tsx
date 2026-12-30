@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 import { depositoDeLinea, depositoSalida } from "@/domain/stock";
 import { cantidadExacta, parteDeLinea } from "@/domain/unidades";
 import * as React from "react";
@@ -83,7 +84,7 @@ export function ModificarVentaDialog({ np, open, onOpenChange }: { np: NotaPedid
   const total = acopio ? t.subtotal : t.total;
   const tAntes = calcularTotales(np.items.map((i) => ({ cantidad: parteDeLinea(neto(i), i, db.productos.find((p) => p.id === i.productoId)).exacta, precioUnitario: i.precioUnitario, descuentoPct: i.descuentoPct })), acopio ? 0 : np.descuentoPct, ivaPct);
   const totalAnterior = acopio ? tAntes.subtotal : tAntes.total;
-  const diferencia = Math.round((total - totalAnterior) * 100) / 100;
+  const diferencia = round2(total - totalAnterior);
   const hayNuevo = items.some((i) => !previa(i.id) || i.cantidad > neto(previa(i.id)!) + 1e-9);
   /** Lo que ya no se puede bajar sin devolución: entregado, en remito o facturado (sin lo devuelto). */
   const bloqueado = (prev: NotaPedido["items"][number]) => Math.max(prev.entregados + enRemitoAbierto(prev.id), (fact.get(prev.id) ?? 0) - (prev.devueltos ?? 0));

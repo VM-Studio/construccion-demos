@@ -4,8 +4,9 @@ import { textoCondicionPago } from "@/domain/facturaCompra";
 import { useDb } from "@/store/selectors";
 import type { OrdenCompra } from "@/domain/types";
 import { PrintLayout, PrintTable } from "@/components/shared/print-layout";
-import { formatDate, formatMoney, formatQty } from "@/lib/format";
-import { totalesOCUSD } from "@/store/slices/compras";
+import { formatDate, formatMoney, formatPrecio } from "@/lib/format";
+import { totalesOCUSD } from "@/domain/compras";
+import { presentarLinea } from "@/lib/lineas";
 import { formatUSD, textoTipoCambioAplicado } from "@/lib/tipo-cambio";
 
 /** Documento imprimible de la orden de compra. */
@@ -18,7 +19,7 @@ export function OCDocumento({ oc }: { oc: OrdenCompra }) {
   const enUSD = oc.moneda === "USD";
   const m = (n: number) => (enUSD ? formatUSD(n) : formatMoney(n));
   const costo = (i: OrdenCompra["items"][number]) => (enUSD ? (i.costoUSD ?? 0) : i.costoUnitario);
-  const tot = enUSD ? totalesOCUSD(oc.items, oc.circuito === 1 ? db.config.ivaPct : 0) : { subtotal: oc.subtotal, iva: oc.iva, total: oc.total };
+  const tot = enUSD ? totalesOCUSD(oc.items, oc.circuito === 1 ? db.config.ivaPct : 0, (id) => db.productos.find((x) => x.id === id)) : { subtotal: oc.subtotal, iva: oc.iva, total: oc.total };
   return (
     <PrintLayout
       titulo="Orden de compra"
@@ -49,7 +50,8 @@ export function OCDocumento({ oc }: { oc: OrdenCompra }) {
         head={["Código", "Producto", "Cantidad", enUSD ? "Costo unit. USD" : "Costo unit.", "Desc.", "Subtotal"]}
         rows={oc.items.map((i) => {
           const p = prod(i.productoId);
-          return [p?.codigo, p?.nombre, formatQty(i.cantidadPedida, p?.unidad ?? "UN"), m(costo(i)), `${i.descuentoPct} %`, m(i.cantidadPedida * costo(i) * (1 - i.descuentoPct / 100))];
+          const l = presentarLinea({ cantidad: i.cantidadPedida, precioUnitario: costo(i), unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, descuentoPct: i.descuentoPct }, p);
+          return [p?.codigo, p?.nombre, l.texto, enUSD ? m(l.precio) : formatPrecio(l.precio), `${i.descuentoPct} %`, m(l.importe)];
         })}
       />
       <div className="mt-4 ml-auto w-64 space-y-1 text-[12px]">

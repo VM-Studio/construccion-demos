@@ -1,4 +1,5 @@
 "use client";
+import { round2, sumar2 } from "@/lib/redondeo";
 import * as React from "react";
 import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
@@ -11,7 +12,7 @@ import { useDb, usePuede, useRentabilidadNP } from "@/store/selectors";
 import type { NotaPedido } from "@/domain/types";
 import { pendienteLinea, movimientosAcopio } from "@/domain/acopios";
 import { FORMA_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
-import { lineasPorFacturar, porcentajeEntregado, ventaNeta } from "@/domain/ventas";
+import { importeParte, lineasPorFacturar, porcentajeEntregado, ventaNeta } from "@/domain/ventas";
 import { PageHeader } from "@/components/shared/page-header";
 import { nombreRazonSocial } from "@/components/shared/multiempresa";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -31,7 +32,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { NumberInput, Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
-import { formatDate, formatMoney, formatNumber, formatPercent, formatQty } from "@/lib/format";
+import { formatDate, formatMoney, formatPrecio, formatNumber, formatPercent, formatQty } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { aDolares, formatUSD, textoTipoCambioAplicado } from "@/lib/tipo-cambio";
 import { CobranzaDialog } from "@/components/modulos/cuentas/cobranza-dialog";
@@ -51,7 +52,7 @@ export function saldosDeNP(np: NotaPedido, db: ReturnType<typeof useDb>) {
   const g = movimientosAcopio(a, db.notasPedido, db.devoluciones, db.ajustesAcopio, db).find((x) => x.id === np.id);
   if (!g) return null;
   const despues = g.lineas.at(-1)?.saldoDisponible ?? 0;
-  return { acopio: a, antes: Math.round((despues + np.monto) * 100) / 100, despues };
+  return { acopio: a, antes: round2(despues + np.monto), despues };
 }
 
 export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
@@ -244,7 +245,7 @@ export function NotaPedidoDetalle({ np }: { np: NotaPedido }) {
                           <td className="px-3 text-right tnum">{textoParte(i.entregados, i, p)}</td>
                           <td className="px-3 text-right tnum text-muted">{textoParte(i.devueltos ?? 0, i, p)}</td>
                           <td className={cn("px-3 text-right font-medium tnum", pend > 0 && "text-warning")}>{textoParte(pend, i, p)}</td>
-                          <td className="px-3 text-right tnum">{formatMoney(presentarLinea(i, p).precio)}{i.descuentoPct ? <span className="block text-[11px] text-muted">−{i.descuentoPct} %</span> : null}</td>
+                          <td className="px-3 text-right tnum">{formatPrecio(presentarLinea(i, p).precio)}{i.descuentoPct ? <span className="block text-[11px] text-muted">−{i.descuentoPct} %</span> : null}</td>
                           <td className="px-3 text-right tnum">{formatMoney(queda?.subtotal ?? 0)}</td>
                         </tr>
                       );
@@ -420,7 +421,7 @@ export function DevolucionDialog({ np, open, onOpenChange }: { np: NotaPedido; o
       setMotivo("");
     }
   }, [open]);
-  const total = np.items.reduce((a, i) => a + (cant[i.id] ?? 0) * i.precioUnitario * (1 - (i.descuentoPct ?? 0) / 100), 0);
+  const total = sumar2(np.items.map((i) => importeParte(i, cant[i.id] ?? 0)));
   const registrar = async () => {
     const r = await medir("crearDevolucion", { clienteId: np.clienteId, productoIds: np.items.filter((i) => (cant[i.id] ?? 0) > 0).map((i) => i.productoId), depositoIds: [...new Set(np.items.map((i) => depositoDeLinea(np, i)))], acopioId: np.acopioId, notaPedidoId: np.id }, () => useStore.getState().registrarDevolucion({ notaPedidoId: np.id, items: Object.entries(cant).map(([itemId, cantidad]) => ({ itemId, cantidad })), motivo }));
     if (!r.ok) return toast.error(r.error);
@@ -478,12 +479,16 @@ export function NotaPedidoDocumento({ np: bruta }: { np: NotaPedido }) {
   const np = ventaNeta(bruta);
   const c = db.clientes.find((x) => x.id === np.clienteId);
   const corrido = saldosDeNP(bruta, db);
-  const saldos = corrido && { ...corrido, despues: Math.round((corrido.antes - np.monto) * 100) / 100 };
+  const saldos = corrido && { ...corrido, despues: round2(corrido.antes - np.monto) };
   const obras = [...new Set(np.items.map((i) => db.obras.find((o) => o.id === i.obraId)?.nombre).filter(Boolean))].join(" · ");
   // NP en USD: importes guardados en pesos, impresos en dólares al tipo de cambio aplicado.
   const tc = np.tipoCambioAplicado;
   const usd = np.moneda === "USD" && !!tc;
   const m = (pesos: number) => (usd ? formatUSD(aDolares(pesos, tc)) : formatMoney(pesos));
+  // Con descuento general o IVA, el pie muestra cómo se llega de la suma de los renglones al total.
+  const bruto = sumar2(np.items.map((i) => i.subtotal));
+  const simple = Math.abs(bruto - np.total) < 0.005;
+  const descuento = round2(bruto - (np.total - np.iva));
   return (
     <PrintLayout
       titulo="Nota de pedido"
@@ -504,10 +509,17 @@ export function NotaPedidoDocumento({ np: bruta }: { np: NotaPedido }) {
         rows={np.items.map((i) => {
           const p = db.productos.find((x) => x.id === i.productoId);
           const l = presentarLinea(i, p);
-          return [p?.codigo, <ArticuloImpreso key="a" nombre={p?.nombre} comentario={i.observacion} />, db.obras.find((o) => o.id === i.obraId)?.nombre ?? "", l.texto, m(l.precio), m(i.subtotal)];
+          return [p?.codigo, <ArticuloImpreso key="a" nombre={p?.nombre} comentario={i.observacion} />, db.obras.find((o) => o.id === i.obraId)?.nombre ?? "", l.texto, usd ? m(l.precio) : formatPrecio(l.precio), m(i.subtotal)];
         })}
-        foot={["", "", "", "", "Total", m(np.total)]}
+        foot={["", "", "", "", simple ? "Total" : "Subtotal", m(simple ? np.total : bruto)]}
       />
+      {!simple && (
+        <dl className="ml-auto mt-3 grid w-64 grid-cols-[1fr_auto] gap-y-1 text-[11px]">
+          {descuento > 0.004 && (<><dt>Descuento {np.descuentoPct} %</dt><dd className="text-right tnum">− {m(descuento)}</dd></>)}
+          {np.iva > 0 && (<><dt>IVA</dt><dd className="text-right tnum">{m(np.iva)}</dd></>)}
+          <dt className="border-t border-ink pt-1 font-semibold">Total</dt><dd className="border-t border-ink pt-1 text-right font-semibold tnum">{m(np.total)}</dd>
+        </dl>
+      )}
       {usd && (
         <p className="mt-3 text-[11px]">
           Equivalente en pesos: {formatMoney(np.total)} · {textoTipoCambioAplicado(tc!, np.tipoCambioFecha, null)}

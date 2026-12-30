@@ -8,11 +8,11 @@
  * Con eso se proyecta el saldo de cada banco día por día para saber si alcanza ("que no entre un
  * cheque sin tener la plata"). Funciones puras.
  */
+import { round2 as r2 } from "@/lib/redondeo";
 import type { Banco, Comprobante, EstadoInicial, MedioVencimiento, Prestamo, Vencimiento } from "./types";
 import { esComprobanteDeuda } from "./cuentasCorrientes";
 import { movimientosDeBanco, saldoBanco } from "./tesoreria";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const dia = (iso: string) => {
   const d = new Date(iso);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

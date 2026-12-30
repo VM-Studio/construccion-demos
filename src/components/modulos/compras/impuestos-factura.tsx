@@ -1,4 +1,5 @@
 "use client";
+import { round2 as r2 } from "@/lib/redondeo";
 
 import * as React from "react";
 import { differenceInCalendarDays, parseISO } from "date-fns";
@@ -14,7 +15,6 @@ import { formatMoney } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { cn } from "@/lib/utils";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export interface PercepcionForm {
   concepto: Percepcion["concepto"];

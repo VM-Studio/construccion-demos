@@ -389,8 +389,8 @@ describe("movimientosAcopio", () => {
 describe("pendienteEntrega y montoPendienteEntrega", () => {
   it("lista las líneas con pendiente (cantidad − entregados − devueltos) al precio congelado", () => {
     expect(pendienteEntrega("aco_1", notas)).toEqual([
-      { productoId: "p2", obraId: undefined, pendiente: 15, precio: 500, notaPedidoId: "np_1", itemId: "i2" },
-      { productoId: "p1", obraId: "obra_1", pendiente: 3, precio: 1000, notaPedidoId: "np_2", itemId: "i3" },
+      { productoId: "p2", obraId: undefined, pendiente: 15, precio: 500, importe: 7500, notaPedidoId: "np_1", itemId: "i2" },
+      { productoId: "p1", obraId: "obra_1", pendiente: 3, precio: 1000, importe: 3000, notaPedidoId: "np_2", itemId: "i3" },
     ]);
   });
   it("el monto pendiente es Σ pendiente × precio", () => {
@@ -405,10 +405,10 @@ describe("pendienteEntrega y montoPendienteEntrega", () => {
     expect(pendienteEntrega("aco_1", ruidoNP)).toEqual([]);
     expect(montoPendienteEntrega("aco_1", ruidoNP)).toBe(0);
   });
-  it("OJO: el monto pendiente usa precio × cantidad e ignora el descuento de la línea", () => {
-    // OJO: línea de 10 × 1000 con 10 % de descuento (subtotal 9.000) sin entregar → informa 10.000, no 9.000.
+  it("el monto pendiente respeta el descuento de la línea", () => {
+    // Línea de 10 × 1000 con 10 % de descuento (subtotal 9.000) sin entregar.
     const n = np({ id: "d", numero: "D", fecha: "2026-01-01", items: [item({ id: "d1", productoId: "p1", cantidad: 10, precioUnitario: 1000, descuentoPct: 10, subtotal: 9000 })] });
-    expect(montoPendienteEntrega("aco_1", [n])).toBe(10_000);
+    expect(montoPendienteEntrega("aco_1", [n])).toBe(9000);
   });
 });
 

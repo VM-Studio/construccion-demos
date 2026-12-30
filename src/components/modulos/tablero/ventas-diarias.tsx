@@ -44,7 +44,7 @@ export function VentasDiarias({ className }: { className?: string }) {
           return (
             <div key={s.id} className="min-w-[180px] flex-1 border-r border-border px-4 py-3 last:border-r-0">
               <div className="text-[12px] text-muted">{s.nombre} · hoy</div>
-              <div className="text-[20px] font-semibold tnum">{formatMoney(x?.total ?? 0, { decimals: false })}</div>
+              <div className="text-[20px] font-semibold tnum">{formatMoney(x?.total ?? 0)}</div>
               <div className="text-[12px] text-muted">{ventas(x?.cantidad ?? 0)}</div>
             </div>
           );
@@ -67,19 +67,19 @@ export function VentasDiarias({ className }: { className?: string }) {
                   const x = f.porSucursal[s.id];
                   return (
                     <td key={s.id} className="whitespace-nowrap px-3 text-right tnum">
-                      {x ? <>{formatMoney(x.total, { decimals: false })} <span className="text-[11px] font-normal text-muted">· {x.cantidad}</span></> : <span className="text-disabled">—</span>}
+                      {x ? <>{formatMoney(x.total)} <span className="text-[11px] font-normal text-muted">· {x.cantidad}</span></> : <span className="text-disabled">—</span>}
                     </td>
                   );
                 })}
-                {sucursales.length > 1 && <td className="whitespace-nowrap px-4 text-right font-medium tnum">{delDia(f).cantidad || delDia(f).total ? formatMoney(delDia(f).total, { decimals: false }) : "—"}</td>}
+                {sucursales.length > 1 && <td className="whitespace-nowrap px-4 text-right font-medium tnum">{delDia(f).cantidad || delDia(f).total ? formatMoney(delDia(f).total) : "—"}</td>}
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr className="h-10 border-t border-border-strong bg-[#FAFAF8] font-semibold">
               <td className="px-4">Total</td>
-              {sucursales.map((s) => <td key={s.id} className="whitespace-nowrap px-3 text-right tnum">{formatMoney(suma(s.id).total, { decimals: false })} <span className="text-[11px] font-normal text-muted">· {suma(s.id).cantidad}</span></td>)}
-              {sucursales.length > 1 && <td className="whitespace-nowrap px-4 text-right text-accent tnum">{formatMoney(total, { decimals: false })}</td>}
+              {sucursales.map((s) => <td key={s.id} className="whitespace-nowrap px-3 text-right tnum">{formatMoney(suma(s.id).total)} <span className="text-[11px] font-normal text-muted">· {suma(s.id).cantidad}</span></td>)}
+              {sucursales.length > 1 && <td className="whitespace-nowrap px-4 text-right text-accent tnum">{formatMoney(total)}</td>}
             </tr>
           </tfoot>
         </table>

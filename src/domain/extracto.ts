@@ -1,6 +1,7 @@
 /** Extracto de cuenta corriente (cliente o proveedor): debe, haber y saldo corrido. */
+import { round2 } from "@/lib/redondeo";
 import type { EstadoInicial } from "./types";
-import { diasAtraso, esNCAnulacion } from "./cuentasCorrientes";
+import { diasAtraso } from "./cuentasCorrientes";
 import { MEDIO_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "./estados";
 
 export interface MovimientoCuenta {
@@ -34,7 +35,7 @@ export function extracto(db: EstadoInicial, tipo: "cliente" | "proveedor", id: s
     if (c.tipo === "NOTA_CREDITO" && c.acopioId && !c.aplicadoA?.length && Math.abs(c.saldoPendiente) < 0.01) continue;
     // Factura anulada sin nota de crédito (interna o sin CAE): no cuenta en el saldo.
     // (las NC de una factura anulada sin CAE también quedan anuladas y se saltean).
-    if (c.estado === "ANULADO" && (c.tipo !== "FACTURA" || !db.comprobantes.some((n) => esNCAnulacion(n) && n.comprobanteOrigenId === c.id))) continue;
+    if (c.estado === "ANULADO" && (c.tipo !== "FACTURA" || !db.comprobantes.some((n) => n.tipo === "NOTA_CREDITO" && n.estado !== "ANULADO" && n.comprobanteOrigenId === c.id))) continue;
     // Saldos a favor liberados al anular una factura: se muestran como el recibo.
     if (c.tipo === "SALDO_A_FAVOR" && c.numero.includes("anulación")) continue;
     const esDebe = c.tipo !== "NOTA_CREDITO" && c.tipo !== "SALDO_A_FAVOR";
@@ -64,6 +65,6 @@ export function extracto(db: EstadoInicial, tipo: "cliente" | "proveedor", id: s
   // Las facturas anuladas: la NC espejo las compensa, se muestran ambas.
   out.sort((a, b) => a.fecha.localeCompare(b.fecha) || b.debe - a.debe);
   let saldo = 0;
-  return out.map((m) => ({ ...m, saldo: (saldo += m.debe - m.haber) }));
+  return out.map((m) => ({ ...m, saldo: (saldo = round2(saldo + m.debe - m.haber)) }));
 }
 

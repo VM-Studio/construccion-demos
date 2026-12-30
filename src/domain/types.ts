@@ -394,6 +394,9 @@ export interface ItemAcopio {
   productoId: string;
   cantidad: number;
   precio: number;
+  /** Unidad en que se cargó (barras de un hierro que se lleva en TN) y lo cargado: el importe sale de acá. */
+  unidadVenta?: Unidad;
+  cantidadVenta?: number;
   /** Comentario que sale debajo del artículo (constancia del acopio). */
   observacion?: string;
 }
@@ -670,6 +673,9 @@ export interface ItemOC {
   costoUnitario: number;
   /** OC en USD: costo cargado en dólares. */
   costoUSD?: number;
+  /** Unidad en que se cargó (barras, pallets) y lo cargado: el importe sale de acá. */
+  unidadVenta?: Unidad;
+  cantidadVenta?: number;
   descuentoPct: number;
 }
 

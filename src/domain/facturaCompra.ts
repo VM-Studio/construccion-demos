@@ -7,6 +7,7 @@
  *   percepciones = IIBB Bs. As., IIBB CABA, percepción de IVA, etc. (no son costo de la mercadería)
  *   total    = subtotal + iva + Σ percepciones
  */
+import { round2 as r2 } from "@/lib/redondeo";
 import { addDays, parseISO } from "date-fns";
 import type { CondicionPago, Percepcion, Proveedor } from "./types";
 import { diasCondicionPago } from "./ventas";
@@ -22,7 +23,6 @@ export const CONCEPTO_PERCEPCION_LABEL: Record<Percepcion["concepto"], string> =
 
 export const CONCEPTOS_PERCEPCION = Object.keys(CONCEPTO_PERCEPCION_LABEL) as Percepcion["concepto"][];
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Días de plazo de pago con el proveedor: el pactado a mano (ej. 50) o el de su condición de pago. */
 export function diasPagoProveedor(p: Pick<Proveedor, "condicionPago" | "plazoPagoDias">): number {

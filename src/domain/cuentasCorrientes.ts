@@ -1,3 +1,4 @@
+import { round2 } from "@/lib/redondeo";
 import { differenceInCalendarDays, parseISO } from "date-fns";
 import type { Circuito, Cliente, Comprobante } from "./types";
 
@@ -22,12 +23,12 @@ export function saldoCliente(clienteId: string, comprobantes: Comprobante[]): nu
 /** Saldo a favor del cliente que todavía no se descontó de ninguna deuda (NC y pagos de más). */
 export function saldoAFavorCliente(clienteId: string, comprobantes: Pick<Comprobante, "clienteId" | "tipo" | "estado" | "saldoPendiente">[]): number {
   const s = comprobantes.filter((c) => c.clienteId === clienteId && c.estado !== "ANULADO" && (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009).reduce((a, c) => a - c.saldoPendiente, 0);
-  return Math.round(s * 100) / 100;
+  return round2(s);
 }
 
 /** Saldo a favor libre con un proveedor (pagos a cuenta y notas de crédito sin aplicar), por circuito. */
 export function saldoAFavorProveedor(comprobantes: Comprobante[], proveedorId: string, circuito?: Circuito): number {
-  return Math.round(-comprobantes.filter((c) => c.proveedorId === proveedorId && (circuito === undefined || c.circuito === circuito) && c.estado !== "ANULADO" && (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009).reduce((a, c) => a + c.saldoPendiente, 0) * 100) / 100;
+  return round2(-comprobantes.filter((c) => c.proveedorId === proveedorId && (circuito === undefined || c.circuito === circuito) && c.estado !== "ANULADO" && (c.tipo === "NOTA_CREDITO" || c.tipo === "SALDO_A_FAVOR") && c.saldoPendiente < -0.009).reduce((a, c) => a + c.saldoPendiente, 0));
 }
 
 export function saldoProveedor(proveedorId: string, comprobantes: Comprobante[]): number {
@@ -93,14 +94,14 @@ export function imputarAutomaticamente(
   importe: number,
   pendientes: Pick<Comprobante, "id" | "fecha" | "saldoPendiente">[],
 ): { imputaciones: { comprobanteId: string; importe: number }[]; remanente: number } {
-  let resto = Math.round(importe * 100) / 100;
+  let resto = round2(importe);
   const imputaciones: { comprobanteId: string; importe: number }[] = [];
   const orden = [...pendientes].filter((c) => c.saldoPendiente > 0).sort((a, b) => a.fecha.localeCompare(b.fecha));
   for (const c of orden) {
     if (resto <= 0) break;
     const imp = Math.min(resto, c.saldoPendiente);
-    imputaciones.push({ comprobanteId: c.id, importe: Math.round(imp * 100) / 100 });
-    resto = Math.round((resto - imp) * 100) / 100;
+    imputaciones.push({ comprobanteId: c.id, importe: round2(imp) });
+    resto = round2(resto - imp);
   }
   return { imputaciones, remanente: resto };
 }

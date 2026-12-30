@@ -26,3 +26,7 @@ export async function extenderVencimientoAcopio(...args: Parameters<AccionesNego
 export async function cancelarAcopio(...args: Parameters<AccionesNegocio["cancelarAcopio"]>) {
   return correr("cancelarAcopio", args);
 }
+
+export async function eliminarAcopio(...args: Parameters<AccionesNegocio["eliminarAcopio"]>) {
+  return correr("eliminarAcopio", args);
+}

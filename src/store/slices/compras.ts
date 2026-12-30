@@ -1,5 +1,9 @@
+import { importeOC, totalesOC, totalesOCUSD } from "@/domain/compras";
+import { redondear, round2, round3, sumar2 } from "@/lib/redondeo";
+import { esAlternativa, lineaDesdeVenta } from "@/domain/unidades";
+import { pedidoDelAcopio, retiradoAcopioProveedor } from "@/domain/acopiosProveedor";
 import { addDays, parseISO } from "date-fns";
-import type { AcopioProveedor, Circuito, Comprobante, DiferenciaRecepcion, EstadoOC, FormaPagoAcopio, ItemOC, Moneda, OrdenCompra, OrigenVenta, Percepcion, RecepcionMercaderia } from "@/domain/types";
+import type { AcopioProveedor, Circuito, Comprobante, DiferenciaRecepcion, EstadoOC, FormaPagoAcopio, ItemOC, Moneda, OrdenCompra, OrigenVenta, Percepcion, RecepcionMercaderia, Unidad } from "@/domain/types";
 import { saldoDisponible as saldoACP } from "@/domain/acopiosProveedor";
 import { formatMoney } from "@/lib/format";
 import { recalcularCostoPromedio, variacionCosto } from "@/domain/costos";
@@ -10,7 +14,7 @@ import { ErrorNegocio, ejecutar, exigir, r2 } from "../helpers";
 import type { GetFn, SetFn } from "../types";
 import type { Tx } from "../tx";
 import { tipoCambioVigente } from "./catalogo";
-import { validarRazonSocial } from "../ops";
+import { aplicarAComprobante, validarRazonSocial } from "../ops";
 import { imputarSaldosAFavorProveedor } from "./finanzas";
 
 export interface OCInput {
@@ -78,7 +82,7 @@ export interface FacturaProveedorInput {
   /** Contra una OC confirmada pendiente de recibir (sus ítems llevan `itemOCId`). */
   ordenCompraId?: string;
   remitoProveedor?: string;
-  items: { itemOCId?: string; productoId: string; cantidad: number; costoUnitario: number; descuentoPct?: number }[];
+  items: { itemOCId?: string; productoId: string; cantidad: number; unidadVenta?: Unidad; cantidadVenta?: number; costoUnitario: number; descuentoPct?: number }[];
   otrosConceptos?: number;
   iva: number;
   percepciones?: Percepcion[];
@@ -114,20 +118,9 @@ export interface AcopioProveedorInput {
   razonSocialId?: string;
 }
 
-export function totalesOC(items: ItemOC[], ivaPct = 21) {
-  const subtotal = r2(items.reduce((a, i) => a + i.cantidadPedida * i.costoUnitario * (1 - (i.descuentoPct || 0) / 100), 0));
-  return { subtotal, iva: r2(subtotal * (ivaPct / 100)), total: r2(subtotal * (1 + ivaPct / 100)) };
-}
-
-/** Totales en dólares de una OC en USD (desde `costoUSD`). */
-export function totalesOCUSD(items: ItemOC[], ivaPct = 21) {
-  const subtotal = r2(items.reduce((a, i) => a + i.cantidadPedida * (i.costoUSD ?? 0) * (1 - (i.descuentoPct || 0) / 100), 0));
-  return { subtotal, iva: r2(subtotal * (ivaPct / 100)), total: r2(subtotal * (1 + ivaPct / 100)) };
-}
-
 /** Ítems en USD → costo en pesos al tipo de cambio dado. */
 function itemsAPesos(items: ItemOC[], tc: number): ItemOC[] {
-  return items.map((i) => ({ ...i, costoUnitario: costoEnPesos(i.costoUSD ?? 0, tc) }));
+  return items.map((i) => ({ ...i, costoUnitario: redondear((i.costoUSD ?? 0) * tc, 6) }));
 }
 
 function exigirCostosUSD(tx: Tx, items: ItemOC[]) {
@@ -166,15 +159,26 @@ export function numeroFacturaProveedor(tx: Tx, proveedorId: string, numero: stri
   return conProveedor;
 }
 
-/** Costos unitarios: 4 decimales (el precio de lista de la factura suele venir redondeado). */
-const r4 = (n: number) => Math.round(n * 10000) / 10000;
+/** Costos de las líneas: 6 decimales, para que cantidad × costo dé el importe de la factura. */
+const r6 = (n: number) => redondear(n, 6);
+const r4 = (n: number) => redondear(n, 4);
+const productoDe = (tx: Tx) => (id: string) => tx.find("productos", id);
+
+/** Línea de la orden como se guarda: lo cargado en su unidad (50 barras) y la cantidad del artículo que le corresponde. */
+function itemOC(tx: Tx, i: ItemOC): ItemOC {
+  const p = tx.find("productos", i.productoId);
+  const { unidadVenta, cantidadVenta, ...resto } = i;
+  if (!esAlternativa(p, unidadVenta) || !(cantidadVenta! > 0)) return { ...resto, cantidadPedida: round3(i.cantidadPedida) };
+  const l = lineaDesdeVenta(cantidadVenta!, p, unidadVenta);
+  return { ...resto, cantidadPedida: l.cantidad, unidadVenta, cantidadVenta: l.cantidadVenta };
+}
 
 /** Compras: órdenes de compra e ingreso de mercadería. */
 export function crearSliceCompras(set: SetFn, get: GetFn) {
   const guardarOCTx = (tx: Tx, data: OCInput, id?: string, modificando = false): string => {
     exigir(tx, "compras.editar");
     if (!data.proveedorId) throw new ErrorNegocio("Elegí un proveedor.");
-    let items = data.items.filter((i) => i.productoId && i.cantidadPedida > 0);
+    let items = data.items.filter((i) => i.productoId && i.cantidadPedida > 0).map((i) => itemOC(tx, i));
     if (!items.length) throw new ErrorNegocio("Agregá al menos un producto con cantidad.");
     // Los retiros de acopio van a costo congelado (en pesos).
     const moneda: Moneda = data.origen === "ACOPIO" ? "ARS" : (data.moneda ?? "ARS");
@@ -194,16 +198,16 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
       });
       const otras = tx.get("ordenesCompra").filter((o) => o.id !== id);
       const saldo = saldoACP(acp, otras);
-      const monto = items.reduce((a, i) => a + i.cantidadPedida * i.costoUnitario, 0);
+      const monto = totalesOC(items, 0, productoDe(tx)).subtotal;
       if (acp.modalidad === "MONTO" && monto > saldo + 0.01) throw new ErrorNegocio(`El retiro (${formatMoney(monto)}) supera el saldo del acopio (${formatMoney(saldo)}).`);
       if (acp.modalidad === "CANTIDAD")
         for (const it of items) {
           const pactado = acp.items?.find((x) => x.productoId === it.productoId)?.cantidadPactada ?? 0;
-          const pedido = otras.filter((o) => o.acopioProveedorId === acp.id && o.estado !== "CANCELADA" && o.estado !== "BORRADOR").flatMap((o) => o.items).filter((x) => x.productoId === it.productoId).reduce((a, x) => a + x.cantidadPedida, 0);
+          const pedido = pedidoDelAcopio(acp, otras, it.productoId);
           if (it.cantidadPedida > pactado - pedido + 1e-9) throw new ErrorNegocio(`Del acopio quedan ${pactado - pedido} por retirar de ${tx.find("productos", it.productoId)?.nombre}.`);
         }
     }
-    const tot = totalesOC(items, data.circuito === 1 ? tx.config.ivaPct : 0);
+    const tot = totalesOC(items, data.circuito === 1 ? tx.config.ivaPct : 0, productoDe(tx));
     // Retiro de acopio: la razón social del acopio; si no, la elegida a mano.
     data = { ...data, razonSocialId: (data.origen === "ACOPIO" && data.acopioProveedorId ? tx.find("acopiosProveedor", data.acopioProveedorId)?.razonSocialId : undefined) ?? validarRazonSocial(tx, data.razonSocialId) };
     if (id) {
@@ -237,8 +241,8 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
     if (estado === "CONFIRMADA" && oc.moneda === "USD") {
       const tc = tipoCambioVigente(tx);
       const items = itemsAPesos(oc.items, tc.valor);
-      tx.patch("ordenesCompra", id, { estado, items, ...totalesOC(items, oc.circuito === 1 ? tx.config.ivaPct : 0), tipoCambioAplicado: tc.valor, tipoCambioFecha: tc.fecha });
-      tx.auditar(ETIQUETA[estado]!, "OrdenCompra", id, `${oc.numero} · USD ${totalesOCUSD(oc.items, oc.circuito === 1 ? tx.config.ivaPct : 0).total} · dólar ${tc.valor}`);
+      tx.patch("ordenesCompra", id, { estado, items, ...totalesOC(items, oc.circuito === 1 ? tx.config.ivaPct : 0, productoDe(tx)), tipoCambioAplicado: tc.valor, tipoCambioFecha: tc.fecha });
+      tx.auditar(ETIQUETA[estado]!, "OrdenCompra", id, `${oc.numero} · USD ${totalesOCUSD(oc.items, oc.circuito === 1 ? tx.config.ivaPct : 0, productoDe(tx)).total} · dólar ${tc.valor}`);
       return;
     }
     tx.patch("ordenesCompra", id, { estado });
@@ -282,7 +286,7 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
       let costoUSD: number | undefined;
       if (tcRecepcion) {
         costoUSD = l.costoUSD ?? item.costoUSD ?? 0;
-        l.costoUnitario = costoEnPesos(costoUSD, tcRecepcion.valor);
+        l.costoUnitario = redondear(costoUSD * tcRecepcion.valor, 6);
         diferenciaTipoCambio += l.cantidad * costoUSD * (tcRecepcion.valor - (oc.tipoCambioAplicado ?? tcRecepcion.valor));
       }
       const prod = tx.must("productos", item.productoId);
@@ -308,9 +312,9 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
       });
       recepcion.items.push({ itemOCId: item.id, productoId: prod.id, cantidadRecibida: l.cantidad, costoUnitario: l.costoUnitario, costoUSD, diferencia: l.diferencia, observacion: l.observacion });
       recibidoPorItem.set(item.id, (recibidoPorItem.get(item.id) ?? 0) + l.cantidad);
-      neto += l.cantidad * l.costoUnitario;
+      neto = round2(neto + importeOC({ ...item, costoUnitario: l.costoUnitario, descuentoPct: 0 }, l.cantidad, productoDe(tx)));
     }
-    const itemsOC = oc.items.map((i) => ({ ...i, cantidadRecibida: i.cantidadRecibida + (recibidoPorItem.get(i.id) ?? 0) }));
+    const itemsOC = oc.items.map((i) => ({ ...i, cantidadRecibida: round3(i.cantidadRecibida + (recibidoPorItem.get(i.id) ?? 0)) }));
     const completa = itemsOC.every((i) => i.cantidadRecibida >= i.cantidadPedida);
     tx.patch("ordenesCompra", oc.id, { items: itemsOC, estado: completa ? "RECIBIDA" : "RECIBIDA_PARCIAL" });
 
@@ -405,7 +409,7 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
         let nueva = tx.must("ordenesCompra", id);
         if (nueva.moneda === "USD" && oc.tipoCambioAplicado) {
           const its = itemsAPesos(nueva.items, oc.tipoCambioAplicado);
-          tx.patch("ordenesCompra", id, { items: its, ...totalesOC(its, nueva.circuito === 1 ? tx.config.ivaPct : 0) });
+          tx.patch("ordenesCompra", id, { items: its, ...totalesOC(its, nueva.circuito === 1 ? tx.config.ivaPct : 0, productoDe(tx)) });
           nueva = tx.must("ordenesCompra", id);
         }
         const algo = nueva.items.some((i) => i.cantidadRecibida > 0);
@@ -414,14 +418,14 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
         tx.patch("ordenesCompra", id, { estado, fechaEmision: oc.fechaEmision });
 
         // Costo corregido de lo ya recibido (OC en pesos): recepciones, factura del proveedor y costo del artículo.
-        const efectivo = (i: ItemOC) => r2(i.costoUnitario * (1 - (i.descuentoPct ?? 0) / 100));
+        const efectivo = (i: ItemOC) => r6(i.costoUnitario * (1 - (i.descuentoPct ?? 0) / 100));
         const cambios: string[] = [];
         for (const v of recibidas) {
           if (oc.moneda === "USD") continue;
           const n = nueva.items.find((x) => x.id === v.id)!;
           const antes = efectivo(v);
           const ahora = efectivo(n);
-          if (Math.abs(antes - ahora) < 0.005) continue;
+          if (Math.abs(antes - ahora) < 0.00001) continue;
           cambios.push(`${nombre(v.productoId)}: ${formatMoney(antes)} → ${formatMoney(ahora)}`);
           let cantidadRepreciada = 0;
           for (const rcp of tx.get("recepciones").filter((r) => r.ordenCompraId === oc.id && r.items.some((x) => x.itemOCId === v.id))) {
@@ -433,7 +437,10 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
             tx.patch("recepciones", rcp.id, { items: itemsR });
             const fac = rcp.comprobanteId ? tx.find("comprobantes", rcp.comprobanteId) : undefined;
             if (!fac || fac.estado === "ANULADO") continue;
-            const neto = r2(itemsR.reduce((a, x) => a + x.cantidadRecibida * x.costoUnitario, 0));
+            const neto = sumar2(itemsR.map((x) => {
+              const it = nueva.items.find((k) => k.id === x.itemOCId);
+              return it ? importeOC({ ...it, costoUnitario: x.costoUnitario, descuentoPct: 0 }, x.cantidadRecibida, productoDe(tx)) : round2(x.cantidadRecibida * x.costoUnitario);
+            }));
             // El IVA sigue la alícuota de la factura; flete y percepciones se mantienen sobre la nueva base.
             const t = recalcularFacturaCompra(fac, neto, oc.circuito === 1 ? tx.config.ivaPct : 0);
             const total = t.total;
@@ -445,7 +452,7 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
           const prod = tx.find("productos", v.productoId);
           if (prod && cantidadRepreciada > 0) {
             const stock = tx.fisicoTotal(prod.id);
-            const promedio = stock > cantidadRepreciada ? r2(prod.costoPromedio + ((ahora - antes) * cantidadRepreciada) / stock) : ahora;
+            const promedio = stock > cantidadRepreciada ? r4(prod.costoPromedio + ((ahora - antes) * cantidadRepreciada) / stock) : ahora;
             tx.patch("productos", prod.id, { costoPromedio: promedio, ...(Math.abs(prod.costoUltimo - antes) < 0.01 ? { costoUltimo: ahora } : {}) });
           }
         }
@@ -524,7 +531,7 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
               sucursalId: data.sucursalId,
               fechaEmision: data.fecha,
               fechaEntregaEstimada: data.fecha,
-              items: items.map((i) => ({ id: newId("ioc"), productoId: i.productoId, cantidadPedida: i.cantidad, cantidadRecibida: 0, costoUnitario: i.costoUnitario, descuentoPct: i.descuentoPct ?? 0 })),
+              items: items.map((i) => ({ id: newId("ioc"), productoId: i.productoId, cantidadPedida: i.cantidad, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, cantidadRecibida: 0, costoUnitario: i.costoUnitario, descuentoPct: i.descuentoPct ?? 0 })),
               observaciones: `Factura ${data.numero.trim()}`,
               moneda: "ARS",
               razonSocialId: data.razonSocialId,
@@ -544,9 +551,9 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
               ? items.map((i) => {
                   const it = oc.items.find((x) => x.id === i.itemOCId)!;
                   const pendiente = it.cantidadPedida - it.cantidadRecibida;
-                  return { itemOCId: it.id, cantidad: i.cantidad, costoUnitario: r4(i.costoUnitario * (1 - (i.descuentoPct ?? 0) / 100)), diferencia: (i.cantidad > pendiente + 1e-9 ? "EXTRA" : i.cantidad < pendiente - 1e-9 ? "FALTANTE" : "OK") as DiferenciaRecepcion };
+                  return { itemOCId: it.id, cantidad: i.cantidad, costoUnitario: r6(i.costoUnitario * (1 - (i.descuentoPct ?? 0) / 100)), diferencia: (i.cantidad > pendiente + 1e-9 ? "EXTRA" : i.cantidad < pendiente - 1e-9 ? "FALTANTE" : "OK") as DiferenciaRecepcion };
                 })
-              : oc.items.map((it) => ({ itemOCId: it.id, cantidad: it.cantidadPedida, costoUnitario: r4(it.costoUnitario * (1 - (it.descuentoPct ?? 0) / 100)), diferencia: "OK" as DiferenciaRecepcion })),
+              : oc.items.map((it) => ({ itemOCId: it.id, cantidad: it.cantidadPedida, costoUnitario: r6(it.costoUnitario * (1 - (it.descuentoPct ?? 0) / 100)), diferencia: "OK" as DiferenciaRecepcion })),
           });
           return { comprobanteId: r.facturaId!, ordenCompraId: oc.id, ordenCompraNumero: oc.numero, recepcionId: r.recepcionId, avisos: r.avisos };
         }
@@ -598,17 +605,16 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
         // así saldos, retiros (OC de acopio) y pagos siguen en pesos.
         const tcAlta = data.moneda === "USD" ? tipoCambioVigente(tx) : undefined;
         if (tcAlta) {
-          const a = (n: number) => costoEnPesos(n, tcAlta.valor);
-          data = { ...data, importe: data.importe !== undefined ? a(data.importe) : undefined, costos: Object.fromEntries(Object.entries(data.costos).map(([k, v]) => [k, a(v)])) };
+          data = { ...data, importe: data.importe !== undefined ? costoEnPesos(data.importe, tcAlta.valor) : undefined, costos: Object.fromEntries(Object.entries(data.costos).map(([k, v]) => [k, r4(v * tcAlta.valor)])) };
         }
-        const preciosCongelados = Object.entries(data.costos).filter(([, c]) => c > 0).map(([productoId, costo]) => ({ productoId, costo: r2(costo) }));
+        const preciosCongelados = Object.entries(data.costos).filter(([, c]) => c > 0).map(([productoId, costo]) => ({ productoId, costo: r4(costo) }));
         if (!preciosCongelados.length) throw new ErrorNegocio("No hay costos para congelar.");
-        let importe = data.importe ?? 0;
+        let importe = r2(data.importe ?? 0);
         let items: AcopioProveedor["items"];
         if (data.modalidad === "CANTIDAD") {
           items = (data.items ?? []).filter((i) => i.cantidadPactada > 0);
           if (!items.length) throw new ErrorNegocio("Indicá las cantidades pactadas.");
-          importe = r2(items.reduce((a, i) => a + i.cantidadPactada * (data.costos[i.productoId] ?? 0), 0));
+          importe = sumar2(items.map((i) => i.cantidadPactada * (preciosCongelados.find((c) => c.productoId === i.productoId)?.costo ?? 0)));
         }
         if (!(importe > 0)) throw new ErrorNegocio("Ingresá el importe del acopio.");
         const acp: AcopioProveedor = {
@@ -636,7 +642,7 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
           tipoCambioFecha: tcAlta?.fecha,
           ...tx.meta(),
         };
-        const subtotal = data.circuito === 1 ? r2(importe / 1.21) : importe;
+        const subtotal = data.circuito === 1 ? r2(importe / (1 + tx.config.ivaPct / 100)) : importe;
         const fac: Comprobante = {
           id: newId("cmp"),
           tipo: "FACTURA",
@@ -671,12 +677,61 @@ export function crearSliceCompras(set: SetFn, get: GetFn) {
         tx.auditar("Extendió vencimiento de acopio con proveedor", "AcopioProveedor", id, `${a.numero} → ${fecha.slice(0, 10)}`);
       }),
 
+    /**
+     * Cancela un acopio con proveedor: lo que no se retiró deja de deberse. Sin retiros ni pagos, su
+     * factura se anula; si no, sale una nota de crédito por lo no retirado que cancela lo impago y,
+     * si ya estaba pagado, queda a favor con el proveedor.
+     */
     cancelarACP: (id: string, motivo: string) =>
       ejecutar(get, set, (tx) => {
         exigir(tx, "acopiosProveedor.editar");
         const a = tx.must("acopiosProveedor", id);
+        if (a.estado === "CANCELADO") throw new ErrorNegocio("El acopio ya está cancelado.");
+        const abiertas = tx.get("ordenesCompra").filter((o) => o.acopioProveedorId === id && ["ENVIADA", "CONFIRMADA", "RECIBIDA_PARCIAL"].includes(o.estado));
+        if (abiertas.length) throw new ErrorNegocio(`Tiene retiros sin recibir (${abiertas.map((o) => o.numero).join(", ")}): recibilos o cancelá su saldo antes de cancelar el acopio.`);
+        const facturas = tx.get("comprobantes").filter((c) => a.comprobanteCompraIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO");
+        const retirado = r2(retiradoAcopioProveedor(a, tx.get("ordenesCompra")));
+        const devolver = r2(Math.max(0, a.importe - retirado));
+        let detalle = "";
+        if (retirado < 0.01 && facturas.every((f) => Math.abs(f.total - f.saldoPendiente) < 0.01)) {
+          for (const f of facturas) tx.patch("comprobantes", f.id, { estado: "ANULADO", saldoPendiente: 0, motivoAnulacion: `Acopio ${a.numero} cancelado: ${motivo}` });
+          detalle = facturas.map((f) => `factura ${f.numero} anulada`).join(", ");
+        } else if (devolver > 0.009 && facturas.length) {
+          const neto = a.circuito === 1 ? r2(devolver / (1 + tx.config.ivaPct / 100)) : devolver;
+          const aplicadoA: { comprobanteId: string; importe: number }[] = [];
+          let resto = devolver;
+          for (const f of facturas) {
+            const imp = r2(Math.min(resto, f.saldoPendiente));
+            if (imp < 0.01) continue;
+            aplicarAComprobante(tx, f.id, imp);
+            aplicadoA.push({ comprobanteId: f.id, importe: imp });
+            resto = r2(resto - imp);
+          }
+          const nc: Comprobante = {
+            id: newId("cmp"),
+            tipo: "NOTA_CREDITO",
+            letra: facturas[0].letra,
+            circuito: a.circuito,
+            numero: `NC ${a.numero}`,
+            proveedorId: a.proveedorId,
+            ...(a.razonSocialId ? { razonSocialId: a.razonSocialId } : {}),
+            acopioProveedorId: a.id,
+            comprobanteOrigenId: facturas[0].id,
+            ...(aplicadoA.length ? { aplicadoA } : {}),
+            fecha: tx.ahora,
+            subtotal: neto,
+            iva: r2(devolver - neto),
+            total: devolver,
+            saldoPendiente: resto > 0 ? -resto : 0,
+            estado: resto > 0.009 ? "PENDIENTE" : "PAGADO",
+            observaciones: `Cancelación del acopio ${a.numero}: ${motivo}`,
+            ...tx.meta(),
+          };
+          tx.insert("comprobantes", nc);
+          detalle = `${nc.numero} por ${formatMoney(devolver)}${resto > 0.009 ? ` · ${formatMoney(resto)} a favor` : ""}`;
+        }
         tx.patch("acopiosProveedor", id, { estado: "CANCELADO", observaciones: [a.observaciones, `Cancelado: ${motivo}`].filter(Boolean).join(" · ") });
-        tx.auditar("Canceló acopio con proveedor", "AcopioProveedor", id, `${a.numero} · ${motivo}`);
+        tx.auditar("Canceló acopio con proveedor", "AcopioProveedor", id, [a.numero, detalle, motivo].filter(Boolean).join(" · "));
       }),
   };
 }

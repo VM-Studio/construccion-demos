@@ -1,5 +1,5 @@
 import type { Producto, StockDeposito } from "./types";
-import { round2 } from "@/lib/utils";
+import { redondear, round2 } from "@/lib/redondeo";
 
 /**
  * Costo promedio ponderado luego de un ingreso.
@@ -12,8 +12,8 @@ export function recalcularCostoPromedio(
   costoIngreso: number,
 ): number {
   if (cantidadIngresada <= 0) return costoActual;
-  if (stockActual <= 0) return round2(costoIngreso);
-  return round2((stockActual * costoActual + cantidadIngresada * costoIngreso) / (stockActual + cantidadIngresada));
+  if (stockActual <= 0) return redondear(costoIngreso, 4);
+  return redondear((stockActual * costoActual + cantidadIngresada * costoIngreso) / (stockActual + cantidadIngresada), 4);
 }
 
 export type MetodoValorizacion = "ULTIMO" | "PROMEDIO";
@@ -42,7 +42,7 @@ export function valorizarInventario(
     const p = prod.get(s.productoId);
     if (!p || s.cantidadFisica <= 0) continue;
     const costo = metodo === "ULTIMO" ? p.costoUltimo : p.costoPromedio;
-    const valor = s.cantidadFisica * costo;
+    const valor = round2(s.cantidadFisica * costo);
     total += valor;
     lineas.push({ productoId: p.id, depositoId: s.depositoId, cantidad: s.cantidadFisica, costoUnitario: costo, valor });
   }

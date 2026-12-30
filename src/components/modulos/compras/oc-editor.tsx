@@ -1,4 +1,5 @@
 "use client";
+import { redondear, round2 as r2 } from "@/lib/redondeo";
 
 import { textoCondicionPago } from "@/domain/facturaCompra";
 import * as React from "react";
@@ -36,7 +37,8 @@ import { Badge } from "@/components/ui/badge";
 import { formatDate, formatDateTime, formatMoney, formatNumber, formatQty } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { newId } from "@/lib/utils";
-import { totalesOC, totalesOCUSD } from "@/store/slices/compras";
+import { totalesOC, totalesOCUSD } from "@/domain/compras";
+import { importeExacto } from "@/domain/unidades";
 import { formatUSD, useTipoCambio } from "@/lib/tipo-cambio";
 import { AvisoFaltantes } from "@/components/shared/aviso-faltantes";
 import { medir } from "@/capacitacion";
@@ -47,7 +49,6 @@ import { obtenerDb } from "@/lib/datos/almacen";
 /** En una OC en USD, `costoUSD` es lo que se carga; `precio` queda como vista previa en pesos. */
 type Linea = LineaBase & { cantidadRecibida: number; costoUSD?: number };
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 const aInput = (iso: string) => diaLocal(iso);
 const deInput = (v: string) => {
@@ -93,7 +94,7 @@ export function OCEditor({ id }: { id: string }) {
   const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>(oc?.razonSocialId);
   const { tc, valor: tcHoy } = useTipoCambio();
   const [items, setItems] = React.useState<Linea[]>(() => {
-    if (oc) return oc.items.map((i) => ({ id: i.id, productoId: i.productoId, cantidad: i.cantidadPedida, precio: i.costoUnitario, costoUSD: i.costoUSD, descuentoPct: i.descuentoPct, cantidadRecibida: i.cantidadRecibida }));
+    if (oc) return oc.items.map((i) => ({ id: i.id, productoId: i.productoId, cantidad: i.cantidadPedida, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, precio: i.costoUnitario, costoUSD: i.costoUSD, descuentoPct: i.descuentoPct, cantidadRecibida: i.cantidadRecibida }));
     const pid = params.get("producto");
     if (!pid) return [];
     const costo = acpParam?.preciosCongelados.find((c) => c.productoId === pid)?.costo ?? db.productos.find((p) => p.id === pid)?.costoUltimo ?? 0;
@@ -116,7 +117,7 @@ export function OCEditor({ id }: { id: string }) {
   React.useEffect(() => {
     // Mientras se modifica, lo que llega de otros usuarios no pisa lo que se está editando.
     if (!oc || modificando) return;
-    setItems(oc.items.map((i) => ({ id: i.id, productoId: i.productoId, cantidad: i.cantidadPedida, precio: i.costoUnitario, costoUSD: i.costoUSD, descuentoPct: i.descuentoPct, cantidadRecibida: i.cantidadRecibida })));
+    setItems(oc.items.map((i) => ({ id: i.id, productoId: i.productoId, cantidad: i.cantidadPedida, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, precio: i.costoUnitario, costoUSD: i.costoUSD, descuentoPct: i.descuentoPct, cantidadRecibida: i.cantidadRecibida })));
     setEntrega(aInput(oc.fechaEntregaEstimada));
     setObs(oc.observaciones ?? "");
     setDepositoId(oc.depositoDestinoId);
@@ -143,11 +144,12 @@ export function OCEditor({ id }: { id: string }) {
   const enUSD = moneda === "USD" && origen === "NUEVA";
   // Tipo de cambio de la vista previa: el de la OC si ya está confirmada, si no el de hoy.
   const tcVista = oc?.tipoCambioAplicado ?? tcHoy ?? 0;
-  const pesosDe = (i: Linea) => (enUSD ? r2((i.costoUSD ?? 0) * tcVista) : (i.precio ?? 0));
+  const producto = (pid: string) => db.productos.find((p) => p.id === pid);
+  const pesosDe = (i: Linea) => (enUSD ? redondear((i.costoUSD ?? 0) * tcVista, 6) : (i.precio ?? 0));
   const ivaPct = circuito === 1 ? db.config.ivaPct : 0;
-  const itemsOC = (): ItemOC[] => items.map<ItemOC>((i) => ({ id: i.id, productoId: i.productoId, cantidadPedida: i.cantidad, cantidadRecibida: i.cantidadRecibida, costoUnitario: pesosDe(i), costoUSD: enUSD ? i.costoUSD ?? 0 : undefined, descuentoPct: i.descuentoPct ?? 0 }));
-  const t = enUSD && oc && oc.estado !== "BORRADOR" ? { subtotal: oc.subtotal, iva: oc.iva, total: oc.total } : totalesOC(itemsOC(), ivaPct);
-  const tUSD = enUSD ? totalesOCUSD(itemsOC(), ivaPct) : null;
+  const itemsOC = (): ItemOC[] => items.map<ItemOC>((i) => ({ id: i.id, productoId: i.productoId, cantidadPedida: i.cantidad, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, cantidadRecibida: i.cantidadRecibida, costoUnitario: pesosDe(i), costoUSD: enUSD ? i.costoUSD ?? 0 : undefined, descuentoPct: i.descuentoPct ?? 0 }));
+  const t = enUSD && oc && oc.estado !== "BORRADOR" ? { subtotal: oc.subtotal, iva: oc.iva, total: oc.total } : totalesOC(itemsOC(), ivaPct, producto);
+  const tUSD = enUSD ? totalesOCUSD(itemsOC(), ivaPct, producto) : null;
   const costoUSDInicial = (p: Producto) => (p.monedaCosto === "USD" && p.costoUSD ? p.costoUSD : tcHoy ? r2(p.costoUltimo / tcHoy) : 0);
   const cambiarMoneda = (m: Moneda) => {
     setMoneda(m);
@@ -394,11 +396,12 @@ export function OCEditor({ id }: { id: string }) {
                           width: 150,
                           align: "right" as const,
                           cell: (i: Linea) => {
-                            const usd = i.cantidad * (i.costoUSD ?? 0) * (1 - (i.descuentoPct ?? 0) / 100);
+                            const p = producto(i.productoId);
+                            const usd = importeExacto({ ...i, precio: i.costoUSD ?? 0 }, p);
                             return (
                               <div className="pt-1.5 tnum">
                                 <span className="font-medium">{formatUSD(usd)}</span>
-                                {tcVista > 0 && <span className="block text-[11px] text-muted">{formatMoney(usd * tcVista)}</span>}
+                                {tcVista > 0 && <span className="block text-[11px] text-muted">{formatMoney(importeExacto({ ...i, precio: pesosDe(i) }, p))}</span>}
                               </div>
                             );
                           },

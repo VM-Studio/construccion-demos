@@ -56,7 +56,7 @@ export function TableroView() {
   const margenAnt = React.useMemo(() => margenPeriodo(db, anterior, filtro), [db, anterior, filtro]);
   const prov = React.useMemo(() => {
     const vig = acopiosProv.filter((a) => a.estado === "VIGENTE" || a.estado === "VENCIDO");
-    return { retirar: vig.reduce((s, a) => s + a.pendientePesos, 0), deuda: vig.reduce((s, a) => s + a.deuda, 0), n: vig.length };
+    return { retirar: vig.reduce((s, a) => s + a.pendientePesos, 0), deuda: acopiosProv.filter((a) => a.estado !== "CANCELADO").reduce((s, a) => s + a.deuda, 0), n: vig.length };
   }, [acopiosProv]);
 
   const porCobrar = React.useMemo(() => {
@@ -66,7 +66,7 @@ export function TableroView() {
       if (sucursalId && c.sucursalPreferidaId !== sucursalId) continue;
       const s = saldos.get(c.id);
       if (!s) continue;
-      total += s.saldo;
+      total += Math.max(0, s.saldo);
       vencido += s.vencido;
     }
     return { total, vencido };
@@ -324,11 +324,11 @@ function PendientesEntregaCard() {
   // Lo que sigue en los acopios también es material que se le debe al cliente.
   const acopiado = enAcopio.filter((l) => !sucursalId || sucAcopio.get(l.acopioId) === sucursalId);
   const pesosAcopio = acopiado.reduce((a, l) => a + l.importe, 0);
-  const pesos = [...lineas, ...enPrep].reduce((a, l) => a + l.pendiente * l.precio, 0) + pesosAcopio;
+  const pesos = [...lineas, ...enPrep].reduce((a, l) => a + l.importe, 0) + pesosAcopio;
   const programadas = new Set(db.despachos.filter((d) => d.estado === "ESPERA" || d.estado === "PREPARACION").map((d) => d.notaPedidoId));
   const sinProgramar = lineas.filter((l) => !programadas.has(l.notaPedidoId)).length;
   const porCliente = new Map<string, number>();
-  for (const l of [...lineas, ...enPrep]) porCliente.set(l.clienteId, (porCliente.get(l.clienteId) ?? 0) + l.pendiente * l.precio);
+  for (const l of [...lineas, ...enPrep]) porCliente.set(l.clienteId, (porCliente.get(l.clienteId) ?? 0) + l.importe);
   for (const l of acopiado) porCliente.set(l.clienteId, (porCliente.get(l.clienteId) ?? 0) + l.importe);
   const top = [...porCliente.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
   return (
@@ -503,8 +503,8 @@ function StockPorRubro() {
             {filas.map((f) => (
               <tr key={f.id} className="h-10 border-t border-border hover:bg-[#FAFAF8]">
                 <td className="px-4">{f.nombre}</td>
-                {depositos.map((d) => <td key={d.id} className="px-3 text-right tnum">{m(f.por[d.id] ?? 0, { decimals: false })}</td>)}
-                <td className="px-3 text-right font-medium tnum">{m(f.total, { decimals: false })}</td>
+                {depositos.map((d) => <td key={d.id} className="px-3 text-right tnum">{m(f.por[d.id] ?? 0)}</td>)}
+                <td className="px-3 text-right font-medium tnum">{m(f.total)}</td>
                 <td className="px-3 text-right text-muted tnum">
                   <div className="flex items-center justify-end gap-2">
                     <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-subtle sm:block">
@@ -526,8 +526,8 @@ function StockPorRubro() {
           <tfoot>
             <tr className="h-10 border-t border-border-strong bg-[#FAFAF8] font-semibold">
               <td className="px-4">Total</td>
-              {depositos.map((d) => <td key={d.id} className="px-3 text-right tnum">{m(d.total, { decimals: false })}</td>)}
-              <td className="px-3 text-right text-accent tnum">{m(total, { decimals: false })}</td>
+              {depositos.map((d) => <td key={d.id} className="px-3 text-right tnum">{m(d.total)}</td>)}
+              <td className="px-3 text-right text-accent tnum">{m(total)}</td>
               <td className="px-3 text-right tnum">100 %</td>
               <td className="px-4 text-right tnum">{tB}</td>
             </tr>

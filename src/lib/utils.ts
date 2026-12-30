@@ -22,10 +22,7 @@ export function nextNumber(prefix: string, current: number, padding = 5): string
   return `${prefix}-${String(current + 1).padStart(padding, "0")}`;
 }
 
-/** Redondea a 2 decimales evitando errores de coma flotante. */
-export function round2(n: number): number {
-  return Math.round((n + Number.EPSILON) * 100) / 100;
-}
+export { round2 } from "./redondeo";
 
 /** Suma una lista de números. */
 export function sum(values: number[]): number {

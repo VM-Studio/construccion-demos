@@ -8,13 +8,13 @@ describe("recalcularCostoPromedio", () => {
     expect(recalcularCostoPromedio(100, 50, 50, 80)).toBe(60);
   });
 
-  it("redondea a centavos", () => {
-    // (1 × 10 + 2 × 11) / 3 = 32 / 3 = 10,666… → 10,67
-    expect(recalcularCostoPromedio(1, 10, 2, 11)).toBe(10.67);
+  it("redondea a 4 decimales", () => {
+    // (1 × 10 + 2 × 11) / 3 = 32 / 3 = 10,666… → 10,6667
+    expect(recalcularCostoPromedio(1, 10, 2, 11)).toBe(10.6667);
   });
 
   it("sin stock previo toma el costo del ingreso (redondeado)", () => {
-    expect(recalcularCostoPromedio(0, 50, 10, 72.345)).toBe(72.35);
+    expect(recalcularCostoPromedio(0, 50, 10, 72.345)).toBe(72.345);
   });
 
   it("con stock negativo también toma el costo del ingreso", () => {
@@ -33,8 +33,8 @@ describe("recalcularCostoPromedio", () => {
   // OJO: el promedio se redondea a 2 decimales, pero la regla del proyecto guarda costos
   // unitarios con 4 decimales (14,4). En artículos de costo unitario chico se pierde precisión:
   // (1 × 0,1234 + 1 × 0,1235) / 2 = 0,12345 → queda 0,12.
-  it("costos unitarios chicos pierden precisión por el redondeo a 2 decimales", () => {
-    expect(recalcularCostoPromedio(1, 0.1234, 1, 0.1235)).toBe(0.12);
+  it("los costos unitarios chicos conservan 4 decimales", () => {
+    expect(recalcularCostoPromedio(1, 0.1234, 1, 0.1235)).toBe(0.1235);
   });
 });
 
@@ -67,10 +67,10 @@ describe("valorizarInventario", () => {
     expect(r.lineas.some((l) => l.productoId === "pX")).toBe(false);
   });
 
-  it("redondea el total a centavos (las líneas no)", () => {
+  it("cada línea va en centavos y el total es su suma", () => {
     const r = valorizarInventario([stock("p1", "dep_1", 3)], [producto("p1", { costoUltimo: 0.3333 })], "ULTIMO");
     expect(r.total).toBe(1);
-    expect(r.lineas[0].valor).toBeCloseTo(0.9999, 10);
+    expect(r.lineas[0].valor).toBe(1);
   });
 
   it("sin stock da total 0 y sin líneas", () => {

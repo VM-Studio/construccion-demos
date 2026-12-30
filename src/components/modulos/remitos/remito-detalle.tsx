@@ -1,4 +1,6 @@
 "use client";
+import { importeNetoParte } from "@/domain/stock";
+import { round2 } from "@/lib/redondeo";
 import * as React from "react";
 import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
@@ -66,7 +68,7 @@ export function RemitoDetalle({ id }: { id: string }) {
       const p = db.productos.find((x) => x.id === i.productoId);
       const l = np?.items.find((x) => x.id === i.itemNPId);
       const parte = l ? parteDeLinea(i.cantidad, l, p) : undefined;
-      return { cantidad: a.cantidad + (parte?.enVenta ?? i.cantidad), kg: a.kg + pesoKgDe(i.cantidad, p), valor: a.valor + (parte && l ? parte.exacta * l.precioUnitario : 0) };
+      return { cantidad: a.cantidad + (parte?.enVenta ?? i.cantidad), kg: a.kg + pesoKgDe(i.cantidad, p), valor: a.valor + (parte && l ? importeNetoParte(np!, l, i.cantidad) : 0) };
     },
     { cantidad: 0, kg: 0, valor: 0 },
   );
@@ -256,7 +258,7 @@ export function RemitoDetalle({ id }: { id: string }) {
               <dt className="text-muted">Depósito</dt><dd>{db.depositos.find((d) => d.id === r.depositoId)?.nombre}</dd>
               <dt className="text-muted">Cantidad total</dt><dd className="tnum">{formatNumber(np ? totales.cantidad : r.cantidadTotal)}</dd>
               <dt className="text-muted">Peso total</dt><dd className="tnum">{formatNumber(Math.round(totales.kg) || r.pesoTotalKg, 0)} kg</dd>
-              <dt className="text-muted">Valor declarado</dt><dd className="tnum">{formatMoney(np ? Math.round(totales.valor * 100) / 100 : r.valorDeclarado)}</dd>
+              <dt className="text-muted">Valor declarado</dt><dd className="tnum">{formatMoney(np ? round2(totales.valor) : r.valorDeclarado)}</dd>
               <dt className="text-muted">Fecha</dt><dd>{formatDate(r.fecha)}</dd>
               <dt className="text-muted">Fecha de entrega</dt><dd>{formatDate(r.fechaEntrega)}</dd>
               <dt className="text-muted">Cliente</dt><dd>{c ? <Link href={`/clientes/${c.id}`} className="hover:underline">{c.codigo} · {c.nombreFantasia ?? c.razonSocial}</Link> : "—"}</dd>

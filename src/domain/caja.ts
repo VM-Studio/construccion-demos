@@ -1,7 +1,7 @@
 /** Caja chica: saldos por caja y moneda, préstamos entre cajas y arqueos (funciones puras). */
+import { round2 as r2 } from "@/lib/redondeo";
 import type { Banco, Caja, MedioCobro, Moneda, MovimientoCaja } from "./types";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * Vuelto en un recibo: el cliente paga de más en efectivo (ej. US$ 900 para una deuda de US$ 887,50)

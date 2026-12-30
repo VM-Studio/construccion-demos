@@ -139,7 +139,7 @@ export function PosicionView() {
                           <tr key={b.banco.id} className="border-t border-border">
                             <Td><Link href={`/tesoreria/movimientos?banco=${b.banco.id}`} className="font-medium hover:underline">Saldo {b.banco.nombre}</Link></Td>
                             <Td right className={cn("font-semibold", b.saldo < 0 && "text-danger")}>{formatMoney(b.saldo)}</Td>
-                            <Td right className="text-muted">{b.aDebitar ? `− ${formatMoney(b.aDebitar, { decimals: false })}` : ""}</Td>
+                            <Td right className="text-muted">{b.aDebitar ? `− ${formatMoney(b.aDebitar)}` : ""}</Td>
                           </tr>
                         ))}
                       </tbody>
@@ -175,11 +175,11 @@ export function PosicionView() {
                               <span className="block text-[11px] text-muted">{TIPO_ITEM_LABEL[i.tipo]}{i.numeroCheque ? ` · Nº ${i.numeroCheque}` : ""}</span>
                             </Td>
                             <Td className="text-muted">{medioItem(db, i)}</Td>
-                            <Td right className="font-medium">{formatMoney(-i.importe, { decimals: false })}</Td>
+                            <Td right className="font-medium">{formatMoney(-i.importe)}</Td>
                           </tr>
                         ))}
                       </tbody>
-                      <tfoot><tr className="border-t border-border-strong font-semibold"><Td>Total</Td><Td /><Td /><Td right>{formatMoney(-proximos.reduce((a, i) => a + i.importe, 0), { decimals: false })}</Td></tr></tfoot>
+                      <tfoot><tr className="border-t border-border-strong font-semibold"><Td>Total</Td><Td /><Td /><Td right>{formatMoney(-proximos.reduce((a, i) => a + i.importe, 0))}</Td></tr></tfoot>
                     </Tabla>
                   </div>
                 )}
@@ -228,12 +228,12 @@ export function PosicionView() {
                     <tr key={p.proveedorId} className="border-t border-border">
                       <Td className="min-w-[200px]">
                         <Link href={`/cuentas-corrientes/proveedores/${p.proveedorId}`} className="hover:underline">{p.nombre}</Link>
-                        {p.facturas[0] && <span className="block text-[11px] text-muted">Vence {formatDate(p.facturas[0].vencimiento)} · {formatMoney(p.facturas[0].saldo, { decimals: false })}</span>}
+                        {p.facturas[0] && <span className="block text-[11px] text-muted">Vence {formatDate(p.facturas[0].vencimiento)} · {formatMoney(p.facturas[0].saldo)}</span>}
                       </Td>
-                      <Td right className={cn("font-medium", p.saldo < 0 && "text-success")}>{formatMoney(p.saldo, { decimals: false })}</Td>
-                      <Td right className={p.vencido ? "text-danger" : "text-muted"}>{p.vencido ? formatMoney(p.vencido, { decimals: false }) : "—"}</Td>
+                      <Td right className={cn("font-medium", p.saldo < 0 && "text-success")}>{formatMoney(p.saldo)}</Td>
+                      <Td right className={p.vencido ? "text-danger" : "text-muted"}>{p.vencido ? formatMoney(p.vencido) : "—"}</Td>
                       <Td right className="whitespace-nowrap text-muted">
-                        {p.acopioDeuda > 0.009 && <span className="block">debemos {formatMoney(p.acopioDeuda, { compact: true })}</span>}
+                        {p.acopioDeuda > 0.009 && <span className="block">incluye {formatMoney(p.acopioDeuda, { compact: true })}</span>}
                         {p.acopioARetirar > 0.009 && <Link href="/proveedores/acopios" className="block hover:underline">a retirar {formatMoney(p.acopioARetirar, { compact: true })}</Link>}
                         {!(p.acopioDeuda > 0.009) && !(p.acopioARetirar > 0.009) && "—"}
                       </Td>
@@ -241,7 +241,7 @@ export function PosicionView() {
                     </tr>
                   ))}
                 </tbody>
-                <tfoot><tr className="border-t border-border-strong font-semibold"><Td>Total que debemos</Td><Td right>{formatMoney(pos.proveedores.reduce((a, p) => a + Math.max(0, p.saldo), 0), { decimals: false })}</Td><Td right>{formatMoney(pos.proveedores.reduce((a, p) => a + p.vencido, 0), { decimals: false })}</Td><Td right>{formatMoney(pos.proveedores.reduce((a, p) => a + p.acopioDeuda, 0), { decimals: false })}</Td><Td /></tr></tfoot>
+                <tfoot><tr className="border-t border-border-strong font-semibold"><Td>Total que debemos</Td><Td right>{formatMoney(pos.proveedores.reduce((a, p) => a + Math.max(0, p.saldo), 0))}</Td><Td right>{formatMoney(pos.proveedores.reduce((a, p) => a + p.vencido, 0))}</Td><Td right>{formatMoney(pos.proveedores.reduce((a, p) => a + p.acopioDeuda, 0))}</Td><Td /></tr></tfoot>
               </Tabla>
             )}
             {pos.proveedores.length > LIMITE && <Button size="sm" variant="link" onClick={() => setTodosProv(!todosProv)}>{todosProv ? "Ver menos" : `Ver los ${pos.proveedores.length}`}</Button>}
@@ -265,7 +265,7 @@ export function PosicionView() {
                     <tr key={r.cheque.id} className="border-t border-border">
                       <Td><Link href={`/cuentas-corrientes/clientes/${r.cheque.clienteId}`} className="hover:underline">{r.clienteNombre}</Link><span className="block text-[11px] text-muted">Nº {r.cheque.numero} · {r.cheque.banco}</span></Td>
                       <Td className="tnum">{r.notaDebito ? <Link href={`/ventas/comprobantes?id=${r.notaDebito.id}`} className="hover:underline">{formatDate(r.notaDebito.fecha)}</Link> : formatDate(r.cheque.fechaRechazo ?? r.cheque.fechaCobro)}</Td>
-                      <Td right className="whitespace-nowrap font-medium text-danger">{formatMoney(r.pendiente, { decimals: false })}</Td>
+                      <Td right className="whitespace-nowrap font-medium text-danger">{formatMoney(r.pendiente)}</Td>
                     </tr>
                   ))}
                 </tbody>
@@ -290,7 +290,7 @@ export function PosicionView() {
                     <Td><Link href={`/tesoreria/prestamos?id=${p.id}`} className="font-medium hover:underline">{p.descripcion}</Link></Td>
                     <Td>{(db.bancos ?? []).find((b) => b.id === p.bancoId)?.nombre}</Td>
                     <Td className="tnum">{e.pagadas} / {p.cuotas.filter((c) => !c.cancelada).length}</Td>
-                    <Td className="tnum">{e.proxima ? `${formatDate(e.proxima.vencimiento)} · ${formatMoney(e.proxima.importe, { decimals: false })}` : "—"}</Td>
+                    <Td className="tnum">{e.proxima ? `${formatDate(e.proxima.vencimiento)} · ${formatMoney(e.proxima.importe)}` : "—"}</Td>
                     <Td right className="font-semibold">{formatMoney(e.saldoCuotas)}</Td>
                   </tr>
                 ))}
@@ -325,7 +325,7 @@ function CardCheques({ titulo, cheques, total }: { titulo: string; cheques: { id
                   <tr key={c.id} className="border-t border-border">
                     <Td className="tnum whitespace-nowrap">{formatDate(c.fechaCobro)}{c.fechaCobro <= hoy && <Badge className="ml-1" variant="success">Al cobro</Badge>}</Td>
                     <Td>{c.numero}<span className="block text-[11px] text-muted">{c.banco} · {db.clientes.find((x) => x.id === c.clienteId)?.razonSocial}</span></Td>
-                    <Td right className="font-medium">{formatMoney(c.importe, { decimals: false })}</Td>
+                    <Td right className="font-medium">{formatMoney(c.importe)}</Td>
                   </tr>
                 ))}
               </tbody>

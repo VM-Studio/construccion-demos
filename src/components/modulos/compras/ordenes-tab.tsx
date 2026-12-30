@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { totalesOCUSD } from "@/store/slices/compras";
+import { totalesOCUSD } from "@/domain/compras";
 import { formatUSD } from "@/lib/tipo-cambio";
 import { formatDate, formatMoney } from "@/lib/format";
 import { diaLocal, enPeriodo, periodoDesdePreset, type Periodo } from "@/lib/periodos";
@@ -87,8 +87,8 @@ export function OrdenesTab({ filtroInicial }: { filtroInicial?: string | null })
     { key: "estado", header: "Estado", sortable: true, sortValue: (o) => o.estado, cell: (o) => <StatusBadge tipo="OC" estado={o.estado} /> },
     ...(verCostos ? [{ key: "total", header: "Total", align: "right" as const, sortable: true, sortValue: (o: OrdenCompra) => o.total, cell: (o: OrdenCompra) => (
             <span className="tnum">
-              {formatMoney(o.total, { decimals: false })}
-              {o.moneda === "USD" && <span className="block text-[11px] text-muted">{formatUSD(totalesOCUSD(o.items, o.circuito === 1 ? db.config.ivaPct : 0).total)}</span>}
+              {formatMoney(o.total)}
+              {o.moneda === "USD" && <span className="block text-[11px] text-muted">{formatUSD(totalesOCUSD(o.items, o.circuito === 1 ? db.config.ivaPct : 0, (id) => db.productos.find((x) => x.id === id)).total)}</span>}
             </span>
           ) }] : []),
     {

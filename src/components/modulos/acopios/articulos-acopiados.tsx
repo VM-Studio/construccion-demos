@@ -11,16 +11,17 @@ import type { Acopio, EstadoInicial } from "@/domain/types";
 import { articulosAcopiados, type ArticuloAcopiado } from "@/domain/acopios";
 import { Card } from "@/components/ui/card";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { formatMoney, formatQty } from "@/lib/format";
+import { formatMoney, formatPrecio } from "@/lib/format";
+import { presentarAcopiado } from "@/lib/lineas";
 import { cn } from "@/lib/utils";
 
 /** "Cemento x 50 kg: quedan 150 de 200 bolsas" para listados (vacío si es solo por importe). */
 export function textoAcopiado(acopio: Acopio, db: Pick<EstadoInicial, "notasPedido" | "devoluciones" | "productos">): string {
-  return articulosAcopiados(acopio, db.notasPedido, db.devoluciones)
+  return articulosAcopiados(acopio, db.notasPedido, db.devoluciones, db.productos)
     .map((a) => {
       const p = db.productos.find((x) => x.id === a.productoId);
-      const u = p?.unidad ?? "UN";
-      return `${p?.nombre ?? "Artículo"}: ${a.queda > 0 ? `quedan ${formatQty(a.queda, u)} de ${formatQty(a.acopiado, u)}` : `retirado todo (${formatQty(a.acopiado, u)})`}`;
+      const t = presentarAcopiado(a, p);
+      return `${p?.nombre ?? "Artículo"}: ${a.queda > 0 ? `quedan ${t.queda} de ${t.acopiado}` : `retirado todo (${t.acopiado})`}`;
     })
     .join(" · ");
 }
@@ -28,7 +29,7 @@ export function textoAcopiado(acopio: Acopio, db: Pick<EstadoInicial, "notasPedi
 /** Tabla de artículos acopiados de un acopio (detalle del acopio). */
 export function ArticulosAcopiadosCard({ acopio, className, acciones }: { acopio: Acopio; className?: string; acciones?: React.ReactNode }) {
   const db = useDb();
-  const filas = articulosAcopiados(acopio, db.notasPedido, db.devoluciones);
+  const filas = articulosAcopiados(acopio, db.notasPedido, db.devoluciones, db.productos);
   if (!filas.length) return null;
   return (
     <Card className={cn("mb-4", className)}>
@@ -52,7 +53,7 @@ export function ArticulosAcopiadosCard({ acopio, className, acciones }: { acopio
           <tbody>
             {filas.map((a) => {
               const p = db.productos.find((x) => x.id === a.productoId);
-              const u = p?.unidad ?? "UN";
+              const t = presentarAcopiado(a, p);
               return (
                 <tr key={a.productoId} className="h-10 border-t border-border align-middle">
                   <td className="px-3 py-2">
@@ -60,11 +61,11 @@ export function ArticulosAcopiadosCard({ acopio, className, acciones }: { acopio
                     {p?.nombre}
                     {a.observacion && <div className="mt-0.5 text-[12px] italic text-muted">{a.observacion}</div>}
                   </td>
-                  <td className="px-3 text-right tnum">{formatQty(a.acopiado, u)}</td>
-                  <td className="px-3 text-right tnum">{formatQty(a.retirado, u)}</td>
-                  <td className="px-3 text-right text-muted tnum">{formatQty(a.entregado, u)}</td>
-                  <td className={cn("px-3 text-right font-semibold tnum", a.queda > 0 ? "text-accent" : "text-muted")}>{formatQty(a.queda, u)}</td>
-                  <td className="px-3 text-right tnum">{formatMoney(a.precio)}</td>
+                  <td className="px-3 text-right tnum">{t.acopiado}</td>
+                  <td className="px-3 text-right tnum">{t.retirado}</td>
+                  <td className="px-3 text-right text-muted tnum">{t.entregado}</td>
+                  <td className={cn("px-3 text-right font-semibold tnum", a.queda > 0 ? "text-accent" : "text-muted")}>{t.queda}</td>
+                  <td className="px-3 text-right tnum">{formatPrecio(t.precio)}</td>
                 </tr>
               );
             })}
@@ -86,7 +87,7 @@ export function AcopiadoCliente({ clienteId, className, compacto }: { clienteId:
   const filas = resumen
     .sort((a, b) => a.acopio.fechaCreacion.localeCompare(b.acopio.fechaCreacion))
     .flatMap((r): { key: string; r: typeof r; articulo?: ArticuloAcopiado }[] => {
-      const arts = articulosAcopiados(r.acopio, db.notasPedido, db.devoluciones);
+      const arts = articulosAcopiados(r.acopio, db.notasPedido, db.devoluciones, db.productos);
       if (!arts.length) return [{ key: r.acopio.id, r, articulo: undefined }];
       return arts.map((a) => ({ key: `${r.acopio.id}-${a.productoId}`, r, articulo: a }));
     });
@@ -114,14 +115,14 @@ export function AcopiadoCliente({ clienteId, className, compacto }: { clienteId:
             {filas.map(({ key, r, articulo: a }, i) => {
               const primera = i === 0 || filas[i - 1].r.acopio.id !== r.acopio.id;
               const p = a ? db.productos.find((x) => x.id === a.productoId) : undefined;
-              const u = p?.unidad ?? "UN";
+              const t = a && presentarAcopiado(a, p);
               return (
                 <tr key={key} className={cn("h-10", primera && "border-t border-border")}>
                   <td className="whitespace-nowrap px-3 font-mono text-[12px]">{primera && <Link href={`/acopios/${r.acopio.id}`} className="hover:underline">{r.acopio.numero}</Link>}</td>
                   <td className="px-3">{a ? p?.nombre : <span className="text-muted">Por importe (lo que necesite de la lista congelada)</span>}</td>
-                  <td className="px-3 text-right tnum">{a ? formatQty(a.acopiado, u) : formatMoney(r.acopio.importe)}</td>
-                  <td className="px-3 text-right tnum">{a ? formatQty(a.retirado, u) : formatMoney(r.retirado)}</td>
-                  <td className={cn("px-3 text-right font-semibold tnum", (a ? a.queda : r.saldo) > 0 ? "text-accent" : "text-muted")}>{a ? formatQty(a.queda, u) : formatMoney(r.saldo)}</td>
+                  <td className="px-3 text-right tnum">{t ? t.acopiado : formatMoney(r.acopio.importe)}</td>
+                  <td className="px-3 text-right tnum">{t ? t.retirado : formatMoney(r.retirado)}</td>
+                  <td className={cn("px-3 text-right font-semibold tnum", (a ? a.queda : r.saldo) > 0 ? "text-accent" : "text-muted")}>{t ? t.queda : formatMoney(r.saldo)}</td>
                   {!compacto && <td className="px-3 text-right tnum">{primera ? formatMoney(r.saldo) : ""}</td>}
                   {!compacto && <td className="px-3">{primera && <StatusBadge tipo="ACOPIO" estado={r.estado} />}</td>}
                 </tr>

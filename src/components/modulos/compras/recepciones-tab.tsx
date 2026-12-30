@@ -1,4 +1,6 @@
 "use client";
+import { importeOC } from "@/domain/compras";
+import { round2, sumar2 } from "@/lib/redondeo";
 
 import * as React from "react";
 import Link from "next/link";
@@ -14,7 +16,7 @@ import { AdjuntosPanel, ClipContador } from "@/components/shared/adjuntos-panel"
 import { PrintLayout, PrintPreview, PrintTable } from "@/components/shared/print-layout";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { formatDate, formatDateTime, formatMoney, formatQty } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, formatPrecio, formatQty } from "@/lib/format";
 import { nombreUsuario } from "@/lib/referencias";
 
 export function RecepcionesTab({ abrirId }: { abrirId?: string | null }) {
@@ -24,7 +26,7 @@ export function RecepcionesTab({ abrirId }: { abrirId?: string | null }) {
   const puedeCrear = usePuede("compras.editar");
   const oc = (id: string) => db.ordenesCompra.find((o) => o.id === id);
   const prov = (r: RecepcionMercaderia) => db.proveedores.find((p) => p.id === oc(r.ordenCompraId)?.proveedorId)?.razonSocial ?? "";
-  const total = (r: RecepcionMercaderia) => r.items.reduce((a, i) => a + i.cantidadRecibida * i.costoUnitario, 0);
+  const total = (r: RecepcionMercaderia) => sumar2(r.items.map((i) => { const it = oc(r.ordenCompraId)?.items.find((x) => x.id === i.itemOCId); return it ? importeOC({ ...it, costoUnitario: i.costoUnitario, descuentoPct: 0 }, i.cantidadRecibida, (id) => db.productos.find((p) => p.id === id)) : round2(i.cantidadRecibida * i.costoUnitario); }));
 
   const columnas: Column<RecepcionMercaderia>[] = [
     { key: "numero", header: "Número", sortable: true, sortValue: (r) => r.numero, cell: (r) => <span className="whitespace-nowrap font-mono text-[12px]">{r.numero}</span> },
@@ -36,7 +38,7 @@ export function RecepcionesTab({ abrirId }: { abrirId?: string | null }) {
     { key: "items", header: "Ítems", align: "right", cell: (r) => <span className="tnum">{r.items.length}</span> },
     { key: "origen", header: "Origen", cell: (r) => (oc(r.ordenCompraId)?.origen === "ACOPIO" ? <Badge variant="accent">Acopio</Badge> : <span className="font-mono text-[11px] text-muted">{db.comprobantes.find((c) => c.id === r.comprobanteId)?.numero ?? "—"}</span>) },
     { key: "adj", header: "Adjuntos", cell: (r) => <ClipContador cantidad={db.adjuntos.filter((a) => a.entidadTipo === "RECEPCION" && a.entidadId === r.id).length} /> },
-    ...(verCostos ? [{ key: "total", header: "Total neto", align: "right" as const, sortable: true, sortValue: total, cell: (r: RecepcionMercaderia) => <span className="tnum">{formatMoney(total(r), { decimals: false })}</span> }] : []),
+    ...(verCostos ? [{ key: "total", header: "Total neto", align: "right" as const, sortable: true, sortValue: total, cell: (r: RecepcionMercaderia) => <span className="tnum">{formatMoney(total(r))}</span> }] : []),
     { key: "usuario", header: "Usuario", hideOnMobile: true, cell: (r) => <span className="whitespace-nowrap text-muted">{nombreUsuario(db, r.usuarioId)}</span> },
   ];
 
@@ -90,7 +92,7 @@ function DetalleRecepcion({ id, onClose }: { id?: string | null; onClose: () => 
               <tr key={i.itemOCId} className="border-b border-border">
                 <td className="py-2">{prod(i.productoId)?.nombre}</td>
                 <td className="py-2 text-right tnum">{formatQty(i.cantidadRecibida, prod(i.productoId)?.unidad ?? "UN")}</td>
-                {verCostos && <td className="py-2 text-right tnum">{formatMoney(i.costoUnitario)}</td>}
+                {verCostos && <td className="py-2 text-right tnum">{formatPrecio(i.costoUnitario)}</td>}
                 <td className="py-2 pl-3"><Badge variant={i.diferencia && i.diferencia !== "OK" ? "warning" : "success"}>{DIFERENCIA_LABEL[i.diferencia ?? "OK"]}</Badge></td>
               </tr>
             ))}

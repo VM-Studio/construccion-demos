@@ -148,7 +148,8 @@ describe("pedidoAcopio y retiradoAcopioProveedor", () => {
     expect(retiradoAcopioProveedor(acp(), ocsCantidad)).toBe(980_000);
   });
   it("acopio por monto con varios artículos", () => {
-    expect(pedidoAcopio(acpMonto, ocsMonto)).toBe(220_000);
+    // De la OC ya cerrada cuenta solo lo recibido: lo que se canceló vuelve al saldo.
+    expect(pedidoAcopio(acpMonto, ocsMonto)).toBe(195_000);
     expect(retiradoAcopioProveedor(acpMonto, ocsMonto)).toBe(155_000);
   });
   it("sin OC da cero", () => {
@@ -160,7 +161,7 @@ describe("pedidoAcopio y retiradoAcopioProveedor", () => {
 describe("saldoDisponible (proveedor)", () => {
   it("es importe − Σ OC emitidas (pedido, no recibido)", () => {
     expect(saldoDisponible(acp(), ocsCantidad)).toBe(650_000);
-    expect(saldoDisponible(acpMonto, ocsMonto)).toBe(280_000);
+    expect(saldoDisponible(acpMonto, ocsMonto)).toBe(305_000);
   });
   it("sin OC el saldo es el importe", () => {
     expect(saldoDisponible(acp(), [])).toBe(2_000_000);
@@ -245,7 +246,7 @@ describe("resumenArticulos (proveedor)", () => {
   it("por monto: saldo = −recibido y ordena por código (sin catálogo, código vacío primero)", () => {
     const r = resumenArticulos(acpMonto, ocsMonto, productos);
     expect(r.map((x) => x.productoId)).toEqual(["q_fuera", "q3", "q2"]);
-    expect(r[1]).toMatchObject({ codigo: "20102", costo: 500, costoActual: 500, pactado: 0, pedido: 200, recibido: 150, saldo: -150 });
+    expect(r[1]).toMatchObject({ codigo: "20102", costo: 500, costoActual: 500, pactado: 0, pedido: 150, recibido: 150, saldo: -150 });
     expect(r[2]).toMatchObject({ codigo: "50113", costo: 800, costoActual: 900, pactado: 0, pedido: 150, recibido: 100, saldo: -100 });
   });
   it("un artículo fuera del catálogo usa el costo congelado como costo actual", () => {

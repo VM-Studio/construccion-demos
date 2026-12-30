@@ -10,10 +10,10 @@
  * - SOLO_BANCO: no está en el sistema (impuesto al cheque, comisiones, IVA…) — se puede registrar.
  * Lo del sistema que no aparece en el extracto queda en "sin extracto". Todo en funciones puras.
  */
+import { round2 as r2 } from "@/lib/redondeo";
 import type { EstadoLineaConciliacion } from "./types";
 import type { MovBanco } from "./tesoreria";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const sinAcentos = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
 export interface LineaExtracto {
@@ -217,7 +217,8 @@ export function conciliar(lineas: LineaExtracto[], movimientos: MovBanco[], opts
   });
   for (const l of res) if (l.estado === "SOLO_BANCO") l.categoria = categoriaSugerida(l.descripcion, l.importe);
 
-  const enPeriodo = movimientos.filter((m) => !m.aDebitar && (!desde || m.fecha.slice(0, 10) >= desde.slice(0, 10)) && (!hasta || m.fecha.slice(0, 10) <= hasta.slice(0, 10)));
+  // Lo cruzado con una línea del extracto cuenta aunque en el sistema tenga fecha de un día antes o después.
+  const enPeriodo = movimientos.filter((m) => usados.has(m.clave) || !m.aDebitar && (!desde || m.fecha.slice(0, 10) >= desde.slice(0, 10)) && (!hasta || m.fecha.slice(0, 10) <= hasta.slice(0, 10)));
   return {
     lineas: res,
     sinExtracto: enPeriodo.filter((m) => !usados.has(m.clave)),

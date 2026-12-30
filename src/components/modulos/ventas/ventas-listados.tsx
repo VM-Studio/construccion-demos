@@ -60,7 +60,7 @@ export function ComprobantesView() {
   const colRazon = useColumnaRazonSocial<Comprobante>();
   const descarga = useDescargaPdf();
   const filas = db.comprobantes.filter((c) => c.clienteId && c.tipo !== "SALDO_A_FAVOR" && (veC2 || c.circuito !== 2) && (!sucursal || c.sucursalId === sucursal) && c.fecha >= periodo.desde && c.fecha <= periodo.hasta && (!circuito || String(c.circuito) === circuito) && (!tipo || c.tipo === tipo) && coincideRazonSocial(razon, c.razonSocialId));
-  const tot = filas.reduce((a, c) => ({ f: a.f + (c.tipo === "NOTA_CREDITO" ? -c.total : c.total), s: a.s + c.saldoPendiente }), { f: 0, s: 0 });
+  const tot = filas.filter((c) => c.estado !== "ANULADO").reduce((a, c) => ({ f: a.f + (c.tipo === "NOTA_CREDITO" ? -c.total : c.total), s: a.s + c.saldoPendiente }), { f: 0, s: 0 });
   const columnas: Column<Comprobante>[] = [
     { key: "t", header: "Tipo", cell: (c) => <span className="whitespace-nowrap">{TIPO_COMPROBANTE_LABEL[c.tipo]}{c.letra ? ` ${c.letra}` : ""}</span> },
     { key: "n", header: "Número", sortable: true, sortValue: (c) => c.numero, cell: (c) => <NumeroDescargable numero={c.numero} nombre={`${TIPO_COMPROBANTE_LABEL[c.tipo]} ${c.numero}`} documento={() => <ComprobanteDocumento comprobante={c} />} descarga={descarga} /> },
@@ -69,8 +69,8 @@ export function ComprobantesView() {
     { key: "c", header: "Cliente", cell: (c) => <span className="block min-w-[150px]">{cliente(c.clienteId)?.nombreFantasia ?? cliente(c.clienteId)?.razonSocial}</span> },
     ...colRazon,
     { key: "r", header: "Referencia", cell: (c) => <span className="whitespace-nowrap font-mono text-[11px] text-muted">{db.notasPedido.find((n) => n.id === c.notaPedidoId)?.numero ?? db.acopios.find((a) => a.id === c.acopioId)?.numero ?? "—"}</span> },
-    { key: "to", header: "Total", align: "right", sortable: true, sortValue: (c) => c.total, footer: <span className="tnum">{formatMoney(tot.f, { decimals: false })}</span>, cell: (c) => <span className={cn("tnum", c.tipo === "NOTA_CREDITO" && "text-success")}>{c.tipo === "NOTA_CREDITO" ? "− " : ""}{formatMoney(c.total, { decimals: false })}</span> },
-    { key: "s", header: "Saldo", align: "right", footer: <span className="tnum">{formatMoney(tot.s, { decimals: false })}</span>, cell: (c) => <span className="tnum">{formatMoney(c.saldoPendiente, { decimals: false })}</span> },
+    { key: "to", header: "Total", align: "right", sortable: true, sortValue: (c) => c.total, footer: <span className="tnum">{formatMoney(tot.f)}</span>, cell: (c) => <span className={cn("tnum", c.tipo === "NOTA_CREDITO" && "text-success")}>{c.tipo === "NOTA_CREDITO" ? "− " : ""}{formatMoney(c.total)}</span> },
+    { key: "s", header: "Saldo", align: "right", footer: <span className="tnum">{formatMoney(tot.s)}</span>, cell: (c) => <span className="tnum">{formatMoney(c.saldoPendiente)}</span> },
     { key: "e", header: "Estado", cell: (c) => <StatusBadge tipo="COMPROBANTE" estado={c.estado} /> },
     {
       key: "arca",
@@ -265,15 +265,15 @@ export function RecibosView() {
     ...colRazon,
     { key: "m", header: "Medios", cell: (c) => <span className="text-[12px] text-muted">{c.medios.map((m) => [MEDIO_PAGO_LABEL[m.medio], nombreBanco(db, m.bancoId)].filter(Boolean).join(" ")).join(", ")}</span> },
     { key: "i", header: "Imputado a", cell: (c) => <span className="block max-w-[260px] truncate font-mono text-[11px] text-muted" title={imputadoA(c)}>{imputadoA(c) || "—"}</span> },
-    { key: "t", header: "Total", align: "right", sortable: true, sortValue: (c) => c.total, footer: <span className="tnum">{formatMoney(total, { decimals: false })}</span>, cell: (c) => <span className={cn("tnum", c.anulado && "text-muted line-through")}>{formatMoney(c.total, { decimals: false })}</span> },
-    { key: "af", header: "A favor", align: "right", cell: (c) => (c.saldoAFavor ? <span className="tnum text-success">{formatMoney(c.saldoAFavor, { decimals: false })}</span> : <span className="text-disabled">—</span>) },
+    { key: "t", header: "Total", align: "right", sortable: true, sortValue: (c) => c.total, footer: <span className="tnum">{formatMoney(total)}</span>, cell: (c) => <span className={cn("tnum", c.anulado && "text-muted line-through")}>{formatMoney(c.total)}</span> },
+    { key: "af", header: "A favor", align: "right", cell: (c) => (c.saldoAFavor ? <span className="tnum text-success">{formatMoney(c.saldoAFavor)}</span> : <span className="text-disabled">—</span>) },
   ];
   return (
     <>
       <PageHeader titulo="Recibos" descripcion="Entrada de fondos: cobros imputados a facturas y a acopios en cuenta corriente." acciones={puede && <Button onClick={() => setNuevo(true)}><Wallet /> Nuevo recibo</Button>} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
         <KpiCard label="Cobrado en el período" valor={formatMoney(total, { compact: true })} acento subtexto={`${vigentes.length} recibos`} />
-        <KpiCard label="Cobros de acopios" valor={formatMoney(vigentes.filter((c) => c.imputaciones.some((i) => db.comprobantes.find((x) => x.id === i.comprobanteId)?.acopioId)).reduce((a, c) => a + c.total, 0), { compact: true })} />
+        <KpiCard label="Cobros de acopios" valor={formatMoney(vigentes.flatMap((c) => c.imputaciones).filter((i) => db.comprobantes.find((x) => x.id === i.comprobanteId)?.acopioId).reduce((a, i) => a + i.importe, 0), { compact: true })} />
         <KpiCard label="Cheques en cartera" valor={String(db.cheques.filter((c) => c.estado === "EN_CARTERA").length)} subtexto={formatMoney(db.cheques.filter((c) => c.estado === "EN_CARTERA").reduce((a, c) => a + c.importe, 0), { compact: true })} />
       </div>
       <DataTable

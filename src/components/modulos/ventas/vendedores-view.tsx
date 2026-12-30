@@ -84,8 +84,8 @@ export function VendedoresView() {
     { key: "r", header: "Rol", cell: (f) => <span className="text-muted">{f.vendedor ? ROL_LABEL[f.vendedor.rol] : "—"}</span>, hideOnMobile: true },
     { key: "s", header: "Sucursal", cell: (f) => <span className="text-muted">{db.sucursales.find((s) => s.id === f.vendedor?.sucursalId)?.nombre ?? "—"}</span>, hideOnMobile: true },
     { key: "c", header: "Clientes", align: "right", sortable: true, sortValue: (f) => f.clientes.length, cell: (f) => <span className="tnum">{f.clientes.length}</span> },
-    { key: "sa", header: "Deuda de sus clientes", align: "right", sortable: true, sortValue: (f) => f.saldo, cell: (f) => <span className="tnum">{formatMoney(f.saldo, { decimals: false })}</span> },
-    { key: "ve", header: "Ventas del período", align: "right", sortable: true, sortValue: (f) => f.ventas, cell: (f) => (f.vendedor ? <span className="tnum">{formatMoney(f.ventas, { decimals: false })}</span> : <span className="text-disabled">—</span>) },
+    { key: "sa", header: "Deuda de sus clientes", align: "right", sortable: true, sortValue: (f) => f.saldo, cell: (f) => <span className="tnum">{formatMoney(f.saldo)}</span> },
+    { key: "ve", header: "Ventas del período", align: "right", sortable: true, sortValue: (f) => f.ventas, cell: (f) => (f.vendedor ? <span className="tnum">{formatMoney(f.ventas)}</span> : <span className="text-disabled">—</span>) },
     { key: "n", header: "Nº ventas", align: "right", cell: (f) => (f.vendedor ? <span className="tnum">{f.cantidadVentas}</span> : <span className="text-disabled">—</span>), hideOnMobile: true },
     {
       key: "acc",
@@ -183,7 +183,7 @@ function ClientesDeVendedor({ fila, puedeAsignar, onAsignar }: { fila: FilaVende
     { key: "cod", header: "Código", sortable: true, sortValue: (c) => c.codigo, cell: (c) => <span className="font-mono text-[12px]">{c.codigo}</span> },
     { key: "rs", header: "Cliente", sortable: true, sortValue: (c) => c.razonSocial, cell: (c) => <span className="font-medium text-ink">{c.nombreFantasia ?? c.razonSocial}</span> },
     { key: "loc", header: "Localidad", cell: (c) => <span className="text-muted">{c.localidad || "—"}</span>, hideOnMobile: true },
-    { key: "sa", header: "Saldo cta. cte.", align: "right", sortable: true, sortValue: (c) => saldos.get(c.id)?.saldo ?? 0, cell: (c) => <span className="tnum">{formatMoney(saldos.get(c.id)?.saldo ?? 0, { decimals: false })}</span> },
+    { key: "sa", header: "Saldo cta. cte.", align: "right", sortable: true, sortValue: (c) => saldos.get(c.id)?.saldo ?? 0, cell: (c) => <span className="tnum">{formatMoney(saldos.get(c.id)?.saldo ?? 0)}</span> },
     { key: "uv", header: "Última venta", sortable: true, sortValue: (c) => ultimaVenta.get(c.id) ?? "", cell: (c) => <span className="text-muted">{ultimaVenta.get(c.id) ? formatDate(ultimaVenta.get(c.id)!) : "—"}</span>, hideOnMobile: true },
   ];
 

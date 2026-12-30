@@ -54,7 +54,7 @@ export function InicioView() {
     // Lo que sigue en los acopios también es material que se debe.
     const sucAcopio = new Map(acopios.map((r) => [r.acopio.id, r.acopio.sucursalId]));
     const aco = enAcopio.filter((l) => !sucursalId || sucAcopio.get(l.acopioId) === sucursalId);
-    return { ventasHoy, despachos, pendLineas: pend.length + aco.filter((l) => l.tipo !== "USADO").length, pendPesos: pend.reduce((a, l) => a + l.pendiente * l.precio, 0) + aco.reduce((a, l) => a + l.importe, 0) };
+    return { ventasHoy, despachos, pendLineas: pend.length + aco.filter((l) => l.tipo !== "USADO").length, pendPesos: pend.reduce((a, l) => a + l.importe, 0) + aco.reduce((a, l) => a + l.importe, 0) };
   }, [db, sucursalId, sinRemitir, preparando, enAcopio, acopios, hoy]);
 
   const finanzas = React.useMemo(() => {

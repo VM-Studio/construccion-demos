@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 import { opcionesVendedor } from "@/domain/vendedores";
 import { FiltroRazonSocial, coincideRazonSocial } from "@/components/shared/multiempresa";
 import * as React from "react";
@@ -46,7 +47,7 @@ export function NotasPedidoView() {
   const cli = React.useMemo(() => new Map(db.clientes.map((c) => [c.id, c])), [db.clientes]);
   const pendPorNP = React.useMemo(() => {
     const m = new Map<string, number>();
-    for (const l of pendientes) m.set(l.notaPedidoId, (m.get(l.notaPedidoId) ?? 0) + l.pendiente * l.precio);
+    for (const l of pendientes) m.set(l.notaPedidoId, (m.get(l.notaPedidoId) ?? 0) + l.importe);
     return m;
   }, [pendientes]);
   const notas = React.useMemo(() => db.notasPedido.map(ventaNeta), [db.notasPedido]);
@@ -91,7 +92,7 @@ export function NotasPedidoView() {
     { key: "ob", header: "Obra", cell: (n) => <span className="block max-w-[180px] truncate text-[12px] text-muted" title={obras(n)}>{obras(n) || "—"}</span>, hideOnMobile: true },
     { key: "fp", header: "Forma de pago", cell: (n) => <span className="whitespace-nowrap text-muted">{FORMA_PAGO_LABEL[n.formaPago]}</span>, hideOnMobile: true },
     { key: "ci", header: "Circuito", cell: (n) => <CircuitoBadge circuito={n.circuito} corto /> },
-    { key: "t", header: "Total", align: "right", sortable: true, sortValue: (n) => n.total, footer: <span className="tnum">{formatMoney(filas.reduce((a, n) => a + n.total, 0), { decimals: false })}</span>, cell: (n) => <span className="tnum">{formatMoney(n.total, { decimals: false })}</span> },
+    { key: "t", header: "Total", align: "right", sortable: true, sortValue: (n) => n.total, footer: <span className="tnum">{formatMoney(filas.filter((n) => n.estado !== "ANULADA" && n.estado !== "BORRADOR").reduce((a, n) => a + n.total, 0))}</span>, cell: (n) => <span className="tnum">{formatMoney(n.total)}</span> },
     { key: "e", header: "Entregado", cell: (n) => <div className="flex min-w-[96px] items-center gap-2"><Progress value={porcentajeEntregado(n)} className="w-14" tone={porcentajeEntregado(n) >= 1 ? "success" : "ink"} /><span className="text-[11px] text-muted tnum">{Math.round(porcentajeEntregado(n) * 100)} %</span></div> },
     { key: "p", header: "Pend. entrega", align: "right", sortable: true, sortValue: (n) => pendPorNP.get(n.id) ?? 0, cell: (n) => (n.items.some((i) => pendienteLinea(i) > 0) && n.estado !== "BORRADOR" ? <Badge variant="warning">{formatMoney(pendPorNP.get(n.id) ?? 0, { compact: true })}</Badge> : <span className="text-disabled">—</span>) },
     { key: "s", header: "Estado", cell: (n) => <StatusBadge tipo="NP" estado={n.estado} /> },
@@ -104,7 +105,7 @@ export function NotasPedidoView() {
       "notas-de-pedido.csv",
       aCSV(
         ["Número", "Fecha", "Cliente", "Origen", "Cotización", "Acopio", "Obra", "Forma de pago", "Circuito", "Total", "Entregado %", "Pendiente $", "Estado", "Comprobante"],
-        filas.map((n) => [n.numero, formatDate(n.fecha), cli.get(n.clienteId)?.razonSocial, n.origen === "ACOPIO" ? "Acopio" : "Nueva", cotizacion(n)?.numero, db.acopios.find((a) => a.id === n.acopioId)?.numero, obras(n), FORMA_PAGO_LABEL[n.formaPago], `AC${n.circuito}`, Math.round(n.total), Math.round(porcentajeEntregado(n) * 100), Math.round(pendPorNP.get(n.id) ?? 0), n.estado, factura(n)?.numero]),
+        filas.map((n) => [n.numero, formatDate(n.fecha), cli.get(n.clienteId)?.razonSocial, n.origen === "ACOPIO" ? "Acopio" : "Nueva", cotizacion(n)?.numero, db.acopios.find((a) => a.id === n.acopioId)?.numero, obras(n), FORMA_PAGO_LABEL[n.formaPago], `AC${n.circuito}`, round2(n.total), Math.round(porcentajeEntregado(n) * 100), round2(pendPorNP.get(n.id) ?? 0), n.estado, factura(n)?.numero]),
       ),
     );
 

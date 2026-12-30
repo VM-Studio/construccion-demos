@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 /**
  * Caja chica: lo que hay en cada cajón, en pesos y en dólares. Los cobros y pagos en efectivo
  * entran y salen solos (con link a la venta o al pago); los gastos sueltos, transferencias y
@@ -89,7 +90,7 @@ export function CajaView() {
     { key: "i", header: "Ingreso", align: "right", cell: (m) => (m.signo === 1 ? <span className={cn("tnum text-success", m.anulado && "text-muted line-through")}>{m$(m.importe, m.moneda)}</span> : null) },
     { key: "e", header: "Egreso", align: "right", cell: (m) => (m.signo === -1 ? <span className={cn("tnum", m.anulado && "text-muted line-through")}>{m$(m.importe, m.moneda)}</span> : null) },
     { key: "s", header: "Saldo", align: "right", cell: (m) => <span className="font-medium tnum">{m$(m.saldo, m.moneda)}</span> },
-    ...(moneda === "USD" ? [{ key: "tc", header: "Cambio", align: "right" as const, hideOnMobile: true, cell: (m: MovimientoCaja & { saldo: number }) => (m.tipoCambio ? <span className="text-[12px] text-muted tnum" title={`${formatMoney(m.importe * m.tipoCambio)} en pesos`}>$ {formatNumber(m.tipoCambio, 2)}<span className="block">{formatMoney(m.importe * m.tipoCambio, { decimals: false })}</span></span> : <span className="text-disabled">—</span>) }] : []),
+    ...(moneda === "USD" ? [{ key: "tc", header: "Cambio", align: "right" as const, hideOnMobile: true, cell: (m: MovimientoCaja & { saldo: number }) => (m.tipoCambio ? <span className="text-[12px] text-muted tnum" title={`${formatMoney(m.importe * m.tipoCambio)} en pesos`}>$ {formatNumber(m.tipoCambio, 2)}<span className="block">{formatMoney(m.importe * m.tipoCambio)}</span></span> : <span className="text-disabled">—</span>) }] : []),
     {
       key: "a",
       header: "",
@@ -287,7 +288,7 @@ function ArqueoDialog({ caja, onClose }: { caja: Caja; onClose: () => void }) {
   const lista = DENOMINACIONES[moneda].map((denominacion) => ({ denominacion, cantidad: billetes[denominacion] ?? 0 }));
   const contado = totalBilletes(lista);
   const sistema = saldoCaja(caja.id, moneda, db.movimientosCaja);
-  const dif = Math.round((contado - sistema) * 100) / 100;
+  const dif = round2(contado - sistema);
   const guardar = async () => {
     setCargando(true);
     const r = await useStore.getState().registrarArqueo({ cajaId: caja.id, moneda, contado, billetes: lista, observaciones: obs || undefined, ajustar });

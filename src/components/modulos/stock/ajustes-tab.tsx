@@ -41,7 +41,7 @@ export function AjustesTab({ abrirId, nuevo, productoInicial, motivoInicial, dep
     { key: "numero", header: "Número", sortable: true, sortValue: (a) => a.numero, cell: (a) => <span className="whitespace-nowrap font-mono text-[12px]">{a.numero}</span> },
     { key: "deposito", header: "Depósito", cell: (a) => db.depositos.find((d) => d.id === a.depositoId)?.nombre },
     { key: "items", header: "Ítems", cell: (a) => <span className="block max-w-[300px] truncate text-muted">{a.items.length} productos · {[...new Set(a.items.map((i) => motivo(i.motivo)))].join(", ")}</span> },
-    ...(verCostos ? [{ key: "valor", header: "Valor", align: "right" as const, sortable: true, sortValue: (a: AjusteStock) => valor(a), cell: (a: AjusteStock) => { const v = valor(a); return <span className={cn("tnum", v >= 0 ? "text-success" : "text-danger")}>{formatMoney(v, { decimals: false })}</span>; } }] : []),
+    ...(verCostos ? [{ key: "valor", header: "Valor", align: "right" as const, sortable: true, sortValue: (a: AjusteStock) => valor(a), cell: (a: AjusteStock) => { const v = valor(a); return <span className={cn("tnum", v >= 0 ? "text-success" : "text-danger")}>{formatMoney(v)}</span>; } }] : []),
     { key: "fecha", header: "Fecha", sortable: true, sortValue: (a) => a.fecha, cell: (a) => <span className="text-muted">{formatDate(a.fecha)}</span> },
     { key: "usuario", header: "Usuario", hideOnMobile: true, cell: (a) => <span className="text-muted">{nombreUsuario(db, a.usuarioId)}</span> },
     { key: "obs", header: "Observación", hideOnMobile: true, cell: (a) => <span className="block max-w-[260px] truncate text-muted">{a.observacion}</span> },

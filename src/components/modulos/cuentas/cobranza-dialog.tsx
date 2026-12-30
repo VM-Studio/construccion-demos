@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 
 import { faltaCuenta } from "@/domain/caja";
 import * as React from "react";
@@ -81,15 +82,15 @@ export function CobranzaDialog({
   const aplicadoPrevio = React.useMemo(() => {
     const m = new Map<string, number>();
     if (!editar) return m;
-    const saf = db.comprobantes.find((c) => c.tipo === "SALDO_A_FAVOR" && c.clienteId === editar.clienteId && c.numero === `${editar.numero} (a favor)` && c.estado !== "ANULADO");
-    for (const i of [...editar.imputaciones, ...(saf?.aplicadoA ?? [])]) m.set(i.comprobanteId, Math.round(((m.get(i.comprobanteId) ?? 0) + i.importe) * 100) / 100);
+    const safs = db.comprobantes.filter((c) => c.tipo === "SALDO_A_FAVOR" && c.clienteId === editar.clienteId && c.numero.startsWith(`${editar.numero} (a favor`) && c.estado !== "ANULADO");
+    for (const i of [...editar.imputaciones, ...safs.flatMap((s) => s.aplicadoA ?? [])]) m.set(i.comprobanteId, round2((m.get(i.comprobanteId) ?? 0) + i.importe));
     return m;
   }, [editar, db.comprobantes]);
   const pendientes = React.useMemo(
     () =>
       db.comprobantes
         .filter((c) => c.clienteId === clienteId && c.circuito === circuito && c.estado !== "ANULADO" && (c.tipo === "FACTURA" || c.tipo === "NOTA_DEBITO" || c.tipo === "SALDO_INICIAL"))
-        .map((c) => (aplicadoPrevio.has(c.id) ? { ...c, saldoPendiente: Math.round((c.saldoPendiente + aplicadoPrevio.get(c.id)!) * 100) / 100 } : c))
+        .map((c) => (aplicadoPrevio.has(c.id) ? { ...c, saldoPendiente: round2(c.saldoPendiente + aplicadoPrevio.get(c.id)!) } : c))
         .filter((c) => c.saldoPendiente > 0.009)
         .sort((a, b) => a.fecha.localeCompare(b.fecha)),
     [db.comprobantes, clienteId, circuito, aplicadoPrevio],
@@ -119,13 +120,13 @@ export function CobranzaDialog({
     setRazonSocialId(c?.razonSocialId);
     const imp = importeSugerido ?? c?.saldoPendiente ?? 0;
     setMedios([nuevoMedio("EFECTIVO", imp)]);
-    setImput(c ? { [c.id]: Math.round(Math.min(imp, c.saldoPendiente) * 100) / 100 } : {});
+    setImput(c ? { [c.id]: round2(Math.min(imp, c.saldoPendiente)) } : {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const total = Math.round(medios.reduce((a, m) => a + pesosDe(m), 0) * 100) / 100;
-  const imputado = Math.round(Object.values(imput).reduce((a, v) => a + (v || 0), 0) * 100) / 100;
-  const aFavor = Math.round((total - imputado) * 100) / 100;
+  const total = round2(medios.reduce((a, m) => a + pesosDe(m), 0));
+  const imputado = round2(Object.values(imput).reduce((a, v) => a + (v || 0), 0));
+  const aFavor = round2(total - imputado);
   const excedeSaldo = pendientes.some((c) => (imput[c.id] ?? 0) > c.saldoPendiente + 0.01);
   const cliente = db.clientes.find((c) => c.id === clienteId);
   const { entregado, vuelto } = entregadoYVueltoDe(medios);
@@ -137,7 +138,7 @@ export function CobranzaDialog({
     if (si) nuevo[id] = saldo;
     else delete nuevo[id];
     setImput(nuevo);
-    const totalImp = Math.round(Object.values(nuevo).reduce((a, v) => a + (v || 0), 0) * 100) / 100;
+    const totalImp = round2(Object.values(nuevo).reduce((a, v) => a + (v || 0), 0));
     // El importe acompaña a las facturas elegidas solo si no se escribió otro a mano (sin cargar o igual a lo
     // imputado), y nunca queda en cero: destildar todo deja el importe para registrarlo a cuenta.
     setMedios((ms) => (ms.length === 1 && ms[0].moneda !== "USD" && (!ms[0].importe || Math.abs(ms[0].importe - imputado) < 0.01) && totalImp > 0 ? [{ ...ms[0], importe: totalImp }] : ms));

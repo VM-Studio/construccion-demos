@@ -8,10 +8,10 @@
  *   extracciones, transferencias entre bancos y lo registrado desde la conciliación).
  * Cada movimiento sabe de qué documento viene, para ir a la venta o compra que lo originó.
  */
+import { round2 as r2 } from "@/lib/redondeo";
 import type { Banco, Caja, Cheque, Cobranza, EstadoInicial, MovimientoBanco, MovimientoCaja, PagoProveedor, Prestamo } from "./types";
 import { saldoCaja } from "./caja";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export type OrigenMovBanco = "RECIBO" | "ORDEN_PAGO" | "CHEQUE" | "MANUAL" | "CONCILIACION" | "PRESTAMO" | "VENCIMIENTO";
 

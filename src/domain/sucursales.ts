@@ -4,10 +4,10 @@
  * movimientos de mercadería se arman desde los documentos (ingresos de compras, remitos hechos,
  * transferencias y ajustes), así no hace falta leer el kardex completo.
  */
+import { round2 as r2 } from "@/lib/redondeo";
 import type { Comprobante, EstadoInicial, Producto, Sucursal } from "./types";
 import { ventaNeta } from "./ventas";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 export type TipoMovMercaderia = "COMPRA" | "VENTA" | "DEVOLUCION" | "TRANSFERENCIA_ENTRADA" | "TRANSFERENCIA_SALIDA" | "AJUSTE";

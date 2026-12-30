@@ -1,6 +1,6 @@
 /** Esquemas de entrada (tupla de argumentos) de las acciones del módulo compras. */
 import { z } from "zod";
-import { cantidad, circuito, diferenciaRecepcion, estadoOC, fecha, id, lista, moneda, montoNoNegativo, origenVenta, porcentaje, ref, texto } from "./comunes";
+import { cantidad, circuito, diferenciaRecepcion, estadoOC, fecha, id, lista, moneda, montoNoNegativo, origenVenta, porcentaje, ref, texto, unidad } from "./comunes";
 
 const itemOC = z.object({
   id: ref,
@@ -9,6 +9,8 @@ const itemOC = z.object({
   cantidadRecibida: cantidad,
   costoUnitario: montoNoNegativo,
   costoUSD: montoNoNegativo.optional(),
+  unidadVenta: unidad.optional(),
+  cantidadVenta: cantidad.optional(),
   descuentoPct: porcentaje,
 });
 
@@ -55,7 +57,7 @@ const facturaProveedorInput = z.object({
   plazoPagoDias: z.number().int().min(0).max(3650).optional(),
   ordenCompraId: id.optional(),
   remitoProveedor: texto.optional(),
-  items: z.array(z.object({ itemOCId: id.optional(), productoId: ref, cantidad, costoUnitario: montoNoNegativo, descuentoPct: porcentaje.optional() })).max(500),
+  items: z.array(z.object({ itemOCId: id.optional(), productoId: ref, cantidad, unidadVenta: unidad.optional(), cantidadVenta: cantidad.optional(), costoUnitario: montoNoNegativo, descuentoPct: porcentaje.optional() })).max(500),
   otrosConceptos: montoNoNegativo.optional(),
   iva: montoNoNegativo,
   percepciones: z.array(percepcion).max(20).optional(),

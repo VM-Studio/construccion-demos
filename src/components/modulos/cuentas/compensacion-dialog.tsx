@@ -1,4 +1,5 @@
 "use client";
+import { round2 as r2 } from "@/lib/redondeo";
 /**
  * Compensar cuentas corrientes de alguien que es cliente y proveedor a la vez: se eligen las deudas
  * del cliente y las facturas del proveedor que se cancelan entre sí, por el mismo importe.
@@ -24,7 +25,6 @@ import { diaLocal } from "@/lib/periodos";
 import { cn } from "@/lib/utils";
 import { Impacto, medir } from "@/capacitacion";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Saldo cruzado: lo que nos debe como cliente y lo que le debemos como proveedor (para avisos y botones). */
 export function useCruce(opts: { clienteId?: string; proveedorId?: string }) {

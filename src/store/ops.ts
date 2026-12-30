@@ -8,7 +8,7 @@ import type { Circuito, Cliente, Comprobante, CondicionIVA, ItemVenta, MedioCobr
 import { parteDeLinea, pesoKgDe } from "@/domain/unidades";
 import { validarCUIT, buscarPorCuit } from "@/domain/cuit";
 import { aceptaMoneda, cajaPorDefecto, entregadoYVuelto, esVuelto, cuentaMercadoPago } from "@/domain/caja";
-import { calcularDisponible, calcularPendienteEntrega, calcularReservado, depositoDeLinea, lineasPendientes } from "@/domain/stock";
+import { calcularDisponible, calcularPendienteEntrega, calcularReservado, depositoDeLinea, importeNetoParte, lineasPendientes } from "@/domain/stock";
 import { estadoDerivado, pendienteLinea, saldoDisponible } from "@/domain/acopios";
 import { diasCondicionPago, letraFacturaPara } from "@/domain/ventas";
 import { estadoPorSaldo } from "@/domain/cuentasCorrientes";
@@ -160,7 +160,7 @@ export function crearRemitoNP(tx: Tx, npId: string, lineas: { itemId: string; ca
     pesoTotalKg: Math.round(items.reduce((a, i) => a + pesoKgDe(i.cantidad, tx.find("productos", i.productoId)), 0)),
     valorDeclarado: r2(items.reduce((a, i) => {
       const l = np.items.find((x) => x.id === i.itemNPId);
-      return a + (l ? parteDeLinea(i.cantidad, l, tx.find("productos", i.productoId)).exacta * l.precioUnitario : 0);
+      return a + (l ? importeNetoParte(np, l, i.cantidad) : 0);
     }, 0)),
     estado: "INICIAL",
     facturado: np.origen === "ACOPIO" || tx.get("comprobantes").some((c) => np.comprobanteIds.includes(c.id) && c.tipo === "FACTURA" && c.estado !== "ANULADO"),

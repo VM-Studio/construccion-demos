@@ -454,7 +454,7 @@ model PrecioProducto {
   id             String   @id @default(cuid())
   productoId     String
   listaPreciosId String
-  precio         Decimal  @db.Decimal(14, 2)
+  precio         Decimal  @db.Decimal(18, 6)
   creadoEn       DateTime @default(now())
   actualizadoEn  DateTime @updatedAt
 
@@ -671,22 +671,25 @@ model PrecioCongelado {
   acopio        Acopio  @relation(fields: [acopioId], references: [id], onDelete: Cascade)
   orden         Int
   productoId    String
-  precio        Decimal @db.Decimal(14, 2)
+  precio        Decimal @db.Decimal(18, 6)
   costoSnapshot Decimal @db.Decimal(14, 4)
 
   @@index([acopioId])
 }
 
 model ItemAcopio {
-  id          String  @id @default(cuid())
-  acopioId    String
-  acopio      Acopio  @relation(fields: [acopioId], references: [id], onDelete: Cascade)
-  orden       Int
-  productoId  String
-  cantidad    Decimal @db.Decimal(14, 3)
-  precio      Decimal @db.Decimal(14, 2)
+  id            String   @id @default(cuid())
+  acopioId      String
+  acopio        Acopio   @relation(fields: [acopioId], references: [id], onDelete: Cascade)
+  orden         Int
+  productoId    String
+  cantidad      Decimal  @db.Decimal(14, 3)
+  precio        Decimal  @db.Decimal(18, 6)
+  /// Unidad en la que se cargó (barras de un hierro que se lleva en TN) y lo cargado: el importe sale de acá.
+  unidadVenta   Unidad?
+  cantidadVenta Decimal? @db.Decimal(14, 3)
   /// Comentario que sale debajo del artículo.
-  observacion String?
+  observacion   String?
 
   @@index([acopioId])
 }
@@ -757,7 +760,7 @@ model ItemCotizacion {
   productoId            String
   obraId                String?
   cantidad              Decimal    @db.Decimal(14, 3)
-  precioUnitario        Decimal    @db.Decimal(14, 2)
+  precioUnitario        Decimal    @db.Decimal(18, 6)
   costoUnitarioSnapshot Decimal    @db.Decimal(14, 4)
   descuentoPct          Decimal    @db.Decimal(7, 3)
   /// Unidad en la que se vendió (si es la alternativa del artículo, ej. TN).
@@ -835,7 +838,7 @@ model ItemNP {
   /// Depósito del que sale la línea cuando no es el de la venta (artículos que salen siempre de CD).
   depositoId            String?
   devueltos             Decimal?   @db.Decimal(14, 3)
-  precioUnitario        Decimal    @db.Decimal(14, 2)
+  precioUnitario        Decimal    @db.Decimal(18, 6)
   costoUnitarioSnapshot Decimal    @db.Decimal(14, 4)
   descuentoPct          Decimal?   @db.Decimal(7, 3)
   subtotal              Decimal    @db.Decimal(14, 2)
@@ -883,7 +886,7 @@ model ItemDP {
   productoId     String
   obraId         String?
   cantidad       Decimal      @db.Decimal(14, 3)
-  precioUnitario Decimal      @db.Decimal(14, 2)
+  precioUnitario Decimal      @db.Decimal(18, 6)
   subtotal       Decimal?     @db.Decimal(14, 2)
 
   @@index([devolucionId])
@@ -1090,9 +1093,12 @@ model ItemOC {
   productoId       String
   cantidadPedida   Decimal     @db.Decimal(14, 3)
   cantidadRecibida Decimal     @db.Decimal(14, 3)
-  costoUnitario    Decimal     @db.Decimal(14, 4)
+  costoUnitario    Decimal     @db.Decimal(18, 6)
   /// OC en USD: costo cargado en dólares (costoUnitario queda en pesos al tipo de cambio de la OC).
   costoUSD         Decimal?    @db.Decimal(14, 4)
+  /// Unidad en la que se cargó (barras, pallets) y lo cargado: el importe sale de acá.
+  unidadVenta      Unidad?
+  cantidadVenta    Decimal?    @db.Decimal(14, 3)
   descuentoPct     Decimal     @db.Decimal(7, 3)
 
   @@index([ordenCompraId])
@@ -1128,7 +1134,7 @@ model ItemRecepcion {
   itemOCId         String
   productoId       String
   cantidadRecibida Decimal              @db.Decimal(14, 3)
-  costoUnitario    Decimal              @db.Decimal(14, 4)
+  costoUnitario    Decimal              @db.Decimal(18, 6)
   costoUSD         Decimal?             @db.Decimal(14, 4)
   diferencia       DiferenciaRecepcion?
   observacion      String?
@@ -1256,7 +1262,7 @@ model ItemComprobante {
   productoId            String
   obraId                String?
   cantidad              Decimal     @db.Decimal(14, 3)
-  precioUnitario        Decimal     @db.Decimal(14, 2)
+  precioUnitario        Decimal     @db.Decimal(18, 6)
   costoUnitarioSnapshot Decimal     @db.Decimal(14, 4)
   descuentoPct          Decimal     @db.Decimal(7, 3)
   unidadVenta           Unidad?

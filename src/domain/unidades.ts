@@ -3,12 +3,11 @@
  * y se vende por tonelada). La cantidad de los documentos y del stock SIEMPRE está en la unidad
  * base; la alternativa es solo la forma de cargarla y mostrarla.
  */
+import { redondear, round2 as r2, round3 as r3, sumar2 } from "@/lib/redondeo";
 import type { Producto, Rubro, Unidad } from "./types";
 
 type ConAlternativa = Pick<Producto, "unidad" | "unidadAlternativa" | "factorAlternativa"> & Partial<Pick<Producto, "pesoKg" | "conversiones" | "nombre">>;
 
-const r3 = (n: number) => Math.round(n * 1000) / 1000;
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Unidades "a granel" en las que el peso define las toneladas y los kilos (arena en m³, piedra en TN…). */
 const UNIDADES_GRANEL: Unidad[] = ["M3", "TN", "KG"];
@@ -94,6 +93,16 @@ export function cantidadExacta(l: LineaConVenta, p: ConAlternativa | undefined):
   return ventaCoincide(l, p) ?? l.cantidad;
 }
 
+/** Importe de una línea en centavos: cantidad exacta × precio (por unidad base), menos su descuento. Es el que se muestra y el que se suma. */
+export function importeExacto(l: LineaConVenta & { precio?: number; descuentoPct?: number }, p: ConAlternativa | undefined): number {
+  return r2(cantidadExacta(l, p) * (l.precio ?? 0) * (1 - (l.descuentoPct ?? 0) / 100));
+}
+
+/** Suma de los importes de las líneas (cada una ya en centavos): lo que da sumar a mano la columna. */
+export function sumaLineas(ls: (LineaConVenta & { productoId: string; precio?: number; descuentoPct?: number })[], producto: (id: string) => ConAlternativa | undefined): number {
+  return sumar2(ls.map((l) => importeExacto(l, producto(l.productoId))));
+}
+
 /** Cantidad en la unidad de venta de la línea (lo que se cargó: 50 barras), o la base si no hay otra unidad. */
 export function cantidadEnVenta(l: LineaConVenta, p: ConAlternativa | undefined): number {
   if (!esAlternativa(p, l.unidadVenta)) return l.cantidad;
@@ -120,7 +129,8 @@ export function pesoKgDe(cantidad: number, p: Pick<Producto, "unidad" | "pesoKg"
 
 /** Cantidad base (3 decimales) y lo cargado en la unidad de venta, para guardar una línea. */
 export function lineaDesdeVenta(cantidadVenta: number, p: ConAlternativa | undefined, unidad?: Unidad): { cantidad: number; cantidadVenta?: number } {
-  return esAlternativa(p, unidad) ? { cantidad: aBase(cantidadVenta, p, unidad), cantidadVenta: Math.round(cantidadVenta * 1000) / 1000 } : { cantidad: cantidadVenta };
+  const q = r3(cantidadVenta);
+  return esAlternativa(p, unidad) ? { cantidad: aBase(q, p, unidad), cantidadVenta: q } : { cantidad: q };
 }
 
 /** Cantidad en la unidad base del artículo a partir de barras (calculadora de hierros). */
@@ -135,12 +145,15 @@ export function baseDesdeBarras(barras: number, p: ConAlternativa & Pick<Product
 
 /** Precio por unidad base → precio por `unidad`. */
 export function precioEn(precioBase: number, p: ConAlternativa | undefined, unidad?: Unidad): number {
-  return esAlternativa(p, unidad) ? r2(precioBase * factorUnidad(p, unidad)!) : precioBase;
+  if (!esAlternativa(p, unidad)) return precioBase;
+  // Al volver de la unidad base puede quedar una milésima de más: se limpia; si el precio tiene decimales, se respetan.
+  const v = redondear(precioBase * factorUnidad(p, unidad)!, 4);
+  return Math.abs(v - r2(v)) < 0.0003 ? r2(v) : v;
 }
 
-/** Precio por `unidad` → precio por unidad base (lo que se guarda). */
+/** Precio por `unidad` → precio por unidad base (lo que se guarda, con 6 decimales para que volver a la unidad cargada dé el mismo importe). */
 export function precioABase(precio: number, p: ConAlternativa | undefined, unidad?: Unidad): number {
-  return esAlternativa(p, unidad) ? Math.round((precio / factorUnidad(p, unidad)!) * 10000) / 10000 : precio;
+  return esAlternativa(p, unidad) ? redondear(precio / factorUnidad(p, unidad)!, 6) : precio;
 }
 
 /** Equivalente en la unidad que se muestra al lado (para reportes y stock), ej. 750 barras → 2 TN. */

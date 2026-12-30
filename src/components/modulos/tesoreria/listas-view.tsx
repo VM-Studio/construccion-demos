@@ -1,4 +1,6 @@
 "use client";
+import { totalHechos } from "@/domain/listas";
+import { round2 as r2 } from "@/lib/redondeo";
 /**
  * Lista de pagos (lo que debemos) y lista de cobros (lo que nos deben). Se arman solas con lo que
  * está en el sistema; marcar pagado / cobrado pide la fecha y la cuenta (banco, o efectivo en pesos
@@ -36,7 +38,6 @@ import { deInput } from "./tesoreria-view";
 type Modo = "PAGO" | "COBRO";
 type Cuenta = "BANCO" | "ARS" | "USD";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function datosListas(db: EstadoInicial) {
   return {
@@ -74,7 +75,7 @@ function Destinos({ destinos }: { destinos: Destino[] }) {
       {destinos.map((d, i) => (
         <span key={i} className="block whitespace-nowrap">
           {d.cuenta}
-          {destinos.length > 1 && <span className="text-muted"> · {d.moneda === "USD" && d.importeME ? formatUSD(d.importeME) : formatMoney(d.importe, { decimals: false })}</span>}
+          {destinos.length > 1 && <span className="text-muted"> · {d.moneda === "USD" && d.importeME ? formatUSD(d.importeME) : formatMoney(d.importe)}</span>}
           {destinos.length === 1 && d.moneda === "USD" && d.importeME ? <span className="text-muted"> · {formatUSD(d.importeME)}</span> : null}
         </span>
       ))}
@@ -167,7 +168,7 @@ function ListaView({ modo, pendientes, hechos, tipos }: { modo: Modo; pendientes
       hideOnMobile: true,
       cell: (f) => (f.automatico ? <span className="text-[12px]">{nombreBanco(db, f.bancoId) ?? "Banco"}<span className="block text-[11px] text-muted">Débito automático</span></span> : f.efectivo ? <span className="text-[12px]">Efectivo</span> : f.bancoId ? <span className="text-[12px]">{nombreBanco(db, f.bancoId)}<span className="block text-[11px] text-muted">sugerido</span></span> : <span className="text-[12px] text-muted">A elegir</span>),
     },
-    { key: "i", header: pago ? "A pagar" : "A cobrar", align: "right", sortable: true, sortValue: (f) => f.importe, cell: (f) => <span className="block whitespace-nowrap"><span className="tnum font-medium">{formatMoney(f.importe)}</span>{f.total - f.importe > 0.009 && <span className="block text-[11px] text-muted">de {formatMoney(f.total, { decimals: false })}</span>}</span>, footer: <span className="tnum">{formatMoney(r2(filtrados.reduce((a, f) => a + f.importe, 0)))}</span> },
+    { key: "i", header: pago ? "A pagar" : "A cobrar", align: "right", sortable: true, sortValue: (f) => f.importe, cell: (f) => <span className="block whitespace-nowrap"><span className="tnum font-medium">{formatMoney(f.importe)}</span>{f.total - f.importe > 0.009 && <span className="block text-[11px] text-muted">de {formatMoney(f.total)}</span>}</span>, footer: <span className="tnum">{formatMoney(r2(filtrados.reduce((a, f) => a + f.importe, 0)))}</span> },
     {
       key: "a",
       header: "",
@@ -185,7 +186,7 @@ function ListaView({ modo, pendientes, hechos, tipos }: { modo: Modo; pendientes
     { key: "f", header: "Fecha", sortable: true, sortValue: (h) => h.fecha, cell: (h) => <span className="tnum whitespace-nowrap text-muted">{formatDate(h.fecha)}</span> },
     { key: "c", header: pago ? "A quién" : "Cliente", sortable: true, sortValue: (h) => h.concepto, cell: (h) => <span className="block min-w-[200px]"><span className="font-medium">{h.concepto}</span><span className="block text-[11px] text-muted">{h.tipoLabel} · <Link href={h.href} className="hover:underline">{h.detalle}</Link></span></span> },
     { key: "d", header: pago ? "Salió de" : "Entró a", cell: (h) => <Destinos destinos={h.destinos} /> },
-    { key: "i", header: "Importe", align: "right", sortable: true, sortValue: (h) => h.importe, cell: (h) => <span className="tnum font-medium">{formatMoney(h.importe)}</span>, footer: <span className="tnum">{formatMoney(r2(hechosFiltrados.reduce((a, h) => a + h.importe, 0)))}</span> },
+    { key: "i", header: "Importe", align: "right", sortable: true, sortValue: (h) => h.importe, cell: (h) => <span className="tnum font-medium">{formatMoney(h.importe)}</span>, footer: <span className="tnum">{formatMoney(totalHechos(hechosFiltrados, db.cheques, banco))}</span> },
     {
       key: "a",
       header: "",
@@ -221,7 +222,7 @@ function ListaView({ modo, pendientes, hechos, tipos }: { modo: Modo; pendientes
   };
 
   const kpi = (p: Plazo | "", label: string, sub: string, valor: number) => (
-    <KpiCard label={label} valor={formatMoney(valor, { decimals: false })} subtexto={sub} acento={plazo === p && vista === "PENDIENTES"} onClick={() => { setVista("PENDIENTES"); setPlazo(plazo === p ? "" : p); }} />
+    <KpiCard label={label} valor={formatMoney(valor)} subtexto={sub} acento={plazo === p && vista === "PENDIENTES"} onClick={() => { setVista("PENDIENTES"); setPlazo(plazo === p ? "" : p); }} />
   );
 
   return (
@@ -245,7 +246,7 @@ function ListaView({ modo, pendientes, hechos, tipos }: { modo: Modo; pendientes
         {kpi("VENCIDO", "Vencido", `${tot.VENCIDO.cantidad} ${pago ? "pagos atrasados" : "cobros atrasados"}`, tot.VENCIDO.importe)}
         {kpi("HOY", "Vence hoy", `${tot.HOY.cantidad} ${tot.HOY.cantidad === 1 ? "ítem" : "ítems"}`, tot.HOY.importe)}
         {kpi("SEMANA", "Próximos 7 días", `${tot.SEMANA.cantidad} ${tot.SEMANA.cantidad === 1 ? "ítem" : "ítems"}`, tot.SEMANA.importe)}
-        {kpi("", pago ? "Total a pagar" : "Total a cobrar", `${tot.TOTAL.cantidad} pendientes · ${formatMoney(tot.MAS_ADELANTE.importe, { decimals: false })} más adelante`, tot.TOTAL.importe)}
+        {kpi("", pago ? "Total a pagar" : "Total a cobrar", `${tot.TOTAL.cantidad} pendientes · ${formatMoney(tot.MAS_ADELANTE.importe)} más adelante`, tot.TOTAL.importe)}
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Segmented value={vista} onChange={(v) => { setVista(v); setSeleccion(new Set()); }} options={[{ value: "PENDIENTES", label: `Pendientes (${pendientes.length})` }, { value: "HECHOS", label: pago ? "Pagados" : "Cobrados" }]} />

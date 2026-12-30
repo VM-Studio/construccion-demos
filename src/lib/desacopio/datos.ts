@@ -2,6 +2,8 @@
  * Datos del "Estado de desacopio" en el formato del documento real de la empresa,
  * compartidos por la pantalla, el PDF (jsPDF) y el Excel (exceljs).
  */
+import { round2, sumar2 } from "@/lib/redondeo";
+import { importeOC } from "@/domain/compras";
 import type { EstadoInicial } from "@/domain/types";
 import { movimientosAcopio, resumenArticulos, saldoDisponible } from "@/domain/acopios";
 import { formatDate } from "@/lib/format";
@@ -59,7 +61,7 @@ export function montoPlano(n: number) {
 const pesos = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** `$ 1.293,12` / `-$ 980,80` (con guion ASCII, apto para la fuente del PDF). */
 export function dinero(n: number) {
-  const v = Math.round(n * 100) / 100;
+  const v = round2(n);
   return `${v < 0 ? "-" : ""}$ ${pesos.format(Math.abs(v))}`;
 }
 /** Cantidades a 3 decimales con punto: `300.000`, `-300.000`. */
@@ -78,7 +80,7 @@ export function documentoAcopio(db: EstadoInicial, acopioId: string): DocDesacop
   const a = db.acopios.find((x) => x.id === acopioId);
   if (!a) throw new Error("Acopio inexistente");
   const c = db.clientes.find((x) => x.id === a.clienteId)!;
-  const saldo = saldoDisponible(a, db.notasPedido, db.devoluciones, db.ajustesAcopio);
+  const saldo = a.estado === "CANCELADO" ? 0 : saldoDisponible(a, db.notasPedido, db.devoluciones, db.ajustesAcopio);
   const obras = db.obras.filter((o) => a.obraIds.includes(o.id));
   const facturas = db.comprobantes.filter((x) => a.comprobanteIds.includes(x.id) && x.tipo === "FACTURA").map((x) => x.numero);
   const recibos = db.cobranzas.filter((r) => a.reciboIds.includes(r.id)).map((r) => r.numero);
@@ -137,24 +139,27 @@ export function documentoAcopioProveedor(db: EstadoInicial, acpId: string): DocD
   let saldo = a.importe;
   const grupos: GrupoDoc[] = ocs.map((o) => {
     const recs = db.recepciones.filter((r) => r.ordenCompraId === o.id);
-    const monto = o.items.reduce((s, i) => s + i.cantidadPedida * i.costoUnitario, 0);
+    // De una OC cerrada cuenta solo lo recibido: lo que se canceló vuelve al saldo del acopio.
+    const cant = (i: (typeof o.items)[number]) => (o.estado === "RECIBIDA" ? i.cantidadRecibida : i.cantidadPedida);
+    const importe = (i: (typeof o.items)[number]) => importeOC(i, cant(i), (id) => prod.get(id));
+    const monto = sumar2(o.items.map(importe));
     return {
       titulo: `${o.numero}, Fecha: ${formatDate(o.fechaEmision)}, Monto: ${montoPlano(monto)}`,
       lineas: o.items.map((i) => {
-        const sub = i.cantidadPedida * i.costoUnitario;
-        saldo -= sub;
+        const sub = importe(i);
+        saldo = round2(saldo - sub);
         return {
           codigo: prod.get(i.productoId)?.codigo ?? "",
           descripcion: prod.get(i.productoId)?.nombre ?? "",
           obra: db.depositos.find((d) => d.id === o.depositoDestinoId)?.nombre ?? "",
-          cantidad: i.cantidadPedida,
+          cantidad: cant(i),
           entregados: i.cantidadRecibida,
-          saldo: Math.max(0, i.cantidadPedida - i.cantidadRecibida),
+          saldo: Math.max(0, cant(i) - i.cantidadRecibida),
           remitos: recs.filter((r) => r.items.some((x) => x.itemOCId === i.id)).map((r) => r.numero),
           facturas,
           precio: i.costoUnitario,
           subtotal: sub,
-          saldoDisponible: Math.round(saldo * 100) / 100,
+          saldoDisponible: round2(saldo),
         };
       }),
     };
@@ -163,7 +168,7 @@ export function documentoAcopioProveedor(db: EstadoInicial, acpId: string): DocD
   const recibido = new Map<string, number>();
   for (const o of ocs)
     for (const i of o.items) {
-      pedido.set(i.productoId, (pedido.get(i.productoId) ?? 0) + i.cantidadPedida);
+      pedido.set(i.productoId, (pedido.get(i.productoId) ?? 0) + (o.estado === "RECIBIDA" ? i.cantidadRecibida : i.cantidadPedida));
       recibido.set(i.productoId, (recibido.get(i.productoId) ?? 0) + i.cantidadRecibida);
     }
   const articulos = a.preciosCongelados

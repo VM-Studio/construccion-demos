@@ -1,4 +1,6 @@
 "use client";
+import { redondear, round2 as r2, round3 } from "@/lib/redondeo";
+import { sumaLineas } from "@/domain/unidades";
 
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -29,7 +31,6 @@ import { ImpuestosFactura, datosFacturaDeForm, impuestosIniciales, totalesForm, 
 
 type Linea = LineaBase & { itemOCId?: string };
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const soloDigitos = (s?: string) => (s ?? "").replace(/\D/g, "");
 
 /**
@@ -92,12 +93,12 @@ export function FacturaProveedorEditor() {
     setItems(
       o.items
         .filter((i) => i.cantidadRecibida < i.cantidadPedida)
-        .map((i) => ({ id: newId("lf"), itemOCId: i.id, productoId: i.productoId, cantidad: r2(i.cantidadPedida - i.cantidadRecibida), precio: i.costoUnitario, descuentoPct: i.descuentoPct })),
+        .map((i) => ({ id: newId("lf"), itemOCId: i.id, productoId: i.productoId, cantidad: round3(i.cantidadPedida - i.cantidadRecibida), ...(i.cantidadRecibida ? {} : { unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta }), precio: i.costoUnitario, descuentoPct: i.descuentoPct })),
     );
   };
 
   // Sin artículos, el neto del servicio o gasto hace de base para el IVA y las percepciones.
-  const netoBase = conArticulos === "SI" ? r2(items.reduce((a, i) => a + i.cantidad * (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100), 0)) : r2(netoSinArticulos);
+  const netoBase = conArticulos === "SI" ? sumaLineas(items, (pid) => db.productos.find((p) => p.id === pid)) : r2(netoSinArticulos);
   const tot = totalesForm(imp, netoBase);
 
   const leer = async (file: File) => {
@@ -136,9 +137,9 @@ export function FacturaProveedorEditor() {
             sinEmparejar.push(`${l.codigo ? `${l.codigo} · ` : ""}${l.descripcion} (${l.cantidad} × ${formatMoney(l.precioUnitario)})`);
             continue;
           }
-          // El precio unitario impreso suele venir redondeado: si está el total de la línea, el costo sale de ahí (4 decimales).
+          // El precio unitario impreso suele venir redondeado: si está el total de la línea, el costo sale de ahí.
           const bonif = l.bonificacionPct ?? 0;
-          const precio = l.total && l.cantidad > 0 && Math.abs(l.cantidad * l.precioUnitario * (1 - bonif / 100) - l.total) > 0.004 ? Math.round((l.total / (l.cantidad * (1 - bonif / 100))) * 10000) / 10000 : l.precioUnitario;
+          const precio = l.total && l.cantidad > 0 && Math.abs(l.cantidad * l.precioUnitario * (1 - bonif / 100) - l.total) > 0.004 ? redondear(l.total / (l.cantidad * (1 - bonif / 100)), 6) : l.precioUnitario;
           lineas.push({ id: newId("lf"), productoId: art.id, cantidad: l.cantidad, precio, descuentoPct: bonif });
         }
         if (lineas.length) {
@@ -190,7 +191,7 @@ export function FacturaProveedorEditor() {
           plazoPagoDias: datos.plazoPagoDias,
           ordenCompraId: oc?.id,
           remitoProveedor: remito.trim() || undefined,
-          items: lineas.map((l) => ({ itemOCId: oc ? (l.itemOCId ?? oc.items.find((x) => x.productoId === l.productoId)?.id) : undefined, productoId: l.productoId, cantidad: l.cantidad, costoUnitario: l.precio ?? 0, descuentoPct: l.descuentoPct ?? 0 })),
+          items: lineas.map((l) => ({ itemOCId: oc ? (l.itemOCId ?? oc.items.find((x) => x.productoId === l.productoId)?.id) : undefined, productoId: l.productoId, cantidad: l.cantidad, unidadVenta: l.unidadVenta, cantidadVenta: l.cantidadVenta, costoUnitario: l.precio ?? 0, descuentoPct: l.descuentoPct ?? 0 })),
           otrosConceptos,
           iva: datos.iva ?? 0,
           percepciones: datos.percepciones,

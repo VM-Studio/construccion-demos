@@ -913,7 +913,7 @@ console.log("\nPedido 16/12: acopio por artículos, comentario por línea y reci
   check("Guarda el artículo acopiado", aco.items?.length === 1 && aco.items[0].cantidad === 200);
   check("Congela el precio del artículo acopiado (no el de lista)", aco.preciosCongelados.find((p) => p.productoId === HOLCIM)?.precio === 9000, `lista ${precioHolcim}`);
   paso("Retira 50 bolsas", m.crearNotaPedido({ clienteId: "cli_sp2", sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "ACOPIO", acopioId: aco.id, formaPago: "ACOPIO", items: [{ productoId: HOLCIM, obraId: "obra_sp2_1", cantidad: 50, precioUnitario: 1 }], descuentoPct: 0, pendienteEntrega: true, modalidadEntrega: "RETIRA" }));
-  const arts = articulosAcopiados(m.db.acopios.find((a) => a.id === aco.id)!, m.db.notasPedido, m.db.devoluciones);
+  const arts = articulosAcopiados(m.db.acopios.find((a) => a.id === aco.id)!, m.db.notasPedido, m.db.devoluciones, m.db.productos);
   check("Le quedan 150 bolsas por retirar", arts[0]?.retirado === 50 && arts[0]?.queda === 150, JSON.stringify(arts[0]));
   check("Saldo del acopio $ 1.350.000", r2(saldoAco(aco.id)) === 1_350_000, `${saldoAco(aco.id)}`);
 
@@ -1053,7 +1053,7 @@ console.log("\nAjustes 21/12: modificar el acopio (comentarios, cantidades), pen
   const npId = paso("Retiro de 30 bolsas entregadas en el momento", m.crearNotaPedido({ clienteId: "cli_sp2", sucursalId: "suc_central", depositoId: "dep_central", fecha: hoy, circuito: 2, origen: "ACOPIO", acopioId: a().id, formaPago: "ACOPIO", items: [{ productoId: HOLCIM, obraId: "obra_sp2_1", cantidad: 30, precioUnitario: pH }], descuentoPct: 0, pendienteEntrega: false, modalidadEntrega: "RETIRA" }, { forzarSinDisponible: true }));
   const rem = paso("Remito", m.generarRemito(npId, { estado: "PICKING" }));
   paso("Remito hecho", m.marcarRemitoHecho(rem.id));
-  const art = () => articulosAcopiados(a(), m.db.notasPedido, m.db.devoluciones).find((x) => x.productoId === HOLCIM)!;
+  const art = () => articulosAcopiados(a(), m.db.notasPedido, m.db.devoluciones, m.db.productos).find((x) => x.productoId === HOLCIM)!;
   check("Pendiente de entrega = lo que queda en el acopio (70), aunque lo retirado ya se entregó", art().porEntregar === 70 && art().queda === 70 && art().pendienteRemitir === 0, JSON.stringify(art()));
   paso("Modificar: comentario en el otro artículo y obras", m.modificarAcopio(a().id, { obraIds: ["obra_sp2_1"], observaciones: "Entregar por la mañana", items: [{ productoId: HOLCIM, cantidad: 100, precio: pH, observacion: "Para la losa" }, { productoId: otro.id, cantidad: 10, precio: pO, observacion: "Precinto 5514" }] }));
   check("Comentarios y observaciones guardados, importe igual", a().items?.find((i) => i.productoId === otro.id)?.observacion === "Precinto 5514" && a().observaciones === "Entregar por la mañana" && a().importe === r2(100 * pH + 10 * pO));

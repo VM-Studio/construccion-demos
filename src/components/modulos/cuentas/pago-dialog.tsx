@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 
 import * as React from "react";
 import { toast } from "sonner";
@@ -49,24 +50,26 @@ export function PagoDialog({ open, onOpenChange, proveedorId }: { open: boolean;
   const [op, setOp] = React.useState<string | null>(null);
   const [razonSocialId, setRazonSocialId] = React.useState<string | undefined>();
   const prov = db.proveedores.find((p) => p.id === proveedorId);
-  const pendientes = React.useMemo(() => db.comprobantes.filter((c) => c.proveedorId === proveedorId && c.circuito === circuito && c.saldoPendiente > 0.009 && c.estado !== "ANULADO").sort((a, b) => a.fecha.localeCompare(b.fecha)), [db.comprobantes, proveedorId, circuito]);
+  const pendientesDe = React.useCallback((cir: 1 | 2) => db.comprobantes.filter((c) => c.proveedorId === proveedorId && c.circuito === cir && c.saldoPendiente > 0.009 && c.estado !== "ANULADO").sort((a, b) => a.fecha.localeCompare(b.fecha)), [db.comprobantes, proveedorId]);
+  const pendientes = React.useMemo(() => pendientesDe(circuito), [pendientesDe, circuito]);
   const enCartera = db.cheques.filter((c) => c.estado === "EN_CARTERA");
 
   React.useEffect(() => {
     if (!open) return;
     setFecha(diaLocal(new Date()));
-    setCircuito(prov?.circuitoHabitual ?? 1);
+    const cir = prov?.circuitoHabitual ?? 1;
+    setCircuito(cir);
     setRazonSocialId(undefined);
-    const primera = pendientes[0];
+    const primera = pendientesDe(cir)[0];
     setMedios([{ _id: newId("m"), medio: "TRANSFERENCIA", importe: primera?.saldoPendiente ?? 0 }]);
     setImput(primera ? { [primera.id]: primera.saldoPendiente } : {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const total = Math.round(medios.reduce((a, m) => a + pesosDe(m), 0) * 100) / 100;
-  const imputado = Math.round(Object.values(imput).reduce((a, v) => a + (v || 0), 0) * 100) / 100;
-  const aCuenta = Math.round((total - imputado) * 100) / 100;
-  const excede = imputado - total > 0.01;
+  const total = round2(medios.reduce((a, m) => a + pesosDe(m), 0));
+  const imputado = round2(Object.values(imput).reduce((a, v) => a + (v || 0), 0));
+  const aCuenta = round2(total - imputado);
+  const excede = imputado - total > 0.005;
   const aFavor = saldoAFavorProveedor(db.comprobantes, proveedorId, circuito);
   const [aplicando, setAplicando] = React.useState(false);
   const aplicarAFavor = async () => {

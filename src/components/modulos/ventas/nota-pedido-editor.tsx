@@ -1,4 +1,6 @@
 "use client";
+import { presentarAcopiado } from "@/lib/lineas";
+import { round2 } from "@/lib/redondeo";
 import { faltaCuenta } from "@/domain/caja";
 import { esConsumidorFinalGenerico } from "@/domain/visibilidad";
 import { depositoSalida } from "@/domain/stock";
@@ -34,7 +36,7 @@ import { Switch } from "@/components/ui/switch";
 import { FormField } from "@/components/ui/form-field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetBody, SheetHeader } from "@/components/ui/sheet";
-import { formatDate, formatMoney, formatPercent, formatQty } from "@/lib/format";
+import { formatDate, formatMoney, formatPercent } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { cn, newId } from "@/lib/utils";
 import { AvisoFaltantes } from "@/components/shared/aviso-faltantes";
@@ -76,9 +78,9 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   /** «Entregar» desde el acopio (pestaña Pendiente de entrega): la nota arranca con lo que le queda de ese artículo. */
   const articuloDelAcopio = () => {
     const ac = !base && params.get("articulo") ? db.acopios.find((a) => a.id === params.get("acopio")) : undefined;
-    const art = ac ? articulosAcopiados(ac, db.notasPedido, db.devoluciones).find((a) => a.productoId === params.get("articulo")) : undefined;
+    const art = ac ? articulosAcopiados(ac, db.notasPedido, db.devoluciones, db.productos).find((a) => a.productoId === params.get("articulo")) : undefined;
     if (!ac || !art || art.queda <= 0) return undefined;
-    return [{ id: newId("l"), productoId: art.productoId, obraId: ac.obraIds[0], cantidad: art.queda, precio: art.precio, descuentoPct: 0, observacion: art.observacion }];
+    return [{ id: newId("l"), productoId: art.productoId, obraId: ac.obraIds[0], cantidad: art.queda, unidadVenta: art.unidadVenta, cantidadVenta: art.enVenta?.queda, precio: art.precio, descuentoPct: 0, observacion: art.observacion }];
   };
 
   // La venta arranca en la sucursal (y el depósito) de quien la carga.
@@ -185,7 +187,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     descuentoPct: 0,
   });
   // Acopio por artículos: lo que le queda por retirar de cada uno (sin contar esta misma nota si se está modificando).
-  const acopiados = React.useMemo(() => (acopio ? articulosAcopiados(acopio, db.notasPedido.filter((n) => n.id !== borrador?.id), db.devoluciones) : []), [acopio, db.notasPedido, db.devoluciones, borrador?.id]);
+  const acopiados = React.useMemo(() => (acopio ? articulosAcopiados(acopio, db.notasPedido.filter((n) => n.id !== borrador?.id), db.devoluciones, db.productos) : []), [acopio, db.notasPedido, db.devoluciones, db.productos, borrador?.id]);
   const congelados = React.useMemo(() => new Set(acopio?.preciosCongelados.map((p) => p.productoId) ?? []), [acopio]);
   const filtroProductos = React.useCallback((p: Producto) => (acopio ? congelados.has(p.id) : !unActiva || p.unidadNegocioId === unActiva), [acopio, congelados, unActiva]);
 
@@ -210,10 +212,10 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
     setCobrar(puedeFacturar && puedeCobrar && formaPago === "CONTADO");
   }, [formaPago, puedeFacturar, puedeCobrar]);
   const monto = acopio ? t.subtotal : t.total;
-  const costo = items.reduce((a, i) => a + i.cantidad * (acopio ? (precioCongelado(acopio, i.productoId)?.costoSnapshot ?? 0) : (prod(i.productoId)?.costoPromedio ?? 0)), 0);
+  const costo = items.reduce((a, i) => a + cantidadExacta(i, prod(i.productoId)) * (acopio ? (precioCongelado(acopio, i.productoId)?.costoSnapshot ?? 0) : (prod(i.productoId)?.costoPromedio ?? 0)), 0);
   const margen = t.neto - costo;
   const saldoAntes = acopioRes?.saldo ?? 0;
-  const saldoDespues = Math.round((saldoAntes - t.subtotal) * 100) / 100;
+  const saldoDespues = round2(saldoAntes - t.subtotal);
 
   // Precios en USD: solo clientes con facturaEnUSD y venta nueva. Vista previa con el dólar de hoy;
   // los importes se guardan en pesos y el servidor fija el tipo de cambio al confirmar.
@@ -225,7 +227,7 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
   const aplicarTipoCambio = (v: number | null) => {
     setTcManual(v && v > 0 ? v : null);
     const tc = v && v > 0 ? v : dolarHoy;
-    if (tc) setItems((its) => its.map((i) => (i.precioUSD != null ? { ...i, precio: precioABase(Math.round(i.precioUSD * tc * 100) / 100, prod(i.productoId), i.unidadVenta) } : i)));
+    if (tc) setItems((its) => its.map((i) => (i.precioUSD != null ? { ...i, precio: precioABase(round2(i.precioUSD * tc), prod(i.productoId), i.unidadVenta) } : i)));
   };
   // Venta con fecha anterior (p. ej. copiar una factura de Colppy): el dólar arranca con el de esa
   // fecha, como en el otro sistema; si después se carga otro a mano, ese queda.
@@ -535,9 +537,9 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                     const ya = items.some((i) => i.productoId === a.productoId);
                     return (
                       <span key={a.productoId} className="flex items-center gap-1.5">
-                        {p?.nombre} · <b className="tnum">quedan {formatQty(a.queda, p?.unidad ?? "UN")}</b> de {formatQty(a.acopiado, p?.unidad ?? "UN")}
+                        {p?.nombre} · <b className="tnum">quedan {presentarAcopiado(a, p).queda}</b> de {presentarAcopiado(a, p).acopiado}
                         {p && a.queda > 0 && !ya && (
-                          <Button size="sm" variant="secondary" className="h-6 px-2 text-[12px]" onClick={() => setItems((its) => [...its, { ...crearItem(p), cantidad: a.queda }])}>
+                          <Button size="sm" variant="secondary" className="h-6 px-2 text-[12px]" onClick={() => setItems((its) => [...its, { ...crearItem(p), cantidad: a.queda, ...(a.enVenta ? { unidadVenta: a.unidadVenta, cantidadVenta: a.enVenta.queda } : {}) }])}>
                             <Plus /> Agregar
                           </Button>
                         )}
@@ -576,10 +578,10 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                             return (
                               <NumberInput
                                 aria-label={`Precio en USD de ${p?.nombre ?? ""}`}
-                                value={i.precioUSD ?? (dolar ? Math.round((enVenta / dolar) * 100) / 100 : 0)}
+                                value={i.precioUSD ?? (dolar ? round2(enVenta / dolar) : 0)}
                                 min={0}
                                 disabled={!!acopio || !dolar}
-                                onValueChange={(v) => up({ precioUSD: v, precio: precioABase(Math.round(v * (dolar ?? 0) * 100) / 100, p, i.unidadVenta) })}
+                                onValueChange={(v) => up({ precioUSD: v, precio: precioABase(round2(v * (dolar ?? 0)), p, i.unidadVenta) })}
                                 className="h-8 min-w-[96px]"
                               />
                             );
@@ -595,9 +597,9 @@ export function NotaPedidoEditor({ borrador }: { borrador?: NotaPedido }) {
                 ]}
                 avisoLinea={(i, p) => {
                   const ac = acopiados.find((a) => a.productoId === p.id);
-                  if (ac && i.cantidad > ac.queda + 1e-9) return { texto: `Supera lo acopiado: le quedan ${formatQty(ac.queda, p.unidad)} (la diferencia se descuenta del saldo en pesos del acopio)`, tono: "warning" };
+                  if (ac && i.cantidad > ac.queda + 0.0006) return { texto: `Supera lo acopiado: le quedan ${presentarAcopiado(ac, p).queda} (la diferencia se descuenta del saldo en pesos del acopio)`, tono: "warning" };
                   const disp = posicionEn(posiciones.get(p.id), depositoSalida(p, depositoId)).disponible;
-                  if (i.cantidad > disp + 1e-9) return { texto: pendiente ? "Sin disponible suficiente: se vende igual y queda pendiente de entrega hasta que ingrese mercadería" : "Sin disponible suficiente: se vende igual; lo que no hay queda pendiente de entrega (se lleva ahora solo lo que hay)", tono: "warning" };
+                  if (i.cantidad > disp + 0.0006) return { texto: pendiente ? "Sin disponible suficiente: se vende igual y queda pendiente de entrega hasta que ingrese mercadería" : "Sin disponible suficiente: se vende igual; lo que no hay queda pendiente de entrega (se lleva ahora solo lo que hay)", tono: "warning" };
                   const costoU = acopio ? precioCongelado(acopio, p.id)?.costoSnapshot : p.costoPromedio;
                   if (!acopio && verMargen && costoU && (i.precio ?? 0) * (1 - (i.descuentoPct ?? 0) / 100) < costoU) return { texto: "Precio por debajo del costo", tono: "warning" };
                   return undefined;

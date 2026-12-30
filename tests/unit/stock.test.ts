@@ -46,7 +46,7 @@ describe("lineasPendientes", () => {
     ]);
     const out = lineasPendientes([np], []);
     expect(out).toEqual([
-      { notaPedidoId: "np1", itemId: "i1", clienteId: "cli_1", obraId: "obra_1", productoId: "p1", depositoId: "dep_1", pendiente: 5, precio: 150 },
+      { notaPedidoId: "np1", itemId: "i1", clienteId: "cli_1", obraId: "obra_1", productoId: "p1", depositoId: "dep_1", pendiente: 5, precio: 150, importe: 750 },
     ]);
   });
 

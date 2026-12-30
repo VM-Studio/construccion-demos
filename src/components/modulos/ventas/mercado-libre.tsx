@@ -1,4 +1,5 @@
 "use client";
+import { round2 as r2 } from "@/lib/redondeo";
 /**
  * Ventas por Mercado Libre: la factura sale a nombre del comprador (nombre y CUIT/DNI), baja el
  * stock y, cuando Mercado Pago acredita la plata, se registra lo acreditado y la diferencia queda
@@ -33,7 +34,6 @@ import { newId } from "@/lib/utils";
 import { obtenerDb } from "@/lib/datos/almacen";
 
 const CLIENTE_MELI = "__MELI__";
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function MercadoLibreView() {
   const db = useDb();

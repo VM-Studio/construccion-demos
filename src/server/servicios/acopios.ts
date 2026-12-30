@@ -7,3 +7,4 @@ export const traspasarSaldo = servicio("traspasarSaldo");
 export const ajustarSaldoAcopio = servicio("ajustarSaldoAcopio");
 export const extenderVencimientoAcopio = servicio("extenderVencimientoAcopio");
 export const cancelarAcopio = servicio("cancelarAcopio");
+export const eliminarAcopio = servicio("eliminarAcopio");

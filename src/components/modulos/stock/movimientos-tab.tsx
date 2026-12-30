@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 
 import { useMovimientos } from "@/lib/datos/hooks";
 import * as React from "react";
@@ -95,7 +96,7 @@ export function MovimientosTab({ conTotalesPorTipo }: { conTotalesPorTipo?: bool
         ESTADOS[`MOVIMIENTO.${m.tipo}`]?.label,
         m.signo * m.cantidad,
         p?.unidad,
-        ...(verCostos ? [m.costoUnitario, Math.round(m.signo * m.cantidad * m.costoUnitario)] : []),
+        ...(verCostos ? [m.costoUnitario, round2(m.signo * m.cantidad * m.costoUnitario)] : []),
         referenciaMovimiento(db, m).label,
         nombreUsuario(db, m.usuarioId),
         m.observacion ?? "",

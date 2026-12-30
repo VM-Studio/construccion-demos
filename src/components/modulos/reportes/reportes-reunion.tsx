@@ -1,4 +1,5 @@
 "use client";
+import { parteDeLinea } from "@/domain/unidades";
 /** Reportes pedidos en la reunión con los dueños: últimas modificaciones y hierros en toneladas. */
 import * as React from "react";
 import { useAuditoria } from "@/lib/datos/hooks";
@@ -151,10 +152,13 @@ export function ReporteHierrosToneladas() {
       const enTn = p.unidad === "TN";
       const tn = (q: number) => (enTn ? q : bpt ? q / bpt : (equivalenteAlternativa(q, p) ?? 0));
       const barras = (q: number) => (enTn ? (bpt ? q * bpt : 0) : q);
-      const vendidas = db.notasPedido.filter((n) => n.estado !== "BORRADOR" && n.estado !== "ANULADA" && enPeriodo(n.fecha, periodo)).flatMap((n) => n.items).filter((i) => i.productoId === p.id).reduce((a, i) => a + i.cantidad - (i.devueltos ?? 0), 0);
+      const vendidas = db.notasPedido.filter((n) => n.estado !== "BORRADOR" && n.estado !== "ANULADA" && enPeriodo(n.fecha, periodo)).flatMap((n) => n.items).filter((i) => i.productoId === p.id).map((i) => { const q = i.cantidad - (i.devueltos ?? 0); return { q, ...parteDeLinea(q, i, p) }; });
+      const vendidoBase = vendidas.reduce((a, v) => a + v.exacta, 0);
+      // Las barras vendidas son las cargadas en la venta (65), no las que dan las toneladas redondeadas (64,99).
+      const vendidasBarras = vendidas.reduce((a, v) => a + (enTn && v.enVenta != null ? v.enVenta : barras(v.exacta)), 0);
       const ingresadas = db.recepciones.filter((r) => enPeriodo(r.fecha, periodo)).flatMap((r) => r.items).filter((i) => i.productoId === p.id).reduce((a, i) => a + i.cantidadRecibida, 0);
       const stock = posiciones.get(p.id)?.fisico ?? 0;
-      return { id: p.id, nombre: p.nombre, diametro: diametroDe(p.nombre) ?? 0, bpt, ingresadoTn: tn(ingresadas), vendidas: barras(vendidas), vendidoTn: tn(vendidas), stockBarras: barras(stock), stockTn: tn(stock) };
+      return { id: p.id, nombre: p.nombre, diametro: diametroDe(p.nombre) ?? 0, bpt, ingresadoTn: tn(ingresadas), vendidas: vendidasBarras, vendidoTn: tn(vendidoBase), stockBarras: barras(stock), stockTn: tn(stock) };
     })
     .sort((a, b) => a.diametro - b.diametro);
   const tot = filas.reduce((a, f) => ({ ing: a.ing + f.ingresadoTn, ven: a.ven + f.vendidoTn, st: a.st + f.stockTn, b: a.b + f.vendidas }), { ing: 0, ven: 0, st: 0, b: 0 });

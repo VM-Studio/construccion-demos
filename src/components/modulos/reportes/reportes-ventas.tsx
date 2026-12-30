@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 
 import { useMovimientos } from "@/lib/datos/hooks";
 import * as React from "react";
@@ -119,9 +120,9 @@ export function ReporteVentas() {
   const columnas: Column<FilaVentas>[] = [
     { key: "label", header: DIMS.find((d) => d.value === dim)?.label.replace("Por ", "").replace(/^./, (c) => c.toUpperCase()) ?? "", footer: "Total", cell: (f) => <span className="capitalize">{f.label}</span>, sortable: true, sortValue: (f) => f.clave },
     { key: "u", header: "Unidades", align: "right", footer: <span className="tnum">{formatNumber(tot.unidades, 0)}</span>, sortable: true, sortValue: (f) => f.unidades, cell: (f) => <span className="tnum text-muted">{formatNumber(f.unidades, 0)}</span> },
-    { key: "f", header: "Facturado (neto)", align: "right", footer: <span className="tnum">{formatMoney(tot.facturado, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.facturado, cell: (f) => <span className="tnum">{formatMoney(f.facturado, { decimals: false })}</span> },
-    { key: "c", header: "Costo", align: "right", footer: <span className="tnum">{formatMoney(tot.costo, { decimals: false })}</span>, cell: (f) => <span className="tnum text-muted">{formatMoney(f.costo, { decimals: false })}</span> },
-    { key: "m", header: "Margen $", align: "right", footer: <span className="tnum text-accent">{formatMoney(tot.facturado - tot.costo, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.margen, cell: (f) => <span className="font-medium tnum">{formatMoney(f.margen, { decimals: false })}</span> },
+    { key: "f", header: "Facturado (neto)", align: "right", footer: <span className="tnum">{formatMoney(tot.facturado)}</span>, sortable: true, sortValue: (f) => f.facturado, cell: (f) => <span className="tnum">{formatMoney(f.facturado)}</span> },
+    { key: "c", header: "Costo", align: "right", footer: <span className="tnum">{formatMoney(tot.costo)}</span>, cell: (f) => <span className="tnum text-muted">{formatMoney(f.costo)}</span> },
+    { key: "m", header: "Margen $", align: "right", footer: <span className="tnum text-accent">{formatMoney(tot.facturado - tot.costo)}</span>, sortable: true, sortValue: (f) => f.margen, cell: (f) => <span className="font-medium tnum">{formatMoney(f.margen)}</span> },
     { key: "mp", header: "Margen %", align: "right", footer: <span className="tnum">{formatPercent(tot.facturado ? (tot.facturado - tot.costo) / tot.facturado : 0)}</span>, sortable: true, sortValue: (f) => f.margenPct, cell: (f) => <span className="tnum">{formatPercent(f.margenPct)}</span> },
     ...(["dia", "semana", "mes"].includes(dim)
       ? []
@@ -145,11 +146,11 @@ export function ReporteVentas() {
         </>
       }
       graficoTitulo="Facturado y margen"
-      grafico={<BarrasAgrupadasChart data={filas.map((f) => ({ clave: f.label, facturado: Math.round(f.facturado), margen: Math.round(f.margen) }))} series={[{ key: "facturado", nombre: "Facturado", color: COLORES.barra }, { key: "margen", nombre: "Margen", color: COLORES.acento }]} />}
+      grafico={<BarrasAgrupadasChart data={filas.map((f) => ({ clave: f.label, facturado: round2(f.facturado), margen: round2(f.margen) }))} series={[{ key: "facturado", nombre: "Facturado", color: COLORES.barra }, { key: "margen", nombre: "Margen", color: COLORES.acento }]} />}
       exportar={() => ({
         head: ["Desglose", "Unidades", "Facturado neto", "Costo", "Margen $", "Margen %", "Δ % vs anterior"],
-        rows: filas.map((f) => [f.label, f.unidades, Math.round(f.facturado), Math.round(f.costo), Math.round(f.margen), Math.round(f.margenPct * 1000) / 10, f.delta === null ? "" : Math.round(f.delta * 1000) / 10]),
-        foot: ["Total", tot.unidades, Math.round(tot.facturado), Math.round(tot.costo), Math.round(tot.facturado - tot.costo), tot.facturado ? Math.round(((tot.facturado - tot.costo) / tot.facturado) * 1000) / 10 : 0, ""],
+        rows: filas.map((f) => [f.label, f.unidades, round2(f.facturado), round2(f.costo), round2(f.margen), Math.round(f.margenPct * 1000) / 10, f.delta === null ? "" : Math.round(f.delta * 1000) / 10]),
+        foot: ["Total", tot.unidades, round2(tot.facturado), round2(tot.costo), round2(tot.facturado - tot.costo), tot.facturado ? Math.round(((tot.facturado - tot.costo) / tot.facturado) * 1000) / 10 : 0, ""],
       })}
     >
       <DataTable rows={filas} columns={columnas} getRowId={(f) => f.clave} showFooter pageSize={100} empty={{ titulo: "Sin ventas en el período", descripcion: "Sale de las notas de pedido confirmadas, con el costo congelado de cada línea. Probá con otro período o cargá la primera venta." }} />
@@ -183,11 +184,11 @@ export function ReporteRentabilidadPedidos() {
     { key: "or", header: "Origen", cell: (f) => <span className="text-[12px] text-muted">{f.pedido.origen === "ACOPIO" ? "Acopio" : "Nueva"}</span> },
     { key: "cli", header: "Cliente", cell: (f) => <span className="block min-w-[150px]">{f.cliente?.nombreFantasia ?? f.cliente?.razonSocial}</span> },
     { key: "fe", header: "Fecha venta", sortable: true, sortValue: (f) => f.fecha, cell: (f) => <span className="text-muted">{formatDate(f.fecha)}</span> },
-    { key: "i", header: "Ingreso", align: "right", footer: <span className="tnum">{formatMoney(t.i, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.ingreso, cell: (f) => <span className="tnum">{formatMoney(f.ingreso, { decimals: false })}</span> },
-    { key: "c", header: "Costo snapshot", align: "right", footer: <span className="tnum">{formatMoney(t.c, { decimals: false })}</span>, cell: (f) => <span className="tnum text-muted">{formatMoney(f.costo, { decimals: false })}</span> },
-    { key: "m", header: "Margen $", align: "right", footer: <span className="tnum text-accent">{formatMoney(t.i - t.c, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.margen, cell: (f) => <span className="font-medium tnum">{formatMoney(f.margen, { decimals: false })}</span> },
+    { key: "i", header: "Ingreso", align: "right", footer: <span className="tnum">{formatMoney(t.i)}</span>, sortable: true, sortValue: (f) => f.ingreso, cell: (f) => <span className="tnum">{formatMoney(f.ingreso)}</span> },
+    { key: "c", header: "Costo snapshot", align: "right", footer: <span className="tnum">{formatMoney(t.c)}</span>, cell: (f) => <span className="tnum text-muted">{formatMoney(f.costo)}</span> },
+    { key: "m", header: "Margen $", align: "right", footer: <span className="tnum text-accent">{formatMoney(t.i - t.c)}</span>, sortable: true, sortValue: (f) => f.margen, cell: (f) => <span className="font-medium tnum">{formatMoney(f.margen)}</span> },
     { key: "mp", header: "Margen %", align: "right", footer: <span className="tnum">{formatPercent(t.i ? (t.i - t.c) / t.i : 0)}</span>, sortable: true, sortValue: (f) => f.margenPct, cell: (f) => <span className={cn("tnum", f.margenPct < 0.15 ? "font-medium text-danger" : "")}>{formatPercent(f.margenPct)}</span> },
-    { key: "ch", header: "Costo actual", align: "right", footer: <span className="tnum">{formatMoney(t.ch, { decimals: false })}</span>, cell: (f) => <span className="tnum text-muted">{formatMoney(f.costoHoy, { decimals: false })}</span> },
+    { key: "ch", header: "Costo actual", align: "right", footer: <span className="tnum">{formatMoney(t.ch)}</span>, cell: (f) => <span className="tnum text-muted">{formatMoney(f.costoHoy)}</span> },
     { key: "mh", header: "Margen si vendieras hoy", align: "right", footer: <span className="tnum">{formatPercent(t.i ? (t.i - t.ch) / t.i : 0)}</span>, sortable: true, sortValue: (f) => f.margenHoyPct, cell: (f) => <span className={cn("tnum", f.margenHoyPct < f.margenPct - 0.005 ? "text-danger" : "text-success")}>{formatPercent(f.margenHoyPct)}</span> },
   ];
   return (
@@ -214,8 +215,8 @@ export function ReporteRentabilidadPedidos() {
       }
       exportar={() => ({
         head: ["Nota de pedido", "Cliente", "Fecha", "Ingreso", "Costo snapshot", "Margen $", "Margen %", "Costo actual", "Margen hoy %"],
-        rows: filas.map((f) => [f.pedido.numero, f.cliente?.razonSocial, formatDate(f.fecha), Math.round(f.ingreso), Math.round(f.costo), Math.round(f.margen), Math.round(f.margenPct * 1000) / 10, Math.round(f.costoHoy), Math.round(f.margenHoyPct * 1000) / 10]),
-        foot: ["Total", "", "", Math.round(t.i), Math.round(t.c), Math.round(t.i - t.c), t.i ? Math.round(((t.i - t.c) / t.i) * 1000) / 10 : 0, Math.round(t.ch), t.i ? Math.round(((t.i - t.ch) / t.i) * 1000) / 10 : 0],
+        rows: filas.map((f) => [f.pedido.numero, f.cliente?.razonSocial, formatDate(f.fecha), round2(f.ingreso), round2(f.costo), round2(f.margen), Math.round(f.margenPct * 1000) / 10, round2(f.costoHoy), Math.round(f.margenHoyPct * 1000) / 10]),
+        foot: ["Total", "", "", round2(t.i), round2(t.c), round2(t.i - t.c), t.i ? Math.round(((t.i - t.c) / t.i) * 1000) / 10 : 0, round2(t.ch), t.i ? Math.round(((t.i - t.ch) / t.i) * 1000) / 10 : 0],
       })}
     >
       <DataTable rows={filas} columns={columnas} getRowId={(f) => f.pedido.id} searchText={(f) => `${f.pedido.numero} ${f.cliente?.razonSocial}`} rowHref={(f) => `/ventas/notas-pedido/${f.pedido.id}`} initialSort={{ key: "mp", dir: "asc" }} showFooter pageSize={50} empty={{ titulo: "Sin pedidos para el filtro", descripcion: "Sale de las notas de pedido confirmadas: precio de venta contra el costo congelado de cada línea." }} />
@@ -251,9 +252,9 @@ export function ReporteRentabilidadProductos() {
   const columnas: Column<F>[] = [
     { key: "p", header: "Producto", footer: "Total", sortable: true, sortValue: (f) => f.p.nombre, cell: (f) => <span className="block min-w-[200px]"><span className="mr-1.5 whitespace-nowrap font-mono text-[11px] text-muted">{f.p.codigo}</span>{f.p.nombre}</span> },
     { key: "u", header: "Unidades", align: "right", sortable: true, sortValue: (f) => f.unidades, cell: (f) => <span className="tnum">{formatNumber(f.unidades)}</span> },
-    { key: "f", header: "Facturado", align: "right", footer: <span className="tnum">{formatMoney(t.f, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.facturado, cell: (f) => <span className="tnum">{formatMoney(f.facturado, { decimals: false })}</span> },
-    { key: "c", header: "Costo", align: "right", cell: (f) => <span className="tnum text-muted">{formatMoney(f.costo, { decimals: false })}</span> },
-    { key: "m", header: "Margen $", align: "right", footer: <span className="tnum text-accent">{formatMoney(t.f - t.c, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.margen, cell: (f) => <span className="font-medium tnum">{formatMoney(f.margen, { decimals: false })}</span> },
+    { key: "f", header: "Facturado", align: "right", footer: <span className="tnum">{formatMoney(t.f)}</span>, sortable: true, sortValue: (f) => f.facturado, cell: (f) => <span className="tnum">{formatMoney(f.facturado)}</span> },
+    { key: "c", header: "Costo", align: "right", cell: (f) => <span className="tnum text-muted">{formatMoney(f.costo)}</span> },
+    { key: "m", header: "Margen $", align: "right", footer: <span className="tnum text-accent">{formatMoney(t.f - t.c)}</span>, sortable: true, sortValue: (f) => f.margen, cell: (f) => <span className="font-medium tnum">{formatMoney(f.margen)}</span> },
     { key: "mp", header: "Margen %", align: "right", sortable: true, sortValue: (f) => f.margenPct, cell: (f) => <span className="tnum">{formatPercent(f.margenPct)}</span> },
     { key: "rot", header: "Rotación", align: "right", sortable: true, sortValue: (f) => f.rotacion, cell: (f) => <span className="tnum">{formatNumber(f.rotacion, 1)}×</span> },
     { key: "dias", header: "Días de stock", align: "right", sortable: true, sortValue: (f) => (Number.isFinite(f.diasStock) ? f.diasStock : 99999), cell: (f) => <span className={cn("tnum", f.diasStock < 15 ? "font-medium text-danger" : f.diasStock > 120 ? "text-warning" : "")}>{Number.isFinite(f.diasStock) ? formatNumber(f.diasStock, 0) : "∞"}</span> },
@@ -279,8 +280,8 @@ export function ReporteRentabilidadProductos() {
       grafico={<DispersionChart data={filas.map((f) => ({ nombre: f.p.nombre, x: Math.max(1, f.unidades), y: f.margenPct, z: Math.max(0, f.margen) }))} />}
       exportar={() => ({
         head: ["Código", "Producto", "Unidades", "Facturado", "Costo", "Margen $", "Margen %", "Rotación", "Días de stock"],
-        rows: filas.map((f) => [f.p.codigo, f.p.nombre, f.unidades, Math.round(f.facturado), Math.round(f.costo), Math.round(f.margen), Math.round(f.margenPct * 1000) / 10, Math.round(f.rotacion * 10) / 10, Number.isFinite(f.diasStock) ? Math.round(f.diasStock) : ""]),
-        foot: ["Total", "", "", Math.round(t.f), Math.round(t.c), Math.round(t.f - t.c), t.f ? Math.round(((t.f - t.c) / t.f) * 1000) / 10 : 0, "", ""],
+        rows: filas.map((f) => [f.p.codigo, f.p.nombre, f.unidades, round2(f.facturado), round2(f.costo), round2(f.margen), Math.round(f.margenPct * 1000) / 10, Math.round(f.rotacion * 10) / 10, Number.isFinite(f.diasStock) ? Math.round(f.diasStock) : ""]),
+        foot: ["Total", "", "", round2(t.f), round2(t.c), round2(t.f - t.c), t.f ? Math.round(((t.f - t.c) / t.f) * 1000) / 10 : 0, "", ""],
       })}
     >
       <DataTable rows={filas} columns={columnas} getRowId={(f) => f.productoId} searchText={(f) => `${f.p.codigo} ${f.p.nombre}`} rowHref={(f) => `/productos?id=${f.productoId}`} initialSort={{ key: "m", dir: "desc" }} showFooter pageSize={50} empty={{ titulo: "Sin ventas en el período", descripcion: "Sale de las notas de pedido confirmadas, con el costo congelado de cada línea. Probá con otro período o cargá la primera venta." }} />
@@ -319,14 +320,14 @@ export function ReporteRentabilidadClientes() {
   const n80 = filas.findIndex((f) => f.acumulado >= 0.8) + 1;
   const columnas: Column<F>[] = [
     { key: "c", header: "Cliente", footer: "Total", cell: (f) => <span className="block min-w-[160px]">{f.cliente.nombreFantasia ?? f.cliente.razonSocial}</span> },
-    { key: "f", header: "Facturado", align: "right", footer: <span className="tnum">{formatMoney(total, { decimals: false })}</span>, sortable: true, sortValue: (f) => f.f, cell: (f) => <span className="tnum">{formatMoney(f.f, { decimals: false })}</span> },
-    { key: "m", header: "Margen $", align: "right", sortable: true, sortValue: (f) => f.margen, cell: (f) => <span className="font-medium tnum">{formatMoney(f.margen, { decimals: false })}</span> },
+    { key: "f", header: "Facturado", align: "right", footer: <span className="tnum">{formatMoney(total)}</span>, sortable: true, sortValue: (f) => f.f, cell: (f) => <span className="tnum">{formatMoney(f.f)}</span> },
+    { key: "m", header: "Margen $", align: "right", sortable: true, sortValue: (f) => f.margen, cell: (f) => <span className="font-medium tnum">{formatMoney(f.margen)}</span> },
     { key: "mp", header: "Margen %", align: "right", sortable: true, sortValue: (f) => f.margenPct, cell: (f) => <span className="tnum">{formatPercent(f.margenPct)}</span> },
     { key: "s", header: "% del total", align: "right", cell: (f) => <span className="tnum">{formatPercent(f.share)}</span> },
     { key: "a", header: "% acumulado", align: "right", cell: (f) => <span className={cn("tnum", f.acumulado <= 0.8 ? "font-medium text-accent" : "text-muted")}>{formatPercent(f.acumulado)}</span> },
     { key: "t", header: "Ticket prom.", align: "right", cell: (f) => <span className="tnum">{formatMoney(f.ticket, { compact: true })}</span> },
     { key: "n", header: "Pedidos", align: "right", sortable: true, sortValue: (f) => f.n, cell: (f) => <span className="tnum">{f.n}</span> },
-    { key: "d", header: "Deuda actual", align: "right", sortable: true, sortValue: (f) => f.deuda, cell: (f) => <span className={cn("tnum", f.deuda > 0 && "text-danger")}>{formatMoney(f.deuda, { decimals: false })}</span> },
+    { key: "d", header: "Deuda actual", align: "right", sortable: true, sortValue: (f) => f.deuda, cell: (f) => <span className={cn("tnum", f.deuda > 0 && "text-danger")}>{formatMoney(f.deuda)}</span> },
   ];
   return (
     <ReporteLayout
@@ -344,11 +345,11 @@ export function ReporteRentabilidadClientes() {
         </>
       }
       graficoTitulo="Pareto de clientes"
-      grafico={<ParetoChart data={filas.map((f) => ({ clave: f.cliente.nombreFantasia ?? f.cliente.razonSocial, valor: Math.round(f.f), acumulado: f.acumulado }))} />}
+      grafico={<ParetoChart data={filas.map((f) => ({ clave: f.cliente.nombreFantasia ?? f.cliente.razonSocial, valor: round2(f.f), acumulado: f.acumulado }))} />}
       exportar={() => ({
         head: ["Cliente", "Facturado", "Margen $", "Margen %", "% del total", "% acumulado", "Ticket promedio", "Pedidos", "Deuda actual"],
-        rows: filas.map((f) => [f.cliente.razonSocial, Math.round(f.f), Math.round(f.margen), Math.round(f.margenPct * 1000) / 10, Math.round(f.share * 1000) / 10, Math.round(f.acumulado * 1000) / 10, Math.round(f.ticket), f.n, Math.round(f.deuda)]),
-        foot: ["Total", Math.round(total), "", "", 100, "", "", filas.reduce((a, f) => a + f.n, 0), ""],
+        rows: filas.map((f) => [f.cliente.razonSocial, round2(f.f), round2(f.margen), Math.round(f.margenPct * 1000) / 10, Math.round(f.share * 1000) / 10, Math.round(f.acumulado * 1000) / 10, round2(f.ticket), f.n, round2(f.deuda)]),
+        foot: ["Total", round2(total), "", "", 100, "", "", filas.reduce((a, f) => a + f.n, 0), ""],
       })}
     >
       <DataTable rows={filas} columns={columnas} getRowId={(f) => f.id} rowHref={(f) => `/ventas?tab=clientes&cliente=${f.id}`} showFooter pageSize={50} empty={{ titulo: "Sin ventas en el período", descripcion: "Sale de las notas de pedido confirmadas, con el costo congelado de cada línea. Probá con otro período o cargá la primera venta." }} />

@@ -7,6 +7,8 @@
  * - En tránsito: OC confirmadas sin recibir (+ por retirar de acopios con proveedores por cantidad).
  */
 import type { AcopioProveedor, NotaPedido, OrdenCompra, Producto, Remito, TransferenciaStock } from "./types";
+import { round2 } from "@/lib/redondeo";
+import { pedidoDelAcopio } from "./acopiosProveedor";
 import { pendienteLinea } from "./acopios";
 
 const NP_ACTIVAS = new Set(["PENDIENTE", "ENTREGADA_PARCIAL"]);
@@ -29,11 +31,18 @@ export interface LineaPendiente {
   pendiente: number;
   /** Precio neto de los descuentos de la línea y de la venta. */
   precio: number;
+  /** Lo que vale esta parte: la porción del importe de la línea (con sus descuentos), en centavos. */
+  importe: number;
 }
 
 /** Precio unitario que efectivamente se cobró: sin el descuento de la línea ni el general de la venta. */
 export function precioNeto(n: Pick<NotaPedido, "descuentoPct">, it: Pick<NotaPedido["items"][number], "precioUnitario" | "descuentoPct">): number {
   return it.precioUnitario * (1 - (it.descuentoPct ?? 0) / 100) * (1 - (n.descuentoPct ?? 0) / 100);
+}
+
+/** Importe neto de una parte de la línea (lo pendiente, lo que se está preparando): sale del importe guardado, no de la cantidad redondeada. */
+export function importeNetoParte(n: Pick<NotaPedido, "descuentoPct">, it: NotaPedido["items"][number], cantidad: number): number {
+  return it.cantidad > 0 ? round2(((it.subtotal * cantidad) / it.cantidad) * (1 - (n.descuentoPct ?? 0) / 100)) : 0;
 }
 
 /** Depósito del que sale una línea: el suyo si el artículo sale siempre de otro lado (CD); si no, el de la venta. */
@@ -72,7 +81,7 @@ export function lineasPendientes(notas: NotaPedido[], remitos: Remito[]): LineaP
     if (!NP_ACTIVAS.has(n.estado)) continue;
     for (const it of n.items) {
       const p = pendienteLinea(it) - (res.get(it.id) ?? 0);
-      if (p > 0.0005) out.push({ notaPedidoId: n.id, itemId: it.id, clienteId: n.clienteId, obraId: it.obraId, productoId: it.productoId, depositoId: depositoDeLinea(n, it), pendiente: p, precio: precioNeto(n, it) });
+      if (p > 0.0005) out.push({ notaPedidoId: n.id, itemId: it.id, clienteId: n.clienteId, obraId: it.obraId, productoId: it.productoId, depositoId: depositoDeLinea(n, it), pendiente: p, precio: precioNeto(n, it), importe: importeNetoParte(n, it, p) });
     }
   }
   return out;
@@ -87,7 +96,7 @@ export function lineasEnPreparacion(notas: NotaPedido[], remitos: Remito[]): Lin
     if (!NP_ACTIVAS.has(n.estado)) continue;
     for (const it of n.items) {
       const q = Math.min(res.get(it.id) ?? 0, pendienteLinea(it));
-      if (q > 0.0005) out.push({ notaPedidoId: n.id, itemId: it.id, clienteId: n.clienteId, obraId: it.obraId, productoId: it.productoId, depositoId: depositoDeLinea(n, it), pendiente: q, precio: precioNeto(n, it) });
+      if (q > 0.0005) out.push({ notaPedidoId: n.id, itemId: it.id, clienteId: n.clienteId, obraId: it.obraId, productoId: it.productoId, depositoId: depositoDeLinea(n, it), pendiente: q, precio: precioNeto(n, it), importe: importeNetoParte(n, it, q) });
     }
   }
   return out;
@@ -122,8 +131,7 @@ export function porRetirarAcopiosProveedor(productoId: string, depositoId: strin
     if (a.depositoDestinoId !== depositoId || a.modalidad !== "CANTIDAD" || a.estado === "CANCELADO") continue;
     const pactado = a.items?.find((i) => i.productoId === productoId)?.cantidadPactada ?? 0;
     if (!pactado) continue;
-    let pedido = 0;
-    for (const o of ordenesCompra) if (o.acopioProveedorId === a.id && !["BORRADOR", "CANCELADA"].includes(o.estado)) for (const i of o.items) if (i.productoId === productoId) pedido += i.cantidadPedida;
+    const pedido = pedidoDelAcopio(a, ordenesCompra, productoId);
     q += Math.max(0, pactado - pedido);
   }
   return q;

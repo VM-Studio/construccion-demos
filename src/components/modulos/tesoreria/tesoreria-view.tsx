@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 /**
  * Tesorería: todos los bancos y billeteras y las dos cajas chicas (pesos y dólares) en un lugar.
  * Saldo de cada banco, lo que falta debitar (cheques y eCheqs propios), saldo esperado, lo que
@@ -137,15 +138,15 @@ export function TesoreriaView() {
                         {!r.banco.activo && <Badge className="ml-2" variant="neutral">De baja</Badge>}
                         {r.banco.descripcion && <span className="block text-[11px] text-muted">{r.banco.descripcion}</span>}
                       </td>
-                      <td className="px-3 py-2 text-right tnum text-success">{formatMoney(r.ingresosPeriodo, { decimals: false })}</td>
-                      <td className="px-3 py-2 text-right tnum">{formatMoney(r.egresosPeriodo, { decimals: false })}</td>
+                      <td className="px-3 py-2 text-right tnum text-success">{formatMoney(r.ingresosPeriodo)}</td>
+                      <td className="px-3 py-2 text-right tnum">{formatMoney(r.egresosPeriodo)}</td>
                       <td className={cn("whitespace-nowrap px-3 py-2 text-right font-semibold tnum", r.saldo < 0 && "text-danger")}>
                         {formatMoney(r.saldo)}
                         {puedeConciliar && !razon && <Button className="ml-1.5" size="sm" variant="ghost" aria-label={`Modificar el saldo de ${r.banco.nombre}`} onClick={() => setSaldoDe(r.banco)}><Pencil /> Modificar</Button>}
                       </td>
                       <td className="px-3 py-2 text-right tnum text-muted">
-                        {r.aDebitar ? <span className="block">− {formatMoney(r.aDebitar, { decimals: false })}</span> : r.aAcreditar ? null : "—"}
-                        {r.aAcreditar ? <span className="block">{r.aAcreditar > 0 ? "+" : "−"} {formatMoney(Math.abs(r.aAcreditar), { decimals: false })}</span> : null}
+                        {r.aDebitar ? <span className="block">− {formatMoney(r.aDebitar)}</span> : r.aAcreditar ? null : "—"}
+                        {r.aAcreditar ? <span className="block">{r.aAcreditar > 0 ? "+" : "−"} {formatMoney(Math.abs(r.aAcreditar))}</span> : null}
                       </td>
                       <td className={cn("px-3 py-2 text-right font-medium tnum", r.esperado < 0 && "text-danger")}>{formatMoney(r.esperado)}</td>
                     </tr>
@@ -154,10 +155,10 @@ export function TesoreriaView() {
                 <tfoot>
                   <tr className="border-t border-border-strong font-semibold">
                     <td className="px-3 py-2">Total</td>
-                    <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.ingresosPeriodo, 0), { decimals: false })}</td>
-                    <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.egresosPeriodo, 0), { decimals: false })}</td>
+                    <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.ingresosPeriodo, 0))}</td>
+                    <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.egresosPeriodo, 0))}</td>
                     <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.saldo, 0))}</td>
-                    <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.aAcreditar - r.aDebitar, 0), { decimals: false })}</td>
+                    <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.aAcreditar - r.aDebitar, 0))}</td>
                     <td className="px-3 py-2 text-right tnum">{formatMoney(resumen.reduce((a, r) => a + r.esperado, 0))}</td>
                   </tr>
                 </tfoot>
@@ -205,9 +206,9 @@ export function TesoreriaView() {
                     return (
                       <tr key={r.id || "sin"} className="border-t border-border">
                         <td className={cn("px-3 py-1.5", !r.id && "text-muted")}>{r.nombre}</td>
-                        <td className="px-3 py-1.5 text-right tnum text-success">{formatMoney(x.cobrado, { decimals: false })}</td>
-                        <td className="px-3 py-1.5 text-right tnum">{formatMoney(x.pagado, { decimals: false })}</td>
-                        <td className="px-3 py-1.5 text-right font-medium tnum">{formatMoney(x.cobrado - x.pagado, { decimals: false })}</td>
+                        <td className="px-3 py-1.5 text-right tnum text-success">{formatMoney(x.cobrado)}</td>
+                        <td className="px-3 py-1.5 text-right tnum">{formatMoney(x.pagado)}</td>
+                        <td className="px-3 py-1.5 text-right font-medium tnum">{formatMoney(x.cobrado - x.pagado)}</td>
                       </tr>
                     );
                   })}
@@ -339,7 +340,7 @@ function SaldoBancoDialog({ banco, saldo, onClose }: { banco: Banco; saldo: numb
   const [modo, setModo] = React.useState<"INICIAL" | "AJUSTE">(banco.saldoInicial ? "AJUSTE" : "INICIAL");
   const [motivo, setMotivo] = React.useState("");
   const [cargando, setCargando] = React.useState(false);
-  const dif = Math.round((nuevo - saldo) * 100) / 100;
+  const dif = round2(nuevo - saldo);
   const guardar = async () => {
     setCargando(true);
     const r = await medir("ajustarSaldoBanco", {}, () => useStore.getState().ajustarSaldoBanco(banco.id, { saldo: nuevo, modo, motivo: motivo.trim() || undefined }));

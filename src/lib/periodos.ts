@@ -1,4 +1,4 @@
-import { addDays, differenceInCalendarDays, endOfDay, endOfMonth, startOfDay, startOfMonth, subMonths } from "date-fns";
+import { addDays, differenceInCalendarDays, endOfDay, endOfMonth, min, startOfDay, startOfMonth, subMonths } from "date-fns";
 
 export type PresetPeriodo = "HOY" | "7D" | "MES" | "MES_ANTERIOR" | "30D" | "90D" | "PERSONALIZADO";
 
@@ -56,7 +56,7 @@ export function periodoAnterior(p: Periodo): Periodo {
     // Mes anterior hasta el mismo día del mes
     const d = subMonths(desde, 1);
     const dias = differenceInCalendarDays(hasta, desde);
-    return { preset: "PERSONALIZADO", desde: d.toISOString(), hasta: endOfDay(addDays(d, dias)).toISOString() };
+    return { preset: "PERSONALIZADO", desde: d.toISOString(), hasta: endOfDay(min([addDays(d, dias), endOfMonth(d)])).toISOString() };
   }
   const dias = differenceInCalendarDays(hasta, desde) + 1;
   return { preset: "PERSONALIZADO", desde: addDays(desde, -dias).toISOString(), hasta: endOfDay(addDays(desde, -1)).toISOString() };

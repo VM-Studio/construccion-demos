@@ -3,10 +3,10 @@
  * el día de cada vencimiento: las vencidas ya restan del saldo del banco y las que vienen están en el
  * calendario de vencimientos y en la proyección de cada banco. Funciones puras.
  */
+import { round2 as r2 } from "@/lib/redondeo";
 import { addMonths, lastDayOfMonth } from "date-fns";
 import type { CuotaPrestamo, Prestamo, SistemaAmortizacion } from "./types";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export const SISTEMA_LABEL: Record<SistemaAmortizacion, string> = {
   FRANCES: "Francés (cuota fija)",
@@ -82,6 +82,6 @@ export function validarCuotas(cuotas: CuotaPrestamo[], capital: number): string 
     if (!c.vencimiento) return `Falta el vencimiento de la cuota ${c.numero}.`;
   }
   const cap = r2(cuotas.reduce((a, c) => a + c.capital, 0));
-  if (Math.abs(cap - capital) > 1) return `Las cuotas devuelven ${cap.toFixed(2)} de capital y el préstamo es de ${capital.toFixed(2)}: revisá el capital de cada cuota.`;
+  if (Math.abs(cap - capital) > 0.01) return `Las cuotas devuelven ${cap.toFixed(2)} de capital y el préstamo es de ${capital.toFixed(2)}: revisá el capital de cada cuota.`;
   return null;
 }

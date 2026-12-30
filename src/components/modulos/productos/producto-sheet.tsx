@@ -487,7 +487,7 @@ function TabGeneral({
               {tc?.valor ? (
                 <>
                   <span className="tnum">
-                    {formatUSD(f.costoUSD ?? 0)} → <span className="font-medium">{formatMoney((f.costoUSD ?? 0) * tc.valor, { decimals: false })}</span>
+                    {formatUSD(f.costoUSD ?? 0)} → <span className="font-medium">{formatMoney((f.costoUSD ?? 0) * tc.valor)}</span>
                   </span>
                   <span className="block text-[12px] text-muted">Dólar {formatMoney(tc.valor)} · se recalcula al guardar</span>
                 </>

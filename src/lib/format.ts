@@ -1,6 +1,7 @@
 import { format as dfFormat, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { BRAND } from "@/config/brand";
+import { round2 } from "./redondeo";
 
 const moneyFmt = new Intl.NumberFormat(BRAND.locale, {
   style: "currency",
@@ -8,6 +9,7 @@ const moneyFmt = new Intl.NumberFormat(BRAND.locale, {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+const precioFmt = new Intl.NumberFormat(BRAND.locale, { style: "currency", currency: BRAND.moneda, minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const numberFmt = new Intl.NumberFormat(BRAND.locale, { maximumFractionDigits: 2 });
 const intFmt = new Intl.NumberFormat(BRAND.locale, { maximumFractionDigits: 0 });
 
@@ -16,7 +18,7 @@ const intFmt = new Intl.NumberFormat(BRAND.locale, { maximumFractionDigits: 0 })
  * Con `compact` devuelve `$ 1,2M` / `$ 850k`.
  */
 export function formatMoney(n: number, opts: { compact?: boolean; decimals?: boolean } = {}): string {
-  const v = Number.isFinite(n) ? n : 0;
+  const v = Number.isFinite(n) ? round2(n) : 0;
   if (opts.compact) {
     const abs = Math.abs(v);
     const sign = v < 0 ? "−" : "";
@@ -30,6 +32,15 @@ export function formatMoney(n: number, opts: { compact?: boolean; decimals?: boo
   }
   // Intl en es-AR produce "$ 1.234,56" con espacio duro; normalizamos.
   return moneyFmt.format(v).replace(/ /g, " ").replace("-", "−");
+}
+
+/**
+ * Precio unitario: como `formatMoney`, pero si el precio tiene más de dos decimales ($ 15.050,854)
+ * los muestra (hasta 4), para que cantidad × precio dé el subtotal impreso.
+ */
+export function formatPrecio(n: number): string {
+  if (!Number.isFinite(n) || Math.abs(n - round2(n)) < 0.00005) return formatMoney(n);
+  return precioFmt.format(n).replace(/\u00a0/g, " ").replace("-", "−");
 }
 
 function round1(n: number) {

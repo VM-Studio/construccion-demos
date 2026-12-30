@@ -1,4 +1,5 @@
 "use client";
+import { round2 } from "@/lib/redondeo";
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { Download, PackageCheck } from "lucide-react";
@@ -54,7 +55,7 @@ export function PendientesEntregaView() {
     return (veC2 || n.circuito !== 2) && (!sucursal || n.sucursalId === sucursal) && (!un || unDe.get(l.productoId) === un);
   });
   const pesosAcopio = acopiado.reduce((a, l) => a + l.importe, 0);
-  const pesosPreparando = preparando.reduce((a, l) => a + l.pendiente * l.precio, 0);
+  const pesosPreparando = preparando.reduce((a, l) => a + l.importe, 0);
   // Los filtros de depósito, sin programar y atrasados son de las notas de pedido.
   const acopiadoVis = deposito || sinProgramar || atrasados ? [] : acopiado.filter((l) => !cliente || l.clienteId === cliente);
   const hoy = diaLocal(new Date());
@@ -72,15 +73,15 @@ export function PendientesEntregaView() {
           : k === "sin-fecha" ? "Sin fecha programada" : formatDate(new Date(`${k}T12:00:00`), "EEEE d 'de' MMMM");
   const grupos = new Map<string, typeof vis>();
   for (const f of vis) grupos.set(claveGrupo(f), [...(grupos.get(claveGrupo(f)) ?? []), f]);
-  const orden = [...grupos.entries()].sort((a, b) => (grupo === "fecha" ? a[0].localeCompare(b[0]) : b[1].reduce((s, f) => s + f.pendiente * f.precio, 0) - a[1].reduce((s, f) => s + f.pendiente * f.precio, 0)));
+  const orden = [...grupos.entries()].sort((a, b) => (grupo === "fecha" ? a[0].localeCompare(b[0]) : b[1].reduce((s, f) => s + f.importe, 0) - a[1].reduce((s, f) => s + f.importe, 0)));
 
   const exportar = () =>
     descargarArchivo("pendientes-de-entrega.csv", aCSV(["Cliente", "Obra", "NP", "Origen", "Código", "Artículo", "Pendiente", "Unidad", "$ pendiente", "Programado", "Modalidad", "Despacho", "Días"], vis.map((f) => {
       const p = db.productos.find((x) => x.id === f.productoId);
-      return [db.clientes.find((c) => c.id === f.clienteId)?.razonSocial, db.obras.find((o) => o.id === f.obraId)?.nombre, f.numeroNP, f.origen, p?.codigo, p?.nombre, f.pendiente, p?.unidad, Math.round(f.pendiente * f.precio), f.programada ? formatDate(f.programada) : "", f.modalidad === "ENVIO" ? "Envío" : "Retira", f.despacho?.numero ?? "Sin programar", f.dias] as (string | number | undefined)[];
+      return [db.clientes.find((c) => c.id === f.clienteId)?.razonSocial, db.obras.find((o) => o.id === f.obraId)?.nombre, f.numeroNP, f.origen, p?.codigo, p?.nombre, f.pendiente, p?.unidad, round2(f.importe), f.programada ? formatDate(f.programada) : "", f.modalidad === "ENVIO" ? "Envío" : "Retira", f.despacho?.numero ?? "Sin programar", f.dias] as (string | number | undefined)[];
     }).concat(acopiadoVis.map((l) => {
       const p = db.productos.find((x) => x.id === l.productoId);
-      return [db.clientes.find((c) => c.id === l.clienteId)?.razonSocial, "", "", `En acopio ${acopios.get(l.acopioId)?.numero ?? ""}`, p?.codigo, p?.nombre ?? (l.tipo === "USADO" ? "Ya usado en otros artículos" : "Saldo en pesos"), l.cantidad, p?.unidad, Math.round(l.importe), "", "", "Sin retirar", undefined];
+      return [db.clientes.find((c) => c.id === l.clienteId)?.razonSocial, "", "", `En acopio ${acopios.get(l.acopioId)?.numero ?? ""}`, p?.codigo, p?.nombre ?? (l.tipo === "USADO" ? "Ya usado en otros artículos" : "Saldo en pesos"), l.cantidad, p?.unidad, round2(l.importe), "", "", "Sin retirar", undefined];
     }))));
 
   const check = (label: string, v: boolean, set: (b: boolean) => void) => (
@@ -93,7 +94,7 @@ export function PendientesEntregaView() {
       <PageHeader titulo="Pendientes de entrega" descripcion="Todo el material que se les debe a los clientes: lo vendido o retirado sin entregar, con su entrega programada, y lo que sigue en los acopios." acciones={<Button variant="secondary" onClick={exportar}><Download /> Exportar CSV</Button>} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5" data-tour="pendientes-kpis">
         <KpiCard label="Líneas pendientes" valor={String(filas.length)} />
-        <KpiCard label="$ pendiente de entrega" valor={formatMoney(filas.reduce((a, f) => a + f.pendiente * f.precio, 0) + pesosPreparando + pesosAcopio, { compact: true })} acento subtexto={`${formatMoney(pesosAcopio, { compact: true })} en acopios`} />
+        <KpiCard label="$ pendiente de entrega" valor={formatMoney(filas.reduce((a, f) => a + f.importe, 0) + pesosPreparando + pesosAcopio, { compact: true })} acento subtexto={`${formatMoney(pesosAcopio, { compact: true })} en acopios`} />
         <KpiCard label="Sin programar" valor={String(filas.filter((f) => !f.despacho).length)} onClick={() => setSinProgramar(true)} />
         <KpiCard label="Programados para hoy" valor={String(filas.filter((f) => f.programada && diaLocal(f.programada) === hoy).length)} />
         <KpiCard label="Atrasados" valor={<span className={filas.some(esAtrasado) ? "text-danger" : ""}>{filas.filter(esAtrasado).length}</span>} onClick={() => setAtrasados(true)} />
@@ -117,7 +118,7 @@ export function PendientesEntregaView() {
               <section key={k}>
                 <div className="mb-1.5 flex items-baseline justify-between gap-3 px-1">
                   <h2 className="text-[14px] font-semibold first-letter:uppercase">{nombreGrupo(k)}</h2>
-                  <span className="text-[12px] text-muted tnum">{fs.length} líneas · {formatMoney(fs.reduce((a, f) => a + f.pendiente * f.precio, 0))}</span>
+                  <span className="text-[12px] text-muted tnum">{fs.length} líneas · {formatMoney(fs.reduce((a, f) => a + f.importe, 0))}</span>
                 </div>
                 <PendientesTabla lineas={lineasVis.filter((l) => keys.has(l.itemId))} mostrarCliente={grupo !== "cliente"} />
               </section>

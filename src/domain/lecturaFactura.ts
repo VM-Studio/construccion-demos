@@ -4,6 +4,7 @@
  * PDF con las reglas de este archivo). Acá: el formato del resultado, el parseo del texto y el
  * cruce de las líneas con los artículos del sistema.
  */
+import { round2 } from "@/lib/redondeo";
 import type { Percepcion } from "./types";
 
 export interface LineaLeida {
@@ -159,7 +160,7 @@ export function parsearTextoFactura(textoOriginal: string): FacturaLeida {
   // Si falta el neto pero están el total y los impuestos, se deduce.
   if (r.netoGravado === undefined && r.total !== undefined) {
     const imp = (r.iva ?? 0) + r.percepciones.reduce((a, p) => a + p.importe, 0);
-    if (imp > 0) r.netoGravado = Math.round((r.total - imp) * 100) / 100;
+    if (imp > 0) r.netoGravado = round2(r.total - imp);
   }
   return r;
 }

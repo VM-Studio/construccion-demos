@@ -1,4 +1,7 @@
 "use client";
+import { importeOC } from "@/domain/compras";
+import { round2, round3 } from "@/lib/redondeo";
+import { round2 as r2 } from "@/lib/redondeo";
 import * as React from "react";
 import Link from "next/link";
 import { VolverLink } from "@/components/shared/volver-link";
@@ -34,7 +37,7 @@ import { Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from "@/component
 import { FormField } from "@/components/ui/form-field";
 import { Progress } from "@/components/ui/progress";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { formatDate, formatMoney, formatPercent, formatQty } from "@/lib/format";
+import { formatDate, formatMoney, formatPrecio, formatPercent, formatQty } from "@/lib/format";
 import { diaLocal } from "@/lib/periodos";
 import { aCSV, cn, descargarArchivo } from "@/lib/utils";
 import { PagoDialog } from "@/components/modulos/cuentas/pago-dialog";
@@ -56,7 +59,7 @@ export function AcopiosProveedorTabla({ filtro, vacio }: { filtro?: (a: AcopioPr
   const db = useDb();
   const filas = useAcopiosProveedorResumen().filter((a) => !filtro || filtro(a));
   const prov = (id: string) => db.proveedores.find((p) => p.id === id)?.razonSocial;
-  const t = filas.reduce((x, a) => ({ i: x.i + a.acopio.importe, r: x.r + a.retirado, s: x.s + a.saldo, p: x.p + a.pendientePesos, d: x.d + a.deuda }), { i: 0, r: 0, s: 0, p: 0, d: 0 });
+  const t = filas.filter((a) => a.estado !== "CANCELADO").reduce((x, a) => ({ i: x.i + a.acopio.importe, r: x.r + a.retirado, s: x.s + a.saldo, p: x.p + a.pendientePesos, d: x.d + a.deuda }), { i: 0, r: 0, s: 0, p: 0, d: 0 });
   const columnas: Column<AcopioProveedorResumen>[] = [
     { key: "n", header: "Número", sortable: true, sortValue: (a) => a.acopio.numero, footer: `${filas.length} acopios`, cell: (a) => <span className="whitespace-nowrap font-mono text-[12px]">{a.acopio.numero}</span> },
     { key: "ci", header: "Circuito", cell: (a) => <CircuitoBadge circuito={a.acopio.circuito} corto /> },
@@ -64,15 +67,15 @@ export function AcopiosProveedorTabla({ filtro, vacio }: { filtro?: (a: AcopioPr
     { key: "f", header: "Fecha", cell: (a) => <span className="text-muted">{formatDate(a.acopio.fechaCreacion)}</span> },
     { key: "v", header: "Vencimiento", sortable: true, sortValue: (a) => a.acopio.fechaVencimiento, cell: (a) => <span className={cn("whitespace-nowrap", a.estado === "VIGENTE" && a.diasParaVencer <= 30 ? "font-medium text-warning" : "text-muted")}>{formatDate(a.acopio.fechaVencimiento)}</span> },
     { key: "m", header: "Modalidad", cell: (a) => <span className="whitespace-nowrap text-muted">{a.acopio.modalidad === "CANTIDAD" ? "Por cantidad" : "Por monto"}</span> },
-    { key: "i", header: "Importe", align: "right", footer: <span className="tnum">{formatMoney(t.i, { decimals: false })}</span>, cell: (a) => (
+    { key: "i", header: "Importe", align: "right", footer: <span className="tnum">{formatMoney(t.i)}</span>, cell: (a) => (
         <span className="tnum">
-          {formatMoney(a.acopio.importe, { decimals: false })}
+          {formatMoney(a.acopio.importe)}
           {a.acopio.moneda === "USD" && a.acopio.tipoCambioAplicado ? <span className="block text-[11px] text-muted">{formatUSD(aDolares(a.acopio.importe, a.acopio.tipoCambioAplicado))}</span> : null}
         </span>
       ) },
-    { key: "r", header: "Retirado", align: "right", footer: <span className="tnum">{formatMoney(t.r, { decimals: false })}</span>, cell: (a) => <span className="tnum">{formatMoney(a.retirado, { decimals: false })}</span> },
-    { key: "s", header: "Saldo disponible", align: "right", footer: <span className="tnum">{formatMoney(t.s, { decimals: false })}</span>, cell: (a) => <span className="font-medium tnum">{formatMoney(a.saldo, { decimals: false })}</span> },
-    { key: "pr", header: "Pendiente de retirar", align: "right", sortable: true, sortValue: (a) => a.pendientePesos, footer: <span className="tnum text-accent">{formatMoney(t.p, { decimals: false })}</span>, cell: (a) => <span className="whitespace-nowrap tnum">{a.acopio.modalidad === "CANTIDAD" ? `${a.pendienteUnidades} u. · ` : ""}{formatMoney(a.pendientePesos, { decimals: false })}</span> },
+    { key: "r", header: "Retirado", align: "right", footer: <span className="tnum">{formatMoney(t.r)}</span>, cell: (a) => <span className="tnum">{formatMoney(a.retirado)}</span> },
+    { key: "s", header: "Saldo disponible", align: "right", footer: <span className="tnum">{formatMoney(t.s)}</span>, cell: (a) => <span className="font-medium tnum">{formatMoney(a.saldo)}</span> },
+    { key: "pr", header: "Pendiente de retirar", align: "right", sortable: true, sortValue: (a) => a.pendientePesos, footer: <span className="tnum text-accent">{formatMoney(t.p)}</span>, cell: (a) => <span className="whitespace-nowrap tnum">{a.acopio.modalidad === "CANTIDAD" ? `${a.pendienteUnidades} u. · ` : ""}{formatMoney(a.pendientePesos)}</span> },
     { key: "fp", header: "Forma de pago", cell: (a) => (a.acopio.formaPago === "ANTICIPO" ? <Badge>Anticipo</Badge> : <Badge variant={a.deuda > 0 ? "warning" : "success"} className="whitespace-nowrap">Cta. cte. · pagado {formatPercent(a.pagadoPct, { decimals: 0 })}</Badge>) },
     { key: "e", header: "Estado", cell: (a) => <StatusBadge tipo="ACOPIO" estado={a.estado} /> },
   ];
@@ -85,13 +88,14 @@ export function AcopiosProveedorView() {
   const puede = usePuede("acopiosProveedor.editar");
   const vacio = <VacioGuiado pagina="acopiosProveedor" icono={Boxes} puedeAccion={puede} />;
   const vig = res.filter((a) => a.estado === "VIGENTE");
+  const conDeuda = res.filter((a) => a.estado !== "CANCELADO" && a.deuda > 0.009);
   return (
     <>
       <PageHeader titulo="Acopios con proveedores" descripcion="Plata nuestra depositada o pactada con proveedores y la mercadería que todavía nos falta retirar. Un acopio congela el precio de algo que se retira de a poco; si es una compra puntual, va por Órdenes de compra." acciones={puede && <Button onClick={() => router.push("/proveedores/acopios/nuevo")}><Plus /> Nuevo acopio con proveedor</Button>} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard label="Saldo disponible en proveedores" valor={formatMoney(vig.reduce((a, x) => a + x.saldo, 0), { compact: true })} subtexto="plata nuestra sin pedir" />
         <KpiCard label="Pendiente de retirar" valor={formatMoney(vig.reduce((a, x) => a + x.pendientePesos, 0), { compact: true })} acento subtexto="a costo congelado" onClick={() => router.push("/proveedores/pendientes")} />
-        <KpiCard label="Deuda por acopios en cta. cte." valor={formatMoney(vig.reduce((a, x) => a + x.deuda, 0), { compact: true })} subtexto={`${vig.filter((x) => x.deuda > 0).length} acopios con saldo a pagar`} />
+        <KpiCard label="Deuda por acopios en cta. cte." valor={formatMoney(conDeuda.reduce((a, x) => a + x.deuda, 0), { compact: true })} subtexto={`${conDeuda.length} acopios con saldo a pagar`} />
         <KpiCard label="Por vencer en 30 días" valor={String(vig.filter((x) => x.diasParaVencer <= 30).length)} />
       </div>
       <AcopiosProveedorTabla vacio={vacio} />
@@ -117,7 +121,6 @@ export function AcopioProveedorNuevo() {
   // USD: importe y costos se cargan en dólares; el servidor los pasa a pesos con su tipo de cambio.
   const [moneda, setMoneda] = React.useState<Moneda>("ARS");
   const { tc, valor: tcHoy } = useTipoCambio();
-  const r2 = (n: number) => Math.round(n * 100) / 100;
   const costoInicial = (p: Producto, m: Moneda = moneda) => (m === "USD" ? (p.monedaCosto === "USD" && p.costoUSD ? p.costoUSD : tcHoy ? r2(p.costoUltimo / tcHoy) : 0) : p.costoUltimo);
   const cambiarMoneda = (m: Moneda) => {
     if (m === moneda) return;
@@ -358,7 +361,7 @@ export function AcopioProveedorDetalle({ id }: { id: string }) {
                     <span className="flex-1">{prod(p.productoId)?.nombre}</span>
                     <span className="text-muted">pactado {p.pactado} · recibido {p.recibido}</span>
                     <span className="font-semibold tnum">{formatQty(p.pendiente, prod(p.productoId)?.unidad ?? "UN")}</span>
-                    <span className="w-28 text-right tnum">{formatMoney(p.pendientePesos, { decimals: false })}</span>
+                    <span className="w-28 text-right tnum">{formatMoney(p.pendientePesos)}</span>
                   </li>
                 ))}
               </ul>
@@ -417,7 +420,7 @@ function MovimientosACP({ acopio }: { acopio: AcopioProveedor }) {
                       <td className={cn("px-2 py-1.5 text-right tnum", l.saldo > 0 && "font-semibold text-warning")}>{l.saldo}</td>
                       <td className="px-2 py-1.5 font-mono text-[11px]">{l.remitos.join(", ")}</td>
                       <td className="px-2 py-1.5 font-mono text-[11px] text-muted">{l.facturas.join(", ")}</td>
-                      <td className="px-2 py-1.5 text-right tnum">{formatMoney(l.precio)}</td>
+                      <td className="px-2 py-1.5 text-right tnum">{formatPrecio(l.precio)}</td>
                       <td className="px-2 py-1.5 text-right tnum">{formatMoney(l.subtotal)}</td>
                       <td className="px-2 py-1.5 text-right font-medium tnum">{formatMoney(l.saldoDisponible)}</td>
                     </tr>
@@ -489,10 +492,12 @@ export function PendientesRetirarView() {
       filas.push({ key: a.id, proveedorId: a.proveedorId, descripcion: "Saldo de acopio por monto (cualquier artículo del proveedor)", origen: a.numero, href: `/proveedores/acopios/${a.id}`, pesos: r.saldo, sugerencia: bajo ? { acopioId: a.id, numero: a.numero, cantidad: Math.max(1, bajo.producto.stockMinimo * 2 - bajo.disponible) } : undefined, productoId: bajo?.producto.id });
     }
   }
-  for (const o of db.ordenesCompra.filter((x) => x.estado === "CONFIRMADA" || x.estado === "RECIBIDA_PARCIAL"))
+  // Lo pedido contra un acopio por cantidad ya está en lo pendiente de ese acopio.
+  const porCantidad = new Set(acps.filter((r) => r.acopio.modalidad === "CANTIDAD").map((r) => r.acopio.id));
+  for (const o of db.ordenesCompra.filter((x) => (x.estado === "CONFIRMADA" || x.estado === "RECIBIDA_PARCIAL") && !(x.origen === "ACOPIO" && porCantidad.has(x.acopioProveedorId ?? ""))))
     for (const i of o.items)
       if (i.cantidadPedida > i.cantidadRecibida)
-        filas.push({ key: i.id, proveedorId: o.proveedorId, productoId: i.productoId, descripcion: db.productos.find((x) => x.id === i.productoId)?.nombre ?? "", origen: `${o.numero}${o.origen === "ACOPIO" ? " (acopio)" : ""}`, href: `/compras/oc/${o.id}`, unidades: i.cantidadPedida - i.cantidadRecibida, pesos: (i.cantidadPedida - i.cantidadRecibida) * i.costoUnitario });
+        filas.push({ key: i.id, proveedorId: o.proveedorId, productoId: i.productoId, descripcion: db.productos.find((x) => x.id === i.productoId)?.nombre ?? "", origen: `${o.numero}${o.origen === "ACOPIO" ? " (acopio)" : ""}`, href: `/compras/oc/${o.id}`, unidades: round3(i.cantidadPedida - i.cantidadRecibida), pesos: importeOC(i, i.cantidadPedida - i.cantidadRecibida, (id) => db.productos.find((p) => p.id === id)) });
   const prov = (id: string) => db.proveedores.find((p) => p.id === id)?.razonSocial ?? "";
   const unidad = (pid?: string) => db.productos.find((p) => p.id === pid)?.unidad ?? "UN";
   const columnas: Column<FilaRetirar>[] = [
@@ -500,7 +505,7 @@ export function PendientesRetirarView() {
     { key: "d", header: "Artículo / concepto", cell: (f) => <span className="block min-w-[220px]">{f.descripcion}</span> },
     { key: "o", header: "Origen", cell: (f) => <Link href={f.href} className="whitespace-nowrap font-mono text-[12px] hover:underline">{f.origen}</Link> },
     { key: "u", header: "Unidades pendientes", align: "right", cell: (f) => (f.unidades !== undefined ? <span className="tnum">{formatQty(f.unidades, unidad(f.productoId))}</span> : <span className="text-disabled">—</span>) },
-    { key: "$", header: "$ disponible / pendiente", align: "right", sortable: true, sortValue: (f) => f.pesos, footer: <span className="tnum text-accent">{formatMoney(filas.reduce((a, f) => a + f.pesos, 0), { decimals: false })}</span>, cell: (f) => <span className="font-medium tnum">{formatMoney(f.pesos, { decimals: false })}</span> },
+    { key: "$", header: "$ disponible / pendiente", align: "right", sortable: true, sortValue: (f) => f.pesos, footer: <span className="tnum text-accent">{formatMoney(filas.reduce((a, f) => a + f.pesos, 0))}</span>, cell: (f) => <span className="font-medium tnum">{formatMoney(f.pesos)}</span> },
     {
       key: "s",
       header: "Sugerencia",
@@ -518,7 +523,7 @@ export function PendientesRetirarView() {
       <PageHeader
         titulo="Pendientes de retirar"
         descripcion="Todo lo que la empresa tiene derecho a retirar de sus proveedores: acopios por cantidad, saldos de acopios por monto y órdenes confirmadas sin recibir."
-        acciones={<Button variant="secondary" onClick={() => descargarArchivo("pendientes-de-retirar.csv", aCSV(["Proveedor", "Artículo / concepto", "Origen", "Unidades", "$"], filas.map((f) => [prov(f.proveedorId), f.descripcion, f.origen, f.unidades ?? "", Math.round(f.pesos)])))}><Download /> Exportar CSV</Button>}
+        acciones={<Button variant="secondary" onClick={() => descargarArchivo("pendientes-de-retirar.csv", aCSV(["Proveedor", "Artículo / concepto", "Origen", "Unidades", "$"], filas.map((f) => [prov(f.proveedorId), f.descripcion, f.origen, f.unidades ?? "", round2(f.pesos)])))}><Download /> Exportar CSV</Button>}
       />
       <DataTable rows={filas} columns={columnas} getRowId={(f) => f.key} searchText={(f) => `${prov(f.proveedorId)} ${f.descripcion} ${f.origen}`} initialSort={{ key: "$", dir: "desc" }} showFooter empty={filas.length ? { icono: Boxes, titulo: "No hay pendientes para la búsqueda" } : <VacioGuiado pagina="pendientesRetirar" icono={Boxes} puedeAccion={puedeAcopio} />} />
     </>

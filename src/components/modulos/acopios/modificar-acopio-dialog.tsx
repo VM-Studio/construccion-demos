@@ -1,4 +1,5 @@
 "use client";
+import { round2 as r2 } from "@/lib/redondeo";
 /**
  * Modificar un acopio ya creado: el comentario de cada artículo (sale debajo en la constancia),
  * obras, observaciones y, si hace falta, artículos, cantidades y precios (o el importe si es solo
@@ -20,17 +21,18 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
 import { NumberInput, Textarea } from "@/components/ui/input";
-import { formatMoney, formatQty } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
+import { presentarAcopiado } from "@/lib/lineas";
+import { sumaLineas } from "@/domain/unidades";
 import { cn, newId } from "@/lib/utils";
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function ModificarAcopioDialog({ acopio, open, onOpenChange }: { acopio: Acopio; open: boolean; onOpenChange: (v: boolean) => void }) {
   const db = useDb();
   const res = useAcopiosResumen().find((r) => r.acopio.id === acopio.id);
   const porArticulos = !!acopio.items?.length;
   const desdeAcopio = React.useCallback(
-    () => (acopio.items ?? []).map<LineaBase>((i) => ({ id: newId("l"), productoId: i.productoId, cantidad: i.cantidad, precio: i.precio, observacion: i.observacion })),
+    () => (acopio.items ?? []).map<LineaBase>((i) => ({ id: newId("l"), productoId: i.productoId, cantidad: i.cantidad, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, precio: i.precio, observacion: i.observacion })),
     [acopio.items],
   );
   const [items, setItems] = React.useState<LineaBase[]>(desdeAcopio);
@@ -49,10 +51,11 @@ export function ModificarAcopioDialog({ acopio, open, onOpenChange }: { acopio: 
   }, [open]);
 
   // Lo ya retirado de cada artículo: no se puede quitar, bajar de esa cantidad ni cambiar de precio.
-  const retirado = React.useMemo(() => new Map(articulosAcopiados(acopio, db.notasPedido, db.devoluciones).map((a) => [a.productoId, a.retirado])), [acopio, db.notasPedido, db.devoluciones]);
-  const ret = (pid: string) => retirado.get(pid) ?? 0;
+  const retirado = React.useMemo(() => new Map(articulosAcopiados(acopio, db.notasPedido, db.devoluciones, db.productos).map((a) => [a.productoId, a])), [acopio, db.notasPedido, db.devoluciones, db.productos]);
+  const ret = (pid: string) => retirado.get(pid)?.retirado ?? 0;
+  const textoRetirado = (pid: string) => (retirado.has(pid) ? presentarAcopiado(retirado.get(pid)!, prod(pid)).retirado : "0");
   const prod = (pid: string) => db.productos.find((p) => p.id === pid);
-  const importe = porArticulos ? r2(items.reduce((a, i) => a + i.cantidad * (i.precio ?? 0), 0)) : importeManual;
+  const importe = porArticulos ? sumaLineas(items, prod) : importeManual;
   const diferencia = r2(importe - acopio.importe);
   const conIIBB = r2(importe * (1 + (acopio.alicuotaIIBBPct || 0) / 100));
   const difFactura = r2(conIIBB - acopio.importeConIIBB);
@@ -68,7 +71,7 @@ export function ModificarAcopioDialog({ acopio, open, onOpenChange }: { acopio: 
           ? `Sale una factura complementaria por ${formatMoney(difFactura)}.`
           : `Sale una nota de crédito por ${formatMoney(-difFactura)}: se descuenta de lo que debe y, si ya pagó, le queda a favor.`;
   const errores = [
-    ...items.filter((i) => i.cantidad < ret(i.productoId) - 0.0005).map((i) => `${prod(i.productoId)?.nombre}: ya retiró ${formatQty(ret(i.productoId), prod(i.productoId)?.unidad ?? "UN")}`),
+    ...items.filter((i) => i.cantidad < ret(i.productoId) - 0.0005).map((i) => `${prod(i.productoId)?.nombre}: ya retiró ${textoRetirado(i.productoId)}`),
     ...(saldoLuego < -0.009 ? [`Ya retiró más de eso: el saldo quedaría en ${formatMoney(saldoLuego)}`] : []),
   ];
   const obrasCliente = db.obras.filter((o) => o.clienteId === acopio.clienteId && (o.activa || acopio.obraIds.includes(o.id)));
@@ -79,7 +82,7 @@ export function ModificarAcopioDialog({ acopio, open, onOpenChange }: { acopio: 
       useStore.getState().modificarAcopio(acopio.id, {
         obraIds,
         observaciones: obs,
-        ...(porArticulos ? { items: items.map((i) => ({ productoId: i.productoId, cantidad: i.cantidad, precio: i.precio ?? 0, observacion: i.observacion?.trim() || undefined })) } : { importe: importeManual }),
+        ...(porArticulos ? { items: items.map((i) => ({ productoId: i.productoId, cantidad: i.cantidad, unidadVenta: i.unidadVenta, cantidadVenta: i.cantidadVenta, precio: i.precio ?? 0, observacion: i.observacion?.trim() || undefined })) } : { importe: importeManual }),
       }),
     );
     setGuardando(false);
@@ -123,10 +126,10 @@ export function ModificarAcopioDialog({ acopio, open, onOpenChange }: { acopio: 
                 precioDe={(p) => precioCongelado(acopio, p.id)?.precio}
                 precioFijo={(i) => (ret(i.productoId) > 0.0005 ? "Ya tiene retiros a este precio: no se puede cambiar" : undefined)}
                 fijo={(i) => (ret(i.productoId) > 0.0005 ? "Ya tiene retiros: no se puede quitar del acopio" : undefined)}
-                avisoLinea={(i, p) => {
+                avisoLinea={(i) => {
                   const r = ret(i.productoId);
                   if (r <= 0.0005) return acopio.items?.some((x) => x.productoId === i.productoId) ? undefined : { texto: "Artículo nuevo en el acopio", tono: "muted" };
-                  return { texto: `Ya retiró ${formatQty(r, p.unidad)}: no puede quedar con menos`, tono: i.cantidad < r - 0.0005 ? "danger" : "muted" };
+                  return { texto: `Ya retiró ${textoRetirado(i.productoId)}: no puede quedar con menos`, tono: i.cantidad < r - 0.0005 ? "danger" : "muted" };
                 }}
                 ocultarTotales
                 vacio="Dejá al menos un artículo acopiado."

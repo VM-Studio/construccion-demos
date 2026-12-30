@@ -1,3 +1,4 @@
+import { round2, sumar2 } from "@/lib/redondeo";
 import { describe, expect, it } from "vitest";
 import {
   contactoEntrega,
@@ -62,14 +63,16 @@ describe("calcularTotales", () => {
   });
 
   it("redondea cada total a centavos", () => {
-    // 1 × 0,125 → subtotal 0,13; IVA 21 % = 0,02625 → 0,03; total 0,15125 → 0,15
-    expect(calcularTotales([{ cantidad: 1, precioUnitario: 0.125 }], 0, 21)).toEqual({ subtotal: 0.13, descuento: 0, neto: 0.13, iva: 0.03, total: 0.15 });
+    // 1 × 0,125 → subtotal 0,13; IVA 21 % de 0,13 → 0,03; total 0,16
+    expect(calcularTotales([{ cantidad: 1, precioUnitario: 0.125 }], 0, 21)).toEqual({ subtotal: 0.13, descuento: 0, neto: 0.13, iva: 0.03, total: 0.16 });
   });
 
-  it("el total sale del neto sin redondear (no de la suma de los redondeados)", () => {
-    // neto 0,125 + IVA 0,02625 = 0,15125 → 0,15, aunque 0,13 + 0,03 = 0,16
-    const t = calcularTotales([{ cantidad: 1, precioUnitario: 0.125 }], 0, 21);
-    expect(t.total).not.toBe(t.neto + t.iva);
+  it("los números impresos cierran: renglones = subtotal, neto + IVA = total", () => {
+    const items = [{ cantidad: 1, precioUnitario: 0.125 }, { cantidad: 3, precioUnitario: 33.335 }, { cantidad: 7, precioUnitario: 1.115, descuentoPct: 3 }];
+    const t = calcularTotales(items, 7.5, 21);
+    expect(t.subtotal).toBe(sumar2(items.map(importeLinea)));
+    expect(t.neto).toBe(round2(t.subtotal - t.descuento));
+    expect(t.total).toBe(round2(t.neto + t.iva));
   });
 });
 

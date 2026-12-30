@@ -1,3 +1,4 @@
+import { round2 } from "@/lib/redondeo";
 /**
  * QR de la factura electrónica (RG 4892): URL de ARCA con los datos del comprobante en JSON
  * codificado en base64. Sirve en el navegador y en el servidor.
@@ -34,7 +35,7 @@ export function urlQrArca(c: DatosQrArca): string {
     ptoVta: c.puntoVenta,
     tipoCmp: c.tipo,
     nroCmp: c.numero,
-    importe: Math.round(c.importe * 100) / 100,
+    importe: round2(c.importe),
     moneda: "PES",
     ctz: 1,
     tipoDocRec: c.docTipo,

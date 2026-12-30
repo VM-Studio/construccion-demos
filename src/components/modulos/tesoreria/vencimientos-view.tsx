@@ -195,7 +195,7 @@ function ItemChip({ i, onAbrir }: { i: ItemCalendario; onAbrir: (i: ItemCalendar
       </div>
       <div className="mt-0.5 flex items-center justify-between gap-2">
         <span className="truncate text-[11px] text-muted">{medioItem(db, i)}{i.numeroCheque ? ` · ${i.numeroCheque}` : ""}</span>
-        <span className="tnum font-semibold">{formatMoney(i.importe, { decimals: false })}</span>
+        <span className="tnum font-semibold">{formatMoney(i.importe)}</span>
       </div>
     </button>
   );

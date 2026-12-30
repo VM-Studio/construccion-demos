@@ -1,4 +1,6 @@
 "use client";
+import { importeParcial } from "@/domain/acopiosProveedor";
+import { round2 } from "@/lib/redondeo";
 import { textoCondicionPago } from "@/domain/facturaCompra";
 import { useMovimientos } from "@/lib/datos/hooks";
 import * as React from "react";
@@ -43,7 +45,7 @@ import { ProveedorDialog } from "./proveedor-form";
 import { AcopiosProveedorTabla } from "./acopios-proveedor";
 
 const ABIERTAS = new Set(["CONFIRMADA", "RECIBIDA_PARCIAL"]);
-const pendienteOC = (o: OrdenCompra) => (ABIERTAS.has(o.estado) ? o.items.reduce((a, i) => a + Math.max(0, i.cantidadPedida - i.cantidadRecibida) * i.costoUnitario * (1 - (i.descuentoPct || 0) / 100), 0) : 0);
+const pendienteOC = (o: OrdenCompra) => (ABIERTAS.has(o.estado) ? importeParcial(o, (i) => Math.max(0, i.cantidadPedida - i.cantidadRecibida)) : 0);
 
 interface ResumenProveedor {
   p: Proveedor;
@@ -78,7 +80,7 @@ export function useResumenProveedores(): Map<string, ResumenProveedor> {
       if (o.origen !== "ACOPIO") r.pendienteEntrega += pendienteOC(o);
       if (Date.parse(o.fechaEmision) >= desde && o.estado !== "BORRADOR" && o.estado !== "CANCELADA" && o.origen !== "ACOPIO") r.compras12 += o.total;
     }
-    for (const c of db.comprobantes) if (c.acopioProveedorId && Date.parse(c.fecha) >= desde) out.get(c.proveedorId!)!.compras12 += c.total;
+    for (const c of db.comprobantes) if (c.acopioProveedorId && c.estado !== "ANULADO" && Date.parse(c.fecha) >= desde) out.get(c.proveedorId!)!.compras12 += c.tipo === "NOTA_CREDITO" ? -c.total : c.total;
     return out;
   }, [db, saldos, acps]);
 }
@@ -115,10 +117,10 @@ export function ProveedoresView() {
     { key: "co", header: "Contacto", cell: (r) => <span className="whitespace-nowrap text-muted">{r.p.contacto}</span>, hideOnMobile: true },
     { key: "pl", header: "Plazo", align: "right", cell: (r) => <span className="text-muted tnum">{r.p.plazoEntregaDias} d</span>, hideOnMobile: true },
     { key: "cp", header: "Condición", cell: (r) => <span className="whitespace-nowrap text-muted">{textoCondicionPago(r.p)}</span>, hideOnMobile: true },
-    { key: "s", header: "Le debemos", align: "right", sortable: true, sortValue: (r) => r.saldo, footer: <span className="tnum">{formatMoney(t.s, { decimals: false })}</span>, cell: (r) => <span className={cn("tnum", r.vencido > 0.5 && "font-medium text-danger")} title={r.vencido > 0.5 ? `${formatMoney(r.vencido)} vencido` : undefined}>{formatMoney(r.saldo, { decimals: false })}</span> },
-    { key: "a", header: "Acopios vigentes", align: "right", sortable: true, sortValue: (r) => r.faltaRetirar, footer: <span className="tnum">{formatMoney(t.f, { decimals: false })}</span>, cell: (r) => (r.acopios ? <span className="whitespace-nowrap tnum">{r.acopios} · {formatMoney(r.faltaRetirar, { decimals: false })} por retirar</span> : <span className="text-disabled">—</span>) },
-    { key: "pe", header: "Pendiente de entrega", align: "right", sortable: true, sortValue: (r) => r.pendienteEntrega, footer: <span className="tnum">{formatMoney(t.pe, { decimals: false })}</span>, cell: (r) => (r.pendienteEntrega > 0.5 ? <span className="tnum">{formatMoney(r.pendienteEntrega, { decimals: false })}</span> : <span className="text-disabled">—</span>) },
-    { key: "c", header: "Compras 12 meses", align: "right", sortable: true, sortValue: (r) => r.compras12, footer: <span className="tnum">{formatMoney(t.c, { decimals: false })}</span>, cell: (r) => <span className="tnum">{formatMoney(r.compras12, { decimals: false })}</span> },
+    { key: "s", header: "Le debemos", align: "right", sortable: true, sortValue: (r) => r.saldo, footer: <span className="tnum">{formatMoney(t.s)}</span>, cell: (r) => <span className={cn("tnum", r.vencido > 0.5 && "font-medium text-danger")} title={r.vencido > 0.5 ? `${formatMoney(r.vencido)} vencido` : undefined}>{formatMoney(r.saldo)}</span> },
+    { key: "a", header: "Acopios vigentes", align: "right", sortable: true, sortValue: (r) => r.faltaRetirar, footer: <span className="tnum">{formatMoney(t.f)}</span>, cell: (r) => (r.acopios ? <span className="whitespace-nowrap tnum">{r.acopios} · {formatMoney(r.faltaRetirar)} por retirar</span> : <span className="text-disabled">—</span>) },
+    { key: "pe", header: "Pendiente de entrega", align: "right", sortable: true, sortValue: (r) => r.pendienteEntrega, footer: <span className="tnum">{formatMoney(t.pe)}</span>, cell: (r) => (r.pendienteEntrega > 0.5 ? <span className="tnum">{formatMoney(r.pendienteEntrega)}</span> : <span className="text-disabled">—</span>) },
+    { key: "c", header: "Compras 12 meses", align: "right", sortable: true, sortValue: (r) => r.compras12, footer: <span className="tnum">{formatMoney(t.c)}</span>, cell: (r) => <span className="tnum">{formatMoney(r.compras12)}</span> },
     { key: "ac", header: "Activo", cell: (r) => (r.p.activo ? <Badge variant="success">Activo</Badge> : <Badge>Inactivo</Badge>), hideOnMobile: true },
   ];
   const check = (label: string, v: boolean, set: (b: boolean) => void) => (
@@ -133,7 +135,7 @@ export function ProveedoresView() {
         descripcion="Cuánta plata le debemos a cada uno y cuántos materiales nos falta retirar."
         acciones={
           <>
-            <Button variant="secondary" onClick={() => descargarArchivo("proveedores.csv", aCSV(["Código", "Razón social", "Tipo", "CUIT", "Circuito", "Le debemos", "Vencido", "Acopios vigentes", "Por retirar $", "Pendiente de entrega $", "Compras 12 meses"], filas.map((r) => [r.p.codigo, r.p.razonSocial, TIPO_PROVEEDOR_LABEL[r.p.tipo], r.p.cuit, `AC${r.p.circuitoHabitual}`, Math.round(r.saldo), Math.round(r.vencido), r.acopios, Math.round(r.faltaRetirar), Math.round(r.pendienteEntrega), Math.round(r.compras12)])))}><Download /> Exportar</Button>
+            <Button variant="secondary" onClick={() => descargarArchivo("proveedores.csv", aCSV(["Código", "Razón social", "Tipo", "CUIT", "Circuito", "Le debemos", "Vencido", "Acopios vigentes", "Por retirar $", "Pendiente de entrega $", "Compras 12 meses"], filas.map((r) => [r.p.codigo, r.p.razonSocial, TIPO_PROVEEDOR_LABEL[r.p.tipo], r.p.cuit, `AC${r.p.circuitoHabitual}`, round2(r.saldo), round2(r.vencido), r.acopios, round2(r.faltaRetirar), round2(r.pendienteEntrega), round2(r.compras12)])))}><Download /> Exportar</Button>
             {puedeCrear && <Button variant="secondary" onClick={() => setImportar(true)}><FileUp /> Importar desde CSV</Button>}
             {puedeCrear && <Button onClick={() => setNuevo(true)}><Plus /> Nuevo proveedor</Button>}
           </>
@@ -362,7 +364,7 @@ function ComprasProveedor({ id }: { id: string }) {
     { key: "f", header: "Fecha", sortable: true, sortValue: (o) => o.fechaEmision, cell: (o) => <span className="text-muted">{formatDate(o.fechaEmision)}</span> },
     { key: "o", header: "Origen", cell: (o) => (o.origen === "ACOPIO" ? <Badge variant="accent">Acopio</Badge> : <Badge>Nueva</Badge>) },
     { key: "d", header: "Depósito", cell: (o) => <span className="text-muted">{db.depositos.find((d) => d.id === o.depositoDestinoId)?.nombre}</span> },
-    { key: "t", header: "Total", align: "right", cell: (o) => <span className="tnum">{formatMoney(o.total, { decimals: false })}</span> },
+    { key: "t", header: "Total", align: "right", cell: (o) => <span className="tnum">{formatMoney(o.total)}</span> },
     { key: "r", header: "Recibido", cell: (o) => <div className="flex items-center gap-2"><Progress value={pctRecibido(o)} className="w-14" /><span className="text-[11px] text-muted tnum">{Math.round(pctRecibido(o) * 100)} %</span></div> },
     { key: "e", header: "Estado", cell: (o) => <StatusBadge tipo="OC" estado={o.estado} /> },
     { key: "c", header: "Comprobante", cell: (o) => <span className="font-mono text-[11px] text-muted">{recs.filter((r) => r.ordenCompraId === o.id).map((r) => db.comprobantes.find((c) => c.id === r.comprobanteId)?.numero).filter(Boolean).join(", ") || (o.origen === "ACOPIO" ? "En acopio" : "—")}</span> },

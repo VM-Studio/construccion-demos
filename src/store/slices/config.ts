@@ -1,3 +1,4 @@
+import { round2 } from "@/lib/redondeo";
 import type { Banco, CondicionIVA, Configuracion, DatosEmpresa, RazonSocial, Sucursal, UnidadNegocio, Usuario } from "@/domain/types";
 import { validarCUIT } from "@/domain/cuit";
 import { newId } from "@/lib/utils";
@@ -272,7 +273,7 @@ export function crearSliceConfig(set: SetFn, get: GetFn) {
         const nombre = data.nombre.trim();
         if (!nombre) throw new ErrorNegocio("Poné el nombre del banco o la billetera.");
         if (tx.get("bancos").some((b) => b.id !== id && b.nombre.toLowerCase() === nombre.toLowerCase())) throw new ErrorNegocio("Ya hay un banco con ese nombre.");
-        const campos = { nombre, descripcion: data.descripcion?.trim() || undefined, saldoInicial: Math.round((data.saldoInicial || 0) * 100) / 100, saldoInicialFecha: data.saldoInicialFecha, razonSocialId: data.razonSocialId ? tx.must("razonesSociales", data.razonSocialId).id : undefined, activo: data.activo };
+        const campos = { nombre, descripcion: data.descripcion?.trim() || undefined, saldoInicial: round2(data.saldoInicial || 0), saldoInicialFecha: data.saldoInicialFecha, razonSocialId: data.razonSocialId ? tx.must("razonesSociales", data.razonSocialId).id : undefined, activo: data.activo };
         if (id) {
           tx.must("bancos", id);
           tx.patch("bancos", id, campos);

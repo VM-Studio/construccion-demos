@@ -2,6 +2,7 @@
  * Cálculos derivados puros (posiciones de stock, saldos, resúmenes de acopios, índices).
  * Sin React ni store: se usan en el cliente (vía selectors) y en el servidor.
  */
+import { round2 } from "@/lib/redondeo";
 import type { ComprometidoOculto, EstadoVisible } from "@/domain/visibilidad";
 import type { Acopio, AcopioProveedor, Comprobante, EstadoInicial, NotaPedido, Producto } from "@/domain/types";
 import { calcularRentabilidadPedido, ventaNeta, type Rentabilidad } from "@/domain/ventas";
@@ -265,7 +266,8 @@ export const selectAcopiosResumen = memo(
     return acopios.map((a) => {
       const np = npPor.get(a.id) ?? [];
       const dp = dpPor.get(a.id) ?? [];
-      const saldo = saldoDisponible(a, np, dp, acdPor.get(a.id) ?? []);
+      // Cancelado o eliminado: lo que tenía ya no está en el acopio (volvió a la cuenta o se anuló).
+      const saldo = a.estado === "CANCELADO" ? 0 : saldoDisponible(a, np, dp, acdPor.get(a.id) ?? []);
       const retirado = retiradoAcopio(a.id, np, dp);
       const pagado = pagadoAcopio(a, [...a.comprobanteIds.map((id) => compPorId.get(id)).filter((c): c is Comprobante => !!c), ...(ncPor.get(a.id) ?? [])]);
       const total = a.importeConIIBB || a.importe;
@@ -279,7 +281,7 @@ export const selectAcopiosResumen = memo(
         retirado,
         pendienteEntrega,
         enAcopio,
-        porEntregar: Math.round((enAcopio + pendienteEntrega) * 100) / 100,
+        porEntregar: round2(enAcopio + pendienteEntrega),
         pagado,
         retiradoPct: a.importe ? Math.min(1, Math.max(0, retirado / a.importe)) : 0,
         pagadoPct: total ? Math.min(1, pagado / total) : 0,
@@ -294,11 +296,11 @@ export function acopiosResumenDe(db: EstadoInicial) {
 }
 
 /** Lo que cada cliente tiene acopiado y todavía no retiró, línea por línea (artículos o saldo en pesos). */
-export const selectEnAcopio = memo((resumen: AcopioResumen[], notas: NotaPedido[], devoluciones: EstadoInicial["devoluciones"]) =>
-  resumen.filter((r) => r.enAcopio > 0).flatMap((r) => lineasEnAcopio(r.acopio, r.saldo, notas, devoluciones)),
+export const selectEnAcopio = memo((resumen: AcopioResumen[], notas: NotaPedido[], devoluciones: EstadoInicial["devoluciones"], productos: Producto[]) =>
+  resumen.filter((r) => r.enAcopio > 0).flatMap((r) => lineasEnAcopio(r.acopio, r.saldo, notas, devoluciones, productos)),
 );
 
-export const enAcopioDe = (db: EstadoInicial) => selectEnAcopio(acopiosResumenDe(db), db.notasPedido, db.devoluciones);
+export const enAcopioDe = (db: EstadoInicial) => selectEnAcopio(acopiosResumenDe(db), db.notasPedido, db.devoluciones, db.productos);
 
 export const selectEnPreparacion = memo((notas: NotaPedido[], remitos: EstadoInicial["remitos"]) => lineasEnPreparacion(notas, remitos));
 
@@ -320,13 +322,13 @@ export const selectEntregasClientes = memo((enAcopio: ReturnType<typeof selectEn
   const de = (id: string) => out.get(id) ?? out.set(id, { enAcopio: 0, sinRemitir: 0, enPreparacion: 0, total: 0, lineas: 0 }).get(id)!;
   const sumar = (id: string, k: "enAcopio" | "sinRemitir" | "enPreparacion", $: number, linea = true) => {
     const e = de(id);
-    e[k] += $;
-    e.total += $;
+    e[k] = round2(e[k] + $);
+    e.total = round2(e.total + $);
     if (linea) e.lineas++;
   };
   for (const l of enAcopio) sumar(l.clienteId, "enAcopio", l.importe, l.tipo !== "USADO");
-  for (const l of pendientes) sumar(l.clienteId, "sinRemitir", l.pendiente * l.precio);
-  for (const l of preparacion) sumar(l.clienteId, "enPreparacion", l.pendiente * l.precio);
+  for (const l of pendientes) sumar(l.clienteId, "sinRemitir", l.importe);
+  for (const l of preparacion) sumar(l.clienteId, "enPreparacion", l.importe);
   return out;
 });
 

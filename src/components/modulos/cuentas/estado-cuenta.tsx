@@ -8,8 +8,8 @@ import { useRouter } from "next/navigation";
 import { ArrowLeftRight, History, Mail, Printer, Wallet } from "lucide-react";
 import { useDb, usePuede, useSaldosClientes, useSaldosProveedores } from "@/store/selectors";
 import type { EstadoInicial } from "@/domain/types";
-import { antiguedadDeuda, diasAtraso, esNCAnulacion } from "@/domain/cuentasCorrientes";
-import { MEDIO_PAGO_LABEL, TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
+import { antiguedadDeuda } from "@/domain/cuentasCorrientes";
+import { TIPO_COMPROBANTE_LABEL } from "@/domain/estados";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -109,11 +109,11 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
       {puedeCobrar && puedePagar && <AvisoCompensacion className="mb-4" {...(tipo === "cliente" ? { clienteId: id } : { proveedorId: id })} />}
       {compensar && <CompensacionDialog {...(tipo === "cliente" ? { clienteId: id } : { proveedorId: id })} onClose={() => setCompensar(false)} />}
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KpiCard label="Saldo" valor={formatMoney(s.saldo, { decimals: false })} acento subtexto={s.saldo < 0 ? "a favor" : `${s.comprobantesPendientes} comprobantes pendientes`} />
-        <KpiCard label="Vencido" valor={<span className={s.vencido > 0 ? "text-danger" : ""}>{formatMoney(s.vencido, { decimals: false })}</span>} />
-        <KpiCard label="A vencer" valor={formatMoney(s.aVencer, { decimals: false })} />
+        <KpiCard label="Saldo" valor={formatMoney(s.saldo)} acento subtexto={s.saldo < 0 ? "a favor" : `${s.comprobantesPendientes} comprobantes pendientes`} />
+        <KpiCard label="Vencido" valor={<span className={s.vencido > 0 ? "text-danger" : ""}>{formatMoney(s.vencido)}</span>} />
+        <KpiCard label="A vencer" valor={formatMoney(s.aVencer)} />
         {tipo === "cliente" ? (
-          <KpiCard label="Límite de crédito" valor={limite ? formatMoney(limite, { decimals: false }) : "Contado"} subtexto={limite ? <span className={s.saldo > limite ? "font-medium text-danger" : ""}>uso {Math.round((s.saldo / limite) * 100)} %</span> : undefined} />
+          <KpiCard label="Límite de crédito" valor={limite ? formatMoney(limite) : "Contado"} subtexto={limite ? <span className={s.saldo > limite ? "font-medium text-danger" : ""}>uso {Math.round((s.saldo / limite) * 100)} %</span> : undefined} />
         ) : (
           <KpiCard label="Plazo de pago" valor={textoCondicionPago(entidad)} />
         )}
@@ -127,7 +127,7 @@ export function EstadoCuenta({ tipo, id, embebido }: { tipo: "cliente" | "provee
           {(Object.entries(ant) as [string, number][]).map(([k, v]) => (
             <div key={k} className={cn("rounded-control border border-border p-3", k === "+90" && v > 0 && "border-danger/30 bg-danger-soft")}>
               <div className="text-[11px] text-muted">{k} días</div>
-              <div className={cn("text-[15px] font-semibold tnum", k === "+90" && v > 0 && "text-danger")}>{formatMoney(v, { decimals: false })}</div>
+              <div className={cn("text-[15px] font-semibold tnum", k === "+90" && v > 0 && "text-danger")}>{formatMoney(v)}</div>
             </div>
           ))}
         </div>

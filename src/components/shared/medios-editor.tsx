@@ -1,4 +1,5 @@
 "use client";
+import { round2 as r2 } from "@/lib/redondeo";
 /**
  * Medios de pago de un cobro o pago: efectivo en pesos o en dólares (con el tipo de cambio del día
  * cargado a mano → pesos), caja chica donde entra el efectivo, transferencia, Mercado Pago, cheques
@@ -22,7 +23,6 @@ import { newId } from "@/lib/utils";
 /** _vuelto: fila de vuelto (efectivo que se le devuelve al cliente; se carga en positivo y se manda negativo). */
 export type FilaMedio = MedioCobro & { _id: string; _vuelto?: boolean };
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const deInput = (v: string) => {
   const [y, m, d] = v.split("-").map(Number);
   return new Date(y, m - 1, d, 12).toISOString();

@@ -143,7 +143,7 @@ function DetalleSucursal({ sucursalId, periodo, setPeriodo }: { sucursalId: stri
     { key: "d", header: "Artículo", cell: (s) => <Link href={`/productos?id=${s.producto.id}`} className="hover:underline">{s.producto.nombre}</Link> },
     ...(depFiltro || depositos.length < 2 ? [] : depositos.map((d) => ({ key: `dep_${d.id}`, header: d.nombre.replace("Depósito ", ""), align: "right" as const, hideOnMobile: true, cell: (s: (typeof stock)[number]) => <span className={cn("tnum", !s.porDeposito[d.id] && "text-disabled")}>{s.porDeposito[d.id] ? formatQty(s.porDeposito[d.id], s.producto.unidad) : "—"}</span> }))),
     { key: "t", header: "Total", align: "right", sortable: true, sortValue: (s) => s.total, cell: (s) => <span className={cn("font-medium tnum", s.total < 0 && "text-danger")}>{formatQty(s.total, s.producto.unidad)}</span> },
-    ...(veCostos ? [{ key: "v", header: "Valor al costo", align: "right" as const, sortable: true, sortValue: (s: (typeof stock)[number]) => s.valor, cell: (s: (typeof stock)[number]) => <span className="tnum text-muted">{formatMoney(s.valor, { decimals: false })}</span> }] : []),
+    ...(veCostos ? [{ key: "v", header: "Valor al costo", align: "right" as const, sortable: true, sortValue: (s: (typeof stock)[number]) => s.valor, cell: (s: (typeof stock)[number]) => <span className="tnum text-muted">{formatMoney(s.valor)}</span> }] : []),
   ];
 
   const colMovs: Column<MovMercaderia>[] = [
